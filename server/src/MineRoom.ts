@@ -27,7 +27,7 @@ export class MineRoom extends Room {
         codes.add(this.roomId);
         this.core = new RoomCore(this.roomId, () => { this.disconnect(); });
         for (const type of [Wire.INPUT, Wire.PING]) this.onMessageBytes(type, (client: Client, data: Uint8Array) => this.core.bytes(client, type, data));
-        for (const type of ['ready', 'verdict', 'away', 'here']) this.onMessage(type, (client: Client, message: unknown) => this.core.message(client, type, message));
+        for (const type of ['ready', 'start', 'verdict', 'away', 'here']) this.onMessage(type, (client: Client, message: unknown) => this.core.message(client, type, message));
         this.setTimestep(() => this.core.loop(), LOOP);
     }
 

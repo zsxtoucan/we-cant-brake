@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { matchMaker } from '@colyseus/core';
 import * as sdk from '@colyseus/sdk';
 import { IDLE, Role } from '../../assets/mine/scripts/sim/Cart';
-import { DUO_YARD } from '../../assets/mine/scripts/sim/DuoYard';
+import { ROUTE } from '../../assets/mine/scripts/sim/Route';
 import { HERE, packInputs, Phase, PROTOCOL, RoomInfo, Wire } from '../../assets/mine/scripts/net/Protocol';
 import { HubSdk } from '../../assets/mine/scripts/net/HubSdk';
 import { readCode, RoomLink, RoomSdk, SeatKey } from '../../assets/mine/scripts/net/RoomLink';
@@ -42,6 +42,8 @@ class Pc {
     key: SeatKey | null = null;
     link!: RoomLink;
     drive = { ...IDLE };
+    /** 按一下就放開的按鍵 */
+    press: Partial<typeof IDLE> = {};
     shown: Shown[] = [];
     frozen = false;
     private last = performance.now();
@@ -59,7 +61,7 @@ class Pc {
         this.last = now;
         this.link.tend(dt);
         if (!p || this.frozen) return;
-        p.frame(now, Math.min(dt, 0.1), () => ({ ...this.drive }));
+        p.frame(now, Math.min(dt, 0.1), () => { const d = { ...this.drive, ...this.press }; this.press = {}; return d; });
         this.shown.push(...p.take());
     }
 
@@ -84,23 +86,38 @@ const inside = (code: string) => (hub ? null : (matchMaker.getLocalRoomById(code
 /** 讓伺服器以為已經過了 ms 毫秒沒有人操作 */
 const doze = (code: string, ms: number) => { const core = inside(code) as unknown as { active: number } | null; if (core) core.active -= ms; };
 
-async function pair(start: boolean, second?: string) {
-    const a = new Pc('小鴨'), b = new Pc('小熊', second);
-    check('建房', await a.link.create(a.name));
-    await until('房間資料', () => a.info);
-    check('加入', await b.link.join(a.info.code, b.name));
-    await until('兩人都在', () => a.info?.seats[1] && b.info?.seats[1]);
+const NAMES = ['小鴨', '小熊', '小雞', '小蛙', '小企鵝', '水豚'];
+
+/** 大家按準備，房主按開始。 */
+async function launch(pcs: Pc[]) {
+    const host = pcs.find((pc) => pc.link.me === pc.info.host)!, rest = pcs.filter((pc) => pc !== host);
+    for (const pc of rest) pc.link.ready(true);
+    await until('大家都準備好', () => rest.every((pc) => host.info.seats[pc.link.me]?.ready));
+    host.link.ready(true);
+    await until('開始', () => pcs.every((pc) => pc.info.phase === Phase.PLAYING && pc.link.predictor!.running));
+}
+
+/** n 台電腦進同一間房，第一台是房主；start 是要不要開始玩並等倒數結束，via 可以讓某一台走別的線路。 */
+async function crowd(n: number, start: boolean, via: Record<number, string> = {}) {
+    const pcs = NAMES.slice(0, n).map((name, i) => new Pc(name, via[i])), [host, ...rest] = pcs;
+    check('建房', await host.link.create(host.name));
+    await until('房間資料', () => host.info);
+    for (const pc of rest) check(`${pc.name}加入`, await pc.link.join(host.info.code, pc.name));
+    await until('大家都在', () => pcs.every((pc) => pc.info?.seats.filter(Boolean).length === n));
     if (start) {
-        a.link.ready(true);
-        b.link.ready(true);
-        await until('開始', () => a.info.phase === Phase.PLAYING && b.info.phase === Phase.PLAYING);
-        await until('倒數結束', () => a.link.predictor!.running && a.link.predictor!.countdown(performance.now()) === 0 && b.link.predictor!.countdown(performance.now()) === 0);
+        await launch(pcs);
+        await until('倒數結束', () => pcs.every((pc) => pc.link.predictor!.countdown(performance.now()) === 0));
     }
-    return { a, b, done: () => { a.close(); b.close(); } };
+    return { pcs, done: () => { for (const pc of pcs) pc.close(); } };
+}
+
+async function pair(start: boolean, second?: string) {
+    const { pcs: [a, b], done } = await crowd(2, start, second ? { 1: second } : {});
+    return { a, b, done };
 }
 
 /** 要直接改伺服器裡面才測得到，大廳版略過；規則是同一份程式 */
-const LOCAL = ['過關與再來一次', '太久沒有人操作', '斷線後太久沒有人操作', '一直重連但沒有人操作', '讓出座位又自動坐回來'];
+const LOCAL = ['過關與再來一次', '過關後才進來', '太久沒有人操作', '斷線後太久沒有人操作', '一直重連但沒有人操作', '讓出座位又自動坐回來'];
 
 const CASES: Record<string, () => Promise<string | void>> = {
     async 建房與房號加入() {
@@ -109,10 +126,9 @@ const CASES: Record<string, () => Promise<string | void>> = {
         check('座位', a.link.me === 0 && b.link.me === 1 && a.info.host === 0);
         check('暱稱', a.info.seats[0]!.name === '小鴨' && a.info.seats[1]!.name === '小熊');
         const c = new Pc('第三人');
-        check('滿房', !await c.link.join(a.info.code, 'x') && c.link.trouble === 'full');
         check('打錯房號', !await c.link.join('QQQQQQ', 'x') && c.link.trouble === 'missing');
         const pass = 'x'.repeat(32), turn = 1;
-        for (const options of [{ protocol: PROTOCOL + 1, map: DUO_YARD.version, pass, turn }, { protocol: PROTOCOL, map: 'old', pass, turn }, { protocol: PROTOCOL, map: DUO_YARD.version }, {}]) {
+        for (const options of [{ protocol: PROTOCOL + 1, map: ROUTE.version, pass, turn }, { protocol: PROTOCOL, map: 'old', pass, turn }, { protocol: PROTOCOL, map: ROUTE.version }, {}]) {
             const error = await new client.Client(url).create('mine', options).then(() => null, (e: Error) => e);
             check('版本不同不能進房', error?.message === 'VERSION');
         }
@@ -130,13 +146,17 @@ const CASES: Record<string, () => Promise<string | void>> = {
 
     async 準備與倒數() {
         const { a, b, done } = await pair(false);
-        a.link.ready(true);
-        await until('看到對方準備', () => b.info.seats[0]!.ready);
-        a.link.ready(false);
-        await until('取消準備', () => !b.info.seats[0]!.ready);
         b.link.ready(true);
+        await until('看到對方準備', () => a.info.seats[1]!.ready);
+        b.link.ready(false);
+        await until('取消準備', () => !a.info.seats[1]!.ready);
+        a.link.ready(true);
         await wait(100);
-        check('一個人準備不會開始', a.info.phase === Phase.LOBBY);
+        check('朋友還沒準備，房主不能開始', a.info.phase === Phase.LOBBY);
+        b.link.ready(true);
+        await until('朋友準備好', () => a.info.seats[1]!.ready);
+        await wait(60);
+        check('房主沒按就不會開始', a.info.phase === Phase.LOBBY);
         a.link.ready(true);
         await until('開始', () => a.info.phase === Phase.PLAYING && b.link.predictor!.running);
         a.drive.y = 1;
@@ -150,24 +170,91 @@ const CASES: Record<string, () => Promise<string | void>> = {
         return `開始前倒數 ${left.toFixed(2)} 秒`;
     },
 
-    async 兩邊畫面一致() {
-        const { a, b, done } = await pair(true), far: number[] = [];
+    async 四個人的畫面一致() {
+        const { pcs, done } = await crowd(4, true), [a, ...rest] = pcs, far: number[] = [];
         for (let i = 0; i < 400; i++) {
             const t = i / 60;
-            Object.assign(a.drive, { y: 1, x: Math.sin(t * 2), yaw: Math.sin(t) * 0.6, punch: i % 50 ? 0 : 1 });
-            Object.assign(b.drive, { y: Math.cos(t), x: Math.sin(t * 3), yaw: Math.cos(t) * 0.9, punch: 0 });
+            pcs.forEach((pc, k) => Object.assign(pc.drive, { y: k % 2 ? Math.cos(t + k) : 1, x: Math.sin(t * (2 + k / 2)), yaw: Math.sin(t + k) * 0.7, punch: (i + k * 13) % 50 ? 0 : 1 }));
             await wait(8);
             const now = performance.now();
-            a.frame(now); b.frame(now);
-            [0, 1].forEach((k) => { const p = a.link.predictor!.view.carts[k], q = b.link.predictor!.view.carts[k]; far.push(Math.hypot(p.x - q.x, p.y - q.y, p.z - q.z)); });
+            for (const pc of pcs) pc.frame(now);
+            for (const pc of rest) a.link.predictor!.view.carts.forEach((p, k) => { const q = pc.link.predictor!.view.carts[k]; if (p.here) far.push(Math.hypot(p.x - q.x, p.y - q.y, p.z - q.z)); });
         }
         far.sort((x, y) => x - y);
         const [mid, p95] = [far[far.length >> 1], far[Math.floor(far.length * 0.95)]];
-        const seen = (pc: Pc) => pc.shown.filter((s) => s.play).map((s) => `${s.event.type}:${s.event.a}:${s.event.b}`).join();
+        const seen = (pc: Pc) => pc.shown.filter((s) => s.play).map((s) => `${s.event.type}:${s.event.a}:${s.event.b}`).sort().join(); // 同一瞬間的兩件事，先後可能不同
         check(`位置差太多：${p95.toFixed(3)} m`, p95 < 0.05);
-        check('兩邊看到的事一樣', a.shown.length && seen(a) === seen(b));
+        check('每個人看到的事一樣', a.shown.length && rest.every((pc) => seen(pc) === seen(a)));
         done();
-        return `位置差中位 ${(mid * 100).toFixed(2)} cm、95% ${(p95 * 100).toFixed(2)} cm，${a.shown.filter((s) => s.play).length} 件事兩邊相同`;
+        return `位置差中位 ${(mid * 100).toFixed(2)} cm、95% ${(p95 * 100).toFixed(2)} cm，${a.shown.filter((s) => s.play).length} 件事四邊相同`;
+    },
+
+    async 六個人與滿房() {
+        const { pcs, done } = await crowd(6, false), [a, , , , , f] = pcs, g = new Pc('第七人'), { code } = a.info;
+        check('照進來的順序坐', pcs.every((pc, i) => pc.link.me === i && pc.info.host === 0 && pc.info.seats[i]!.name === NAMES[i]));
+        await until('準備畫面就看得到六台車', () => pcs.every((pc) => pc.link.predictor?.match.roster.length === 6));
+        check('滿房', !await g.link.join(code, 'x') && g.link.trouble === 'full');
+        f.quit();
+        await until('看到斷線', () => !a.info.seats[5]!.online);
+        check('斷線的人座位留著', !await g.link.join(code, 'x') && g.link.trouble === 'full');
+        for (const pc of pcs.slice(1, 5)) pc.link.ready(true);
+        a.link.ready(true);
+        await wait(100);
+        check('少一個人就還不能開始', a.info.phase === Phase.LOBBY);
+        check('本人回得來', await f.back());
+        await until('又到齊', () => a.info.seats[5]!.online && f.link.me === 5);
+        await launch(pcs);
+        await until('六個人都起跑', () => pcs.every((pc) => pc.link.predictor!.countdown(performance.now()) === 0));
+        done(); g.close();
+    },
+
+    async 中途加入與離開() {
+        const { pcs, done } = await crowd(4, true), [a, b, c, d] = pcs, e = new Pc('晚到的人'), { code } = a.info, all = [...pcs, e], alone = (pc: Pc) => pc.link.predictor!.match;
+        for (const pc of all) pc.drive.y = 1;
+        await wait(600);
+        check('玩到一半也進得來', await e.link.join(code, e.name));
+        await until('大家看到他', () => pcs.every((pc) => pc.info.seats[4]?.name === e.name && alone(pc).carts[4].here));
+        await until('他進到同一場遊戲', () => e.info?.phase === Phase.PLAYING && e.link.me === 4 && alone(e).roster.length === 5);
+        await until('先搭隊友的車', () => all.every((pc) => alone(pc).carts[4].role === Role.RIDE));
+        check('其他人沒有停下來', pcs.every((pc) => pc.info.phase === Phase.PLAYING && pc.link.predictor!.countdown(performance.now()) === 0));
+        c.link.leave();
+        await until('少一個人繼續玩', () => [a, b, d, e].every((pc) => pc.info.gone === '小雞' && !pc.info.seats[2] && pc.info.phase === Phase.PLAYING && !alone(pc).carts[2].here));
+        a.link.leave();
+        await until('房主離開就換人，還是繼續玩', () => b.info.host === 1 && !b.info.seats[0] && b.info.phase === Phase.PLAYING && alone(b).roster.length === 3);
+        d.link.leave(); e.link.leave();
+        await until('剩一個人就回到準備', () => b.info.phase === Phase.LOBBY && b.info.seats.filter(Boolean).length === 1 && !b.link.predictor!.running);
+        done(); e.close();
+    },
+
+    async 斷線的人讓大家先玩() {
+        const { pcs, done } = await crowd(4, true), [a, b, , d] = pcs;
+        await wait(300);
+        d.quit();
+        await until('先停下來等他', () => a.info.phase === Phase.PAUSED && a.info.hold > 0);
+        b.link.verdict(false);
+        await wait(80);
+        check('不是房主不能決定', a.info.phase === Phase.PAUSED && a.info.seats[3]);
+        a.link.verdict(false);
+        await until('三個人先玩', () => a.info.phase === Phase.PLAYING && !a.info.seats[3] && a.info.gone === '小蛙' && a.link.predictor!.match.roster.length === 3);
+        check('他回得來', await d.back());
+        await until('回來就直接加入', () => pcs.every((pc) => pc.info?.phase === Phase.PLAYING && pc.link.predictor!.match.roster.length === 4) && d.link.me === 3);
+        done();
+    },
+
+    async 從後面的段落開始() {
+        const { a, b, done } = await pair(false), fourth = ROUTE.stops.findIndex((s) => s.name === '第 4 段');
+        b.link.start(fourth);
+        for (const stop of [4, 99, -1, ROUTE.stops.length - 1, 'x']) a.raw.send('start', { stop });
+        a.raw.send('start');
+        await wait(100);
+        check('只有房主能選，而且只能選有名字的段落', a.info.start === 0);
+        a.link.start(fourth);
+        await until('大家都看到車子移過去', () => [a, b].every((pc) => pc.info.start === fourth && pc.link.predictor!.match.carts[1].at > 1150));
+        await launch([a, b]);
+        await until('從那裡出發，之前的機關都開著', () => [a, b].every((pc) => pc.link.predictor!.match.mine.done === 1 && pc.link.predictor!.match.shared === fourth));
+        b.link.leave();
+        await until('回到準備，還記得走到哪裡', () => a.info.phase === Phase.LOBBY && a.info.start === fourth);
+        done();
     },
 
     async 斷線自動重連() {
@@ -218,7 +305,7 @@ const CASES: Record<string, () => Promise<string | void>> = {
         const z = a.link.predictor!.view.carts[1].z;
         await until('接著開', () => a.link.predictor!.view.carts[1].z < z - 1);
         check('隊友不受影響', copy.link.me === 1 && a.info.phase === Phase.PLAYING && a.info.seats[1]!.online);
-        const late = await new client.Client(url).joinById(a.info.code, { name: '', protocol: PROTOCOL, map: DUO_YARD.version, pass: copy.key!.pass, turn: 5 }).then(() => null, (e: Error) => e);
+        const late = await new client.Client(url).joinById(a.info.code, { name: '', protocol: PROTOCOL, map: ROUTE.version, pass: copy.key!.pass, turn: 5 }).then(() => null, (e: Error) => e);
         check('晚到的舊連線不能搶回去', late?.message === 'old' && copy.link.me === 1 && !copy.link.trouble);
         done(); copy.close();
     },
@@ -228,7 +315,7 @@ const CASES: Record<string, () => Promise<string | void>> = {
         b.quit();
         await until('暫停', () => a.info.phase === Phase.PAUSED);
         for (let i = 0; i < 3; i++) { // 伺服器已經接受，但那台電腦沒收到回覆，線路又斷了
-            const ghost = await new client.Client(url).joinById(key!.code, { name: '', protocol: PROTOCOL, map: DUO_YARD.version, pass: key!.pass, turn: Date.now() });
+            const ghost = await new client.Client(url).joinById(key!.code, { name: '', protocol: PROTOCOL, map: ROUTE.version, pass: key!.pass, turn: Date.now() });
             ghost.reconnection.enabled = false;
             cut(ghost);
             await wait(20);
@@ -263,6 +350,9 @@ const CASES: Record<string, () => Promise<string | void>> = {
         const { a, b, done } = await pair(true), { code } = a.info;
         a.quit();
         await until('暫停', () => b.info.phase === Phase.PAUSED);
+        b.link.verdict(false);
+        await wait(50);
+        check('只剩一個人，要等保留時間過完才能決定', b.info.phase === Phase.PAUSED);
         await until('問留下的人', () => b.info.asking && b.info.judge === 1, 3000);
         b.link.verdict(true);
         await until('繼續等', () => !b.info.asking && b.info.hold > 0);
@@ -274,13 +364,11 @@ const CASES: Record<string, () => Promise<string | void>> = {
         const c = new Pc('第三人');
         a.quit();
         await until('準備畫面也保留座位', () => !b.info.seats[0]?.online);
-        check('保留時別人不能坐', !await c.link.join(code, '') && c.link.trouble === 'full');
+        check('別人坐別的位子', await c.link.join(code, c.name));
+        await until('沒有搶走保留的座位', () => b.info.seats[2]?.name === c.name && b.info.seats[0]?.name === '小鴨');
         await until('過了時間就讓出來', () => !b.info.seats[0], 3000);
-        check('別人坐進來', await c.link.join(code, ''));
-        check('原本的人回不來', !await a.back() && a.link.trouble === 'full' && !a.key);
-        c.close();
         check('房主沒有換回來', b.info.host === 1);
-        done();
+        c.close(); done();
     },
 
     async 主動離開() {
@@ -415,13 +503,29 @@ const CASES: Record<string, () => Promise<string | void>> = {
     async 過關與再來一次() {
         const { a, b, done } = await pair(true), { match } = inside(a.info.code)!.authority;
         await wait(200);
-        for (const c of match.carts) c.checkpoint = match.last;
+        for (const i of match.roster) match.carts[i].checkpoint = match.last;
         await until('過關', () => a.info.phase === Phase.FINISHED && b.info.phase === Phase.FINISHED);
-        check('成績', a.info.result && a.info.result.time > 0 && a.info.result.punches.length === 2);
-        a.link.ready(true); b.link.ready(true);
-        await until('新的一輪', () => a.info.phase === Phase.PLAYING && !a.info.result && match.shared === 0);
-        await until('兩邊都從頭開始', () => [a, b].every((p) => p.link.predictor!.running && p.link.predictor!.match.shared === 0));
+        const { result } = a.info;
+        check('成績', result && result.time > 0 && result.men.length === 6 && result.men[1]?.name === '小熊' && !result.men[2]);
+        await launch([a, b]);
+        check('新的一輪', !a.info.result && match.shared === 0);
+        await until('兩邊都從頭開始', () => [a, b].every((p) => p.link.predictor!.match.shared === 0));
         done();
+    },
+
+    async 過關後才進來() {
+        const { a, b, done } = await pair(true), { match } = inside(a.info.code)!.authority, c = new Pc('第三人'), finish = async () => { for (const i of match.roster) match.carts[i].checkpoint = match.last; await until('過關', () => a.info.phase === Phase.FINISHED); };
+        await finish();
+        check('進得來', await c.link.join(a.info.code, c.name));
+        await until('先看成績', () => c.info?.phase === Phase.FINISHED && c.info.result && match.roster.length === 2);
+        a.press = b.press = { retry: true };
+        await until('兩個人在終點按重來，三個人一起重新開始', () => [a, b, c].every((pc) => pc.info?.phase === Phase.PLAYING && pc.link.predictor!.match.roster.length === 3 && pc.link.predictor!.match.shared === 0));
+        await finish();
+        b.link.leave();
+        await until('有人看完成績先走，畫面不變', () => a.info.phase === Phase.FINISHED && !a.info.seats[1] && a.info.result?.men[1]?.name === '小熊');
+        await launch([a, c]);
+        await until('剩下的人再玩一次', () => match.roster.join() === '0,2' && match.shared === 0);
+        done(); c.close();
     },
 
     async 切到別的分頁() {

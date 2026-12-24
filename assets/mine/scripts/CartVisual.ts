@@ -58,7 +58,7 @@ export class CartVisual extends Component {
     @property(Material)
     lampOn: Material = null!;
 
-    /** 四個輪子最低點離正下方地面的距離；沒有地面時是 Infinity。驗收用。 */
+    /** 四個輪子最低點離正下方地面的距離；沒有地面時是 Infinity。光影測試場驗收用。 */
     readonly wheelGap = [0, 0, 0, 0];
     /** 車頭朝向（弧度，0 = -Z，順時針為正）；搭別人車時跟著對方 */
     heading = 0;
@@ -118,7 +118,7 @@ export class CartVisual extends Component {
             this.setLamp(cart.role === Role.DRIVE && (cart.braking || cart.flip > 0));
         }
         this.rider(dt);
-        this.measure();
+        if (!this.cart?.managed) this.measure();
     }
 
     /** 量四輪下方地面，算出車身的高度、俯仰與側傾。 */
@@ -127,7 +127,7 @@ export class CartVisual extends Component {
         let valid = 0;
         for (let i = 0; i < 4; i++) {
             const x = i % 2 ? WHEEL_X : -WHEEL_X, z = i < 2 ? -WHEEL_Z : WHEEL_Z;
-            const y = groundBelow(p.x + x * c - z * s, p.y + 0.8, p.z + x * s + z * c, 1.6);
+            const y = groundBelow(p.x + x * c - z * s, p.y + 0.8, p.z + x * s + z * c, 1.6, cart.at);
             h[i] = y !== null && Math.abs(y - p.y) < 0.4 ? y : null;
             if (h[i] !== null) valid++;
         }

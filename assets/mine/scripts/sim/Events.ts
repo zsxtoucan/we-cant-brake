@@ -4,8 +4,8 @@ export enum Fx {
     SWING,
     /** a 揮空／a 撥中 b：p 方向、q 側向速度 */
     MISS, HIT,
-    /** a 已經合車，不能撥 */
-    COUPLED,
+    /** a 已經合車，不能撥／a 在機關的工作區，不能撥 */
+    COUPLED, PEACE,
     /** a 從後面／從旁邊撞上 b：p 靠近速度、q 被撞的車的速度 */
     CRASH, SWIPE,
     /** b 的車撞到徒步的 a */
@@ -26,6 +26,16 @@ export enum Fx {
     FAR,
     /** 大家都沒有車了／全隊回存點：p 原因（RESET_*） */
     STRANDED, RESET,
+    /** a 被採礦機掃飛：p 方向／a 踩踏板讓採礦機停下來／a 踩踏板升起護欄：p 第幾座橋 */
+    SWEPT, HALT, RAILS,
+    /** a 叫安全繩去搭 b 的車 */
+    CALL,
+    /** 鋼索全部繃緊／a 放手了／橋扣住：p 第幾道機關 */
+    TIGHT, LOOSE, BRIDGE,
+    /** 全員到齊，渡台出發／亮框換邊：p 新的方向／失衡退回去／靠岸：p 第幾道機關 */
+    SAIL, SHIFT, SLIDE, DOCK,
+    /** a 中途加入／a 離開 */
+    ENTER, LEAVE,
 }
 
 export const RESET_ASKED = 0, RESET_PAIR = 1, RESET_FELL = 2, RESET_ALL = 3;

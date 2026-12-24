@@ -1,7 +1,6 @@
 import { Drive, IDLE } from '../../assets/mine/scripts/sim/Cart';
-import { Course } from '../../assets/mine/scripts/sim/Course';
-import { DUO_YARD } from '../../assets/mine/scripts/sim/DuoYard';
 import { Match } from '../../assets/mine/scripts/sim/Match';
+import { ROUTE } from '../../assets/mine/scripts/sim/Route';
 import { DT, TUNE } from '../../assets/mine/scripts/sim/Tuning';
 import { addPresses, ClockInfo, holdDrive, Lead, leadAt, packState, RELEASE, STEP, TimedEvent, unpackInputs, urgent, Wire } from '../../assets/mine/scripts/net/Protocol';
 
@@ -88,7 +87,7 @@ class Inbox {
 
 /** 房間裡唯一的判定者：收每位玩家的操作，每秒推進 60 步，再把結果發給大家。不碰網路套件，測試時可以直接驅動。 */
 export class Authority {
-    readonly match = new Match(new Course(DUO_YARD));
+    readonly match = new Match(ROUTE);
     tick = 0;
     private epoch = 0;
     private running = false;
@@ -104,11 +103,42 @@ export class Authority {
 
     constructor(private readonly port: Port) {}
 
-    /** 從頭開始新的一輪，delay 毫秒後起跑。 */
-    begin(now: number, delay: number) {
-        this.match.begin();
+    /** 開始新的一輪：seats 是哪幾位要玩，從第 stop 個存點出發，delay 毫秒後起跑。 */
+    begin(now: number, delay: number, seats: readonly number[], stop = 0) {
+        this.match.begin(seats, stop);
         this.tick = 0;
         this.resume(now, delay);
+    }
+
+    /** 準備畫面：照在場的人把車排好，還不開始。 */
+    gather(seats: readonly number[], stop = 0) {
+        this.match.begin(seats, stop);
+        this.tick = 0;
+        this.epoch++;
+        this.running = false;
+        this.sync();
+    }
+
+    /** 中途加入。 */
+    enter(i: number) {
+        this.change(() => this.match.enter(i));
+    }
+
+    /** 中途離開。 */
+    leave(i: number) {
+        this.inboxes[i].clear(this.tick);
+        this.inboxes[i].delays.length = 0;
+        this.change(() => this.match.leave(i));
+    }
+
+    /** 兩步之間改變人數，馬上讓大家知道。 */
+    private change(work: () => void) {
+        const { events } = this.match;
+        events.length = 0;
+        work();
+        for (const event of events) this.events.push({ tick: this.tick, event: { ...event } });
+        events.length = 0;
+        this.publish();
     }
 
     /** 從停住的地方繼續，delay 毫秒後起跑。 */
@@ -210,7 +240,7 @@ export class Authority {
         this.port.clock(this.info);
     }
 
-    /** 依最慢的兩位決定前搖：一位按下之後，消息要走完兩段路才會到另一位的畫面。變慢時馬上加長，變快時等一陣子才縮短。 */
+    /** 依最慢的兩位決定前搖：一位按下之後，消息要走完兩段路才會到另一位的畫面，其他人只會更快。變慢時馬上加長，變快時等一陣子才縮短。 */
     private temper() {
         const { pace } = this.match, way = this.inboxes.map((b) => b.usual).sort((a, b) => b - a), want = Math.min(TUNE.windupMax, Math.max(TUNE.windup, Math.ceil((way[0] + way[1] + FRAME) / STEP) * DT)), more = want - pace.wind;
         this.quick = more < -DT / 2 ? this.quick + 1 : 0;

@@ -1,18 +1,24 @@
 import { ServerClock } from '../../assets/mine/scripts/net/ServerClock';
 import { recover, report } from './measure';
-import { LINES } from './world';
+import { Line, LINES } from './world';
 
-// 兩台電腦的畫面同步測試，全部在虛擬時間裡跑：node build/sync.mjs [每場秒數] [場數] [只跑名稱含這個字的] [亂數起點]
+// 每台電腦的畫面同步測試，全部在虛擬時間裡跑：node build/sync.mjs [每場秒數] [場數] [只跑名稱含這個字的] [亂數起點]
 const [seconds, games, only, seed] = [Number(process.argv[2] ?? 60), Number(process.argv[3] ?? 8), process.argv[4] ?? '', Number(process.argv[5] ?? 100)];
 let failed = 0;
-const run = (name: string, work: () => void) => { if (name.includes(only)) work(); };
+const run = (name: string, work: () => void) => { if (name.includes(only)) work(); }, all = (n: number, line: Line) => Array<Line>(n).fill(line);
+
+const judge = (r: ReturnType<typeof report>) => {
+    if (r.p95 > 5 || r.hit95 > 35 || r.alone > 0.01) { failed++; console.log('   ✗ 超過標準：95% 的時間位置差 5 cm 以內、撞擊時間差 35 ms 以內、只有一邊看到的事不超過 1%'); }
+};
 
 for (const [name, line] of Object.entries(LINES)) run(name, () => {
-    const r = report(name, line, line, seconds, games, seed);
-    if (line.delay <= 12 && (r.p95 > 5 || r.hit95 > 35 || r.alone > 0.01)) { failed++; console.log('   ✗ 超過標準：95% 的時間位置差 5 cm 以內、撞擊時間差 35 ms 以內、只有一邊看到的撞擊不超過 1%'); }
+    const r = report(name, all(4, line), seconds, games, seed);
+    if (line.delay <= 12) judge(r);
 });
-run('一人跨國', () => report('一人跨國、一人在台灣', LINES.台灣一般網路, LINES.跨國連線, seconds, games, seed));
-run('不同幀率', () => report('不同幀率：一台 30、一台 144', LINES.台灣一般網路, LINES.台灣一般網路, seconds, games, seed, [30, 144]));
+run('兩人', () => judge(report('兩人，台灣一般網路', all(2, LINES.台灣一般網路), seconds, games, seed)));
+run('六人', () => judge(report('六人，台灣一般網路', all(6, LINES.台灣一般網路), seconds, games, seed)));
+run('一人在國外', () => report('一人在國外、三人在台灣', [LINES.台灣一般網路, LINES.跨國連線, LINES.台灣一般網路, LINES.無線網路不穩], seconds, games, seed));
+run('不同幀率', () => report('不同幀率：30、144、60', all(3, LINES.台灣一般網路), seconds, games, seed, [30, 144, 60]));
 run('斷訊', () => recover('網路斷 2 秒', LINES.台灣一般網路, (w, end) => { w.cut[1] = end; }, 2000));
 run('切分頁', () => recover('切分頁 5 秒', LINES.台灣一般網路, (w, end) => { w.clients[1].release(); w.frozen[1] = end; }, 5000));
 run('鎖螢幕', () => {

@@ -1,4 +1,4 @@
-import { DUO_YARD } from '../sim/DuoYard';
+import { ROUTE } from '../sim/Route';
 import { Predictor } from './Predictor';
 import { ASLEEP, ClockInfo, CODE, HERE, JoinOptions, PROTOCOL, RoomInfo, SeatNote, TAKEN, Wire } from './Protocol';
 
@@ -118,7 +118,7 @@ export class RoomLink {
 
     /** 開一條連線。太久沒回應就放棄，之後才接通的也關掉。 */
     private open(name: string, code: string, pass: string) {
-        const client = new this.sdk.Client(this.server), options: JoinOptions = { name, pass, turn: Date.now(), protocol: PROTOCOL, map: DUO_YARD.version };
+        const client = new this.sdk.Client(this.server), options: JoinOptions = { name, pass, turn: Date.now(), protocol: PROTOCOL, map: ROUTE.version };
         return new Promise<SdkRoom>((done, fail) => {
             let late = false;
             const timer = setTimeout(() => { late = true; client.quit?.(); fail({}); }, PATIENCE);
@@ -217,6 +217,11 @@ export class RoomLink {
 
     ready(on: boolean) {
         this.room?.send('ready', { on });
+    }
+
+    /** 房主選從第幾個存點出發。 */
+    start(stop: number) {
+        this.room?.send('start', { stop });
     }
 
     /** 隊友斷線太久時：繼續等，或讓他離開。 */

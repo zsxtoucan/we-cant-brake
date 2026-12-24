@@ -16,6 +16,7 @@ export class WreckDebris extends Component {
     private readonly at = new Vec3();
     private readonly turn = new Quat();
     private age = LIFE;
+    private near = 0;
 
     onLoad() {
         for (const p of this.pieces) {
@@ -26,10 +27,11 @@ export class WreckDebris extends Component {
         this.node.active = false;
     }
 
-    /** origin 是解體瞬間的車身，force 是往外炸開的速度 m/s。 */
-    play(origin: Node, velocity: Readonly<Vec3>, force: number) {
+    /** origin 是解體瞬間的車身，force 是往外炸開的速度 m/s，near 是大概的里程。 */
+    play(origin: Node, velocity: Readonly<Vec3>, force: number, near = 0) {
         this.node.active = true;
         this.age = 0;
+        this.near = near;
         this.pieces.forEach((p, i) => {
             const m = this.moves[i], h = this.homes[i];
             Vec3.transformMat4(this.at, h, origin.worldMatrix);
@@ -52,7 +54,7 @@ export class WreckDebris extends Component {
         this.pieces.forEach((p, i) => {
             const m = this.moves[i], at = Vec3.scaleAndAdd(this.at, p.worldPosition, m.v, dt);
             m.v.y -= 20 * dt;
-            const y = m.v.y < 0 ? groundBelow(at.x, at.y + 0.4, at.z, 0.7) : null;
+            const y = m.v.y < 0 ? groundBelow(at.x, at.y + 0.4, at.z, 0.7, this.near) : null;
             if (y !== null) {
                 at.y = y + 0.3;
                 m.v.set(m.v.x * 0.62, -m.v.y * 0.42, m.v.z * 0.62);

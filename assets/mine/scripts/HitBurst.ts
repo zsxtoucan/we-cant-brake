@@ -1,7 +1,7 @@
 import { _decorator, Component, instantiate, math, Node, Quat, Vec3 } from 'cc';
 const { ccclass, property } = _decorator;
 
-const STARS = 3, PUFFS = 24, POP = 0.3;
+const STARS = 6, PUFFS = 40, POP = 0.3;
 
 /** 撞擊演出：漫畫星星彈一下，周圍噴一圈小雲。只有外觀，數量固定。 */
 @ccclass('HitBurst')

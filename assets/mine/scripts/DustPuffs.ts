@@ -34,7 +34,7 @@ export class DustPuffs extends Component {
     present(dt: number) {
         dt = math.clamp(dt, 0.001, 0.05);
         const cart = this.cart.state;
-        if (cart.role !== Role.DRIVE) this.debt = 0;
+        if (cart.role !== Role.DRIVE || !this.cart.node.active) this.debt = 0;
         else if (cart.grounded && cart.speed > 2.5) this.debt += dt * (cart.braking || cart.flip > 0 ? 34 : 5 + cart.speed * 0.9);
         if (cart.role === Role.DRIVE && cart.grounded && !this.wasGrounded && cart.speed > 1) this.debt += 8;
         this.wasGrounded = cart.grounded;

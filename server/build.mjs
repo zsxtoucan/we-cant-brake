@@ -1,8 +1,8 @@
-// 把伺服器與測試各打包成一個檔案，和遊戲共用 assets/mine/scripts 裡的規則：node build.mjs [index|sync|room]
+// 把伺服器與測試各打包成一個檔案，和遊戲共用 assets/mine/scripts 裡的規則：node build.mjs [index|rules|sync|room]
 import { build } from 'esbuild';
 import { fileURLToPath } from 'node:url';
 
-const ENTRIES = { index: 'src/index.ts', sync: 'test/sync.ts', room: 'test/room.ts' }, only = process.argv[2];
+const ENTRIES = { index: 'src/index.ts', rules: 'test/rules.ts', sync: 'test/sync.ts', room: 'test/room.ts' }, only = process.argv[2];
 await build({
     absWorkingDir: fileURLToPath(new URL('.', import.meta.url)),
     entryPoints: Object.fromEntries(Object.entries(ENTRIES).filter(([name]) => !only || name === only)),

@@ -1,8 +1,7 @@
-import { Course } from '../sim/Course';
-import { DUO_YARD } from '../sim/DuoYard';
 import { Drive, IDLE } from '../sim/Cart';
 import { GameEvent, idOf } from '../sim/Events';
 import { Match } from '../sim/Match';
+import { ROUTE } from '../sim/Route';
 import { addPresses, ClockInfo, holdDrive, leadAt, packInputs, packPing, snapDrive, Snapshot, STEP, unpackInputs, urgent, unpackPing, unpackState, Wire } from './Protocol';
 import { ServerClock } from './ServerClock';
 import type { Session, Shown } from './Session';
@@ -17,7 +16,7 @@ const SAME = 20;
 /** 對時間隔 ms；剛連上時密一點 */
 const PING = 500, PING_FAST = 60;
 /** 操作有小變化、完全沒變、整個人停著不動時，各攢幾步送一次；都要比 RELEASE 少得多 */
-const BATCH_TURN = 2, BATCH_SAME = 4, BATCH_IDLE = 10;
+const BATCH_TURN = 3, BATCH_SAME = 4, BATCH_IDLE = 10;
 
 interface Known { tick: number; drive: Drive }
 interface Seen { tick: number; id: string; sure: boolean }
@@ -25,11 +24,11 @@ interface Heard { tick: number; event: GameEvent; play: boolean; sure: boolean }
 
 /**
  * 連線時每台電腦的畫面：手上永遠是「伺服器最近的判定」加上「之後已知的操作」推算到現在。
- * 兩台電腦推算的是同一刻，不是把隊友的車播慢半拍，所以誰撞到誰、什麼時候撞，兩邊看到的一樣。
+ * 每台電腦推算的是同一刻，不是把隊友的車播慢半拍，所以誰撞到誰、什麼時候撞，大家看到的一樣。
  * 隊友的操作還沒送到時先沿用上一個；送到後從判定的那一步重算，位置差一點就慢慢滑過去。
  */
 export class Predictor implements Session {
-    readonly match = new Match(new Course(DUO_YARD));
+    readonly match = new Match(ROUTE);
     readonly view = new View(this.match);
     readonly clock = new ServerClock();
     /** 畫面推算到第幾步 */
@@ -165,14 +164,14 @@ export class Predictor implements Session {
     }
 
     /**
-     * 送出操作。重要的改變立刻送；只是轉鏡頭就兩步送一次，沒變化再攢久一點，因為沒收到的那幾步大家都會沿用上一個操作，算出來一樣。
+     * 送出操作。重要的改變立刻送；只是轉鏡頭就三步送一次，沒變化再攢久一點，因為沒收到的那幾步大家都會沿用上一個操作，算出來一樣。
      * 訊息少，隊友要重算的次數也少；水豚大廳的免費額度也是照訊息數算的。
      */
     private post(first: number, list: Drive[], now = false) {
         const { sent } = this, last = list[list.length - 1];
         if (!this.unsent.length) this.unsentFrom = first;
         this.unsent.push(...list);
-        const same = last.x === sent.x && last.y === sent.y && last.yaw === sent.yaw, wait = !same ? BATCH_TURN : last.x || last.y || last.brake ? BATCH_SAME : BATCH_IDLE;
+        const same = last.x === sent.x && last.y === sent.y && last.yaw === sent.yaw, wait = !same ? BATCH_TURN : last.x || last.y || last.brake || last.hold ? BATCH_SAME : BATCH_IDLE;
         if (!now && this.unsent.length < wait && !list.some((d) => urgent(sent, d))) return;
         const late = Math.max(0, this.unsent.length - 60); // 卡頓很久之後，太舊的操作伺服器也用不到
         this.send(Wire.INPUT, packInputs(this.info!.epoch, this.unsentFrom + late, late ? this.unsent.slice(late) : this.unsent));

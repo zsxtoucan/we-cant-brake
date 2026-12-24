@@ -29,7 +29,7 @@ export class SplitView extends Component {
         if (mode === 0) this.fit();
         this.cameras.forEach((c, i) => {
             c.targetTexture = mode === 0 ? this.textures[i] : null;
-            c.enabled = mode === 0 || mode === i + 1;
+            c.node.active = c.enabled = mode === 0 || mode === i + 1; // 沒在用的鏡頭整個關掉，不用每一幀跟著車子
         });
     }
 

@@ -14,6 +14,12 @@ export function sizeOf(parts: readonly object[]) {
     return parts.reduce((n, p) => n + keysOf(p).length, 0);
 }
 
+/** 清成全部是 0：沒有人的座位不佔傳輸量。 */
+export function wipe(part: object) {
+    const p = part as Record<string, number | boolean>;
+    for (const k of keysOf(p)) p[k] = typeof p[k] === 'boolean' ? false : 0;
+}
+
 export function save(parts: readonly object[], out: Float32Array | Float64Array) {
     let n = 0;
     for (const p of parts as Record<string, number>[]) for (const k of keysOf(p)) out[n++] = +p[k];

@@ -3,7 +3,7 @@ import type { GameEvent } from '../sim/Events';
 import { RATE } from '../sim/Tuning';
 
 /** 封包格式或規則改了就加一；版本不同的電腦不能進同一間房。 */
-export const PROTOCOL = 2;
+export const PROTOCOL = 3;
 /** 一步幾毫秒 */
 export const STEP = 1000 / RATE;
 /** 這麼多步沒收到某位玩家的操作，就當他放開所有按鍵；伺服器與每台電腦用同一個數字 */
@@ -39,9 +39,12 @@ export const IDLE_MINUTES = 10;
 /** 玩家一直在操作時，隔幾毫秒跟伺服器說一次；伺服器多等這麼久才關房，才不會不到時間就關 */
 export const HERE = 60_000;
 
+/** ready 是準備好了；房主不用準備，由他按開始 */
 export interface SeatInfo { name: string; ready: boolean; online: boolean; away: boolean; ping: number }
 
-export interface Result { time: number; punches: number[]; crashes: number; saves: number; falls: number; resets: number }
+/** 過關時每個人的表現，照座位排；空位是 null。 */
+export interface Score { name: string; punches: number; saved: number; flips: number; thrown: number; rode: number }
+export interface Result { time: number; crashes: number; saves: number; falls: number; resets: number; men: (Score | null)[] }
 
 export interface RoomInfo {
     code: string;
@@ -51,6 +54,8 @@ export interface RoomInfo {
     /** 有人斷線太久時由第幾位決定要不要繼續等；通常是房主，房主自己斷線就換別人 */
     judge: number;
     seats: (SeatInfo | null)[];
+    /** 從第幾個存點出發，準備時由房主選 */
+    start: number;
     /** 斷線的座位保留到什麼時候（伺服器時間）；0 是沒有人斷線 */
     hold: number;
     /** 保留時間已過，等房主決定 */
@@ -87,7 +92,7 @@ export interface ClockInfo {
 // ---------- 操作 ----------
 
 const TURN = Math.PI * 2, KEY = 5;
-const BRAKE = 1, LEFT = 2, RIGHT = 4, ACT = 8, RETRY = 16;
+const BRAKE = 1, LEFT = 2, RIGHT = 4, ACT = 8, RETRY = 16, HOLD = 32;
 
 /** 操作先換成要傳的精度再使用，自己畫面上的預測才會和伺服器算的一樣。 */
 export function snapDrive(d: Drive): Drive {
@@ -105,7 +110,7 @@ export function packInputs(epoch: number, first: number, list: readonly Drive[])
         v.setInt8(o, Math.round(d.x * 127));
         v.setInt8(o + 1, Math.round(d.y * 127));
         v.setUint16(o + 2, Math.round(d.yaw / TURN * 65536) % 65536, true);
-        v.setUint8(o + 4, (d.brake ? BRAKE : 0) | (d.punch < 0 ? LEFT : d.punch > 0 ? RIGHT : 0) | (d.act ? ACT : 0) | (d.retry ? RETRY : 0));
+        v.setUint8(o + 4, (d.brake ? BRAKE : 0) | (d.punch < 0 ? LEFT : d.punch > 0 ? RIGHT : 0) | (d.act ? ACT : 0) | (d.retry ? RETRY : 0) | (d.hold ? HOLD : 0));
     });
     return out;
 }
@@ -117,17 +122,17 @@ export function unpackInputs(data: Uint8Array, start = 0) {
     const v = new DataView(data.buffer, data.byteOffset + start), list: Drive[] = [];
     for (let o = 5; o < size + 5; o += KEY) {
         const flags = v.getUint8(o + 4);
-        list.push({ x: Math.max(-127, v.getInt8(o)) / 127, y: Math.max(-127, v.getInt8(o + 1)) / 127, yaw: v.getUint16(o + 2, true) * TURN / 65536, brake: !!(flags & BRAKE), punch: flags & LEFT ? -1 : flags & RIGHT ? 1 : 0, act: !!(flags & ACT), retry: !!(flags & RETRY) });
+        list.push({ x: Math.max(-127, v.getInt8(o)) / 127, y: Math.max(-127, v.getInt8(o + 1)) / 127, yaw: v.getUint16(o + 2, true) * TURN / 65536, brake: !!(flags & BRAKE), punch: flags & LEFT ? -1 : flags & RIGHT ? 1 : 0, act: !!(flags & ACT), retry: !!(flags & RETRY), hold: !!(flags & HOLD) });
     }
     return { epoch: v.getUint8(0), first: v.getUint32(1, true), list };
 }
 
 /** 要馬上讓大家知道的改變：按下動作、煞車，或方向明顯不同。只是轉鏡頭、搖桿微微移動不算。 */
 export function urgent(from: Drive, to: Drive) {
-    return !!to.punch || to.act || to.retry || to.brake !== from.brake || Math.abs(to.x - from.x) + Math.abs(to.y - from.y) > 0.3;
+    return !!to.punch || to.act || to.retry || to.brake !== from.brake || to.hold !== from.hold || Math.abs(to.x - from.x) + Math.abs(to.y - from.y) > 0.3;
 }
 
-/** 沒收到某一步的操作時：沿用方向與煞車，但不重複按下的動作；太久沒消息就放開。 */
+/** 沒收到某一步的操作時：沿用方向、煞車與按著的空白鍵，但不重複按下的動作；太久沒消息就放開。 */
 export function holdDrive(last: Drive, missing: number): Drive {
     return missing > RELEASE ? { ...IDLE, yaw: last.yaw } : { ...last, punch: 0, act: false, retry: false };
 }

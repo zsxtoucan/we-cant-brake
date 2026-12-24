@@ -1,12 +1,13 @@
 import { Cart, Role, wrap } from '../sim/Cart';
 import type { Match } from '../sim/Match';
+import { DT } from '../sim/Tuning';
 
 interface Pose { x: number; y: number; z: number; heading: number; vx: number; vy: number; vz: number; respawns: number }
 
 /** 校正造成的落差每過這麼多秒剩下 1/e；落差超過 SNAP 公尺就直接跳過去，不拖著滑 */
 const EASE = 0.09, SNAP = 5;
 /** 一步移動超過這麼多公尺是瞬間移動（回存點、換車），中間不補畫面 */
-const LEAP = 1.5;
+const LEAP = 4;
 
 /** 把規則一步一步的結果換成連續的畫面：兩步之間補間；伺服器校正造成的落差慢慢消掉，不會跳動。 */
 export class View {
@@ -14,6 +15,8 @@ export class View {
     readonly carts: Cart[];
     /** 目前每台車的畫面離規則位置多遠 m */
     readonly drift: number[];
+    /** 畫面比規則的最新一步晚幾秒 */
+    late = 0;
     private prev: Pose[];
     private cur: Pose[];
     private readonly gap: { x: number; y: number; z: number; heading: number }[];
@@ -27,7 +30,7 @@ export class View {
 
     private read(): Pose[] {
         const { carts, crew } = this.match;
-        return carts.map(({ x, y, z, heading, vx, vy, vz, respawns, role }, i) => ({ x, y, z, heading, vx, vy, vz, respawns, ...(role === Role.RIDE ? crew.seat(crew.men[i].host) : {}) })); // 搭車的人在車尾，跳車時才不會先閃到車中心
+        return carts.map(({ x, y, z, heading, vx, vy, vz, respawns, role }, i) => ({ x, y, z, heading, vx, vy, vz, respawns, ...(role === Role.RIDE ? crew.place(crew.men[i].host, crew.men[i].seat) : {}) })); // 搭車的人在車尾，跳車時才不會先閃到車中心
     }
 
     /** 規則推進一步之後呼叫。 */
@@ -67,6 +70,7 @@ export class View {
     /** t 是上一步到這一步之間的比例 0～1。 */
     draw(t: number, dt: number) {
         const keep = Math.exp(-dt / EASE);
+        this.late = (1 - t) * DT;
         this.carts.forEach((c, i) => {
             const b = this.cur[i], a = Math.hypot(b.x - this.prev[i].x, b.y - this.prev[i].y, b.z - this.prev[i].z) > LEAP ? b : this.prev[i], g = this.gap[i], mix = (p: number, q: number) => p + (q - p) * t;
             Object.assign(c, this.match.carts[i]);

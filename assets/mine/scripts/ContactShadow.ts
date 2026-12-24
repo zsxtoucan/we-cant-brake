@@ -19,6 +19,8 @@ export class ContactShadow extends Component {
 
     /** 影子大小：1 是整台車，徒步時縮小 */
     size = 1;
+    /** 大概的里程，長路線量地面時要用 */
+    near = 0;
 
     /** 目前有地面的格點數與濃度，驗收用 */
     covered = 0;
@@ -45,7 +47,7 @@ export class ContactShadow extends Component {
     }
 
     private geometry() {
-        const bound = 200; // 位置每幀更新，包圍盒給大一點避免被裁掉
+        const bound = 4000; // 位置每幀更新，包圍盒給大一點避免被裁掉；長路線從起點到終點有兩公里多
         return { positions: this.positions, colors: this.colors, uvs: this.uvs, indices16: this.indices, primitiveMode: gfx.PrimitiveMode.TRIANGLE_LIST, minPos: { x: -bound, y: -bound, z: -bound }, maxPos: { x: bound, y: bound, z: bound } };
     }
 
@@ -53,11 +55,11 @@ export class ContactShadow extends Component {
     present() {
         const o = this.target.worldPosition, right = Vec3.transformQuat(this.right, Vec3.RIGHT, this.target.worldRotation);
         const l = Math.hypot(right.x, right.z) || 1, rx = right.x / l, rz = right.z / l;
-        const below = groundBelow(o.x, o.y + 0.5, o.z, 6), height = Math.max(0, o.y - (below ?? o.y)), spread = (1 + height * 0.3) * this.size;
+        const below = groundBelow(o.x, o.y + 0.5, o.z, 6, this.near), height = Math.max(0, o.y - (below ?? o.y)), spread = (1 + height * 0.3) * this.size;
         let top = -Infinity;
         for (let i = 0; i < COLS * ROWS; i++) {
             const x = (this.uvs[i * 2] - 0.5) * WIDTH * spread, z = (this.uvs[i * 2 + 1] - 0.5) * LENGTH * spread;
-            const px = o.x + rx * x - rz * z, pz = o.z + rz * x + rx * z, y = groundBelow(px, o.y + 0.5, pz, 6);
+            const px = o.x + rx * x - rz * z, pz = o.z + rz * x + rx * z, y = groundBelow(px, o.y + 0.5, pz, 6, this.near);
             this.heights[i] = y;
             if (y !== null && y > top) top = y;
             this.positions[i * 3] = px;

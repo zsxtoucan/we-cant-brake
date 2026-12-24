@@ -2,7 +2,13 @@ import { _decorator, Camera, Collider, Component, EventKeyboard, EventMouse, gam
 import { CartController, Seat, SOLID } from './CartController';
 import { offFocusLost, onFocusLost } from './FocusLost';
 import { platform } from './Platform';
+import { wrap } from './sim/Cart';
+import type { Course } from './sim/Course';
+import { Spot } from './sim/Path';
 const { ccclass, property } = _decorator;
+
+/** 長路線：碰撞與路線中心，以及某個里程兩側最外面的邊緣（離中心線幾公尺）。 */
+export interface Trail { course: Course; outer(s: number): [number, number] }
 
 const noMenu = (e: Event) => e.preventDefault();
 /** 俯角的範圍（度） */
@@ -15,6 +21,9 @@ const ASKEW = 25;
 const LIFT = 2;
 /** 鏡頭離場邊的牆至少幾公尺；比柱子和路牌更靠內側，它們才不會擋在正前方 */
 const CLEAR = 1.2;
+/** 鏡頭看的是前面幾公尺的路：停著時、時速每 1 m/s 再加多少。先轉進彎裡，才看得到彎道後面 */
+const PEEK = 3, PEEK_SPEED = 0.55;
+const DEG = 180 / Math.PI;
 
 /** 那一點看得到東西嗎。不讓車子飛出去的牆比欄杆高很多，上半截是看不見的。 */
 function visible(collider: Collider, y: number) {
@@ -45,7 +54,7 @@ export class ChaseCamera extends Component {
     @property({ tooltip: '滑鼠靈敏度（度／像素）' })
     sensitivity = 0.16;
 
-    @property({ tooltip: '斷口的 Z 座標；接近時鏡頭抬高、看遠一點，才看得到斷口與另一條路' })
+    @property({ tooltip: '光影測試場斷口的 Z 座標；接近時鏡頭抬高、看遠一點，才看得到斷口與另一條路' })
     pitZ = -35.5;
     @property({ tooltip: '接近斷口時抬高幾公尺' })
     pitRise = 1.9;
@@ -55,6 +64,10 @@ export class ChaseCamera extends Component {
     extraFov = 0;
     /** 救援時由外部抬高幾公尺，才看得到掛在崖邊下面的人 */
     extraRise = 0;
+    /** 長路線由外部指定：前方斷口有多近 0～1 */
+    pit = 0;
+    /** 長路線：鏡頭跟著路轉彎、上下坡，也不跑出路的兩側。沒有指定時路固定朝 -Z，靠場景的碰撞體擋住鏡頭 */
+    trail: Trail | null = null;
     /** 鎖定機位，做光影對照用 */
     frozen = false;
     /** 開著選單：點畫面是在按選單，不接管滑鼠 */
@@ -64,6 +77,11 @@ export class ChaseCamera extends Component {
     private boost = 0;
     private reach = 0;
     private rise = 0;
+    /** 道路方向（度）、坡度、斷口有多近、為了留在路上往旁邊移了幾公尺；都慢慢跟上 */
+    private road = 0;
+    private slope = 0;
+    private nearPit = 0;
+    private shift = 0;
     /** 鏡頭離角色的距離是原本的幾成，被東西擋住時會變小 */
     private room = 1;
     private recenter = false;
@@ -75,6 +93,7 @@ export class ChaseCamera extends Component {
     private readonly aim = new Vec3();
     private readonly over = new Vec3();
     private readonly ray = new geometry.Ray();
+    private readonly spot = new Spot();
     private camera: Camera = null!;
     private seenRespawn = -1;
 
@@ -144,7 +163,7 @@ export class ChaseCamera extends Component {
 
     /** 偏離道路方向幾度，-180～180。 */
     private get offset() {
-        return ((this.yaw + 180) % 360 + 360) % 360 - 180;
+        return wrap((this.yaw - this.road) / DEG) * DEG;
     }
 
     /** 手指在畫面上滑動：往右滑看右邊、往上滑看上面。距離以畫面高度為 1。 */
@@ -206,22 +225,26 @@ export class ChaseCamera extends Component {
     present(dt: number) {
         if (this.frozen) return;
         dt = math.clamp(dt, 0.001, 0.05);
-        const cart = this.cart.state, p = this.cart.node.worldPosition, k = 1 - Math.exp(-16 * dt);
-        if (this.seenRespawn !== cart.respawns) {
+        const cart = this.cart.state, p = this.cart.node.worldPosition, k = 1 - Math.exp(-16 * dt), path = this.trail?.course.path, at = path?.at(cart.at + PEEK + cart.speed * PEEK_SPEED, this.spot), road = at ? at.yaw * DEG : 0, fresh = this.seenRespawn !== cart.respawns;
+        if (fresh) {
             this.seenRespawn = cart.respawns;
-            this.yaw = 0;
+            this.yaw = this.road = road;
             this.tilt = this.pitch;
             this.focus.set(p);
+            this.shift = 0;
         }
+        const turn = (road - this.road) * (1 - Math.exp(-6 * dt)); // 路轉多少，鏡頭就跟著轉多少；玩家自己轉的角度不變
+        this.road += turn;
+        this.yaw += turn;
+        this.slope += ((path ? path.at(cart.at, this.spot).grade : 0) - this.slope) * (fresh ? 1 : 1 - Math.exp(-6 * dt));
         const held = (k: KeyCode) => (this.keys.has(k) && !this.remote && !this.hold ? 1 : 0);
         this.yaw += (this.second ? held(KeyCode.KEY_L) - held(KeyCode.KEY_J) : held(KeyCode.KEY_E) - held(KeyCode.KEY_Q)) * 123 * dt;
         if (this.second) this.tilt = math.clamp(this.tilt + (held(KeyCode.KEY_K) - held(KeyCode.KEY_I)) * 60 * dt, TILT_MIN, TILT_MAX);
-        if (this.recenter) { // 平滑回到道路前進方向（-Z）
-            this.yaw = this.offset;
-            const back = 1 - Math.exp(-7 * dt);
-            this.yaw -= this.yaw * back;
+        if (this.recenter) { // 平滑回到道路前進方向
+            const off = this.offset, back = 1 - Math.exp(-7 * dt);
+            this.yaw = this.road + off * (1 - back);
             this.tilt += (this.pitch - this.tilt) * back;
-            if (Math.abs(this.yaw) < 0.2) { this.yaw = 0; this.recenter = false; }
+            if (Math.abs(off) < 0.2) this.recenter = false;
         }
         // 水平緊跟；高度只跟一半的速度，騰空時才看得出離地
         this.focus.x += (p.x - this.focus.x) * k;
@@ -233,11 +256,13 @@ export class ChaseCamera extends Component {
 
         this.rise += (this.extraRise - this.rise) * (1 - Math.exp(-4 * dt));
 
-        const yaw = this.yaw * Math.PI / 180, tilt = this.tilt * Math.PI / 180, fx = Math.sin(yaw), fz = -Math.cos(yaw), f = this.focus;
-        const near = math.clamp01(1 - Math.abs(f.z - this.pitZ - 6) / 15), pit = near * near * (3 - 2 * near), lead = this.lead + pit * 2.6;
-        this.aim.set(f.x + fx * lead, f.y + this.lookHeight - pit * 0.5 - this.rise * 0.45, f.z + fz * lead);
-        this.eye.set(f.x - fx * this.reach * Math.cos(tilt), f.y + 1.35 + this.reach * Math.sin(tilt) + pit * this.pitRise + this.rise, f.z - fz * this.reach * Math.cos(tilt));
-        this.avoidWalls(dt);
+        const yaw = this.yaw / DEG, tilt = this.tilt / DEG, fx = Math.sin(yaw), fz = -Math.cos(yaw), f = this.focus;
+        this.nearPit += (this.pit - this.nearPit) * (1 - Math.exp(-5 * dt));
+        const near = path ? this.nearPit : math.clamp01(1 - Math.abs(f.z - this.pitZ - 6) / 15), pit = near * near * (3 - 2 * near), lead = this.lead + pit * 2.6, back = this.reach * Math.cos(tilt), climb = this.slope * Math.cos((this.yaw - this.road) / DEG);
+        this.aim.set(f.x + fx * lead, f.y + this.lookHeight - pit * 0.5 - this.rise * 0.45 + climb * lead, f.z + fz * lead);
+        this.eye.set(f.x - fx * back, f.y + 1.35 + this.reach * Math.sin(tilt) + pit * this.pitRise + this.rise - climb * back, f.z - fz * back);
+        if (this.trail) this.stayInside(this.trail, cart.at, dt);
+        else this.avoidWalls(dt);
         this.node.setWorldPosition(this.eye);
         this.node.lookAt(this.aim);
     }
@@ -255,7 +280,7 @@ export class ChaseCamera extends Component {
      * 整個畫面才不會都是帽子，自己的車也不會掉到畫面外。
      */
     private avoidWalls(dt: number) {
-        const f = this.focus, { eye, aim, over } = this, from = this.ray.o.set(f.x, f.y + 2, f.z), full = Vec3.distance(from, eye);
+        const f = this.focus, { eye, over } = this, from = this.ray.o.set(f.x, f.y + 2, f.z), full = Vec3.distance(from, eye);
         for (const { collider, hitPoint, hitNormal } of this.between(from)) {
             const out = visible(collider, hitPoint.y) ? 0 : CLEAR - Vec3.dot(Vec3.subtract(over, eye, hitPoint), hitNormal);
             if (out > 0) Vec3.scaleAndAdd(eye, eye, hitNormal, out);
@@ -263,10 +288,28 @@ export class ChaseCamera extends Component {
         const length = Vec3.distance(from, eye);
         let room = 1;
         for (const { collider, hitPoint, distance } of this.between(from)) if (visible(collider, hitPoint.y)) room = Math.min(room, Math.max(1.5, distance - 0.3) / length);
+        this.pull(dt, room, length, full);
+    }
+
+    /** 長路線版的 avoidWalls：路的兩側外面就是岩壁，鏡頭留在路面上方；被木箱或岩柱擋住就拉近。 */
+    private stayInside({ course, outer }: Trail, near: number, dt: number) {
+        const { path } = course, f = this.focus, { eye } = this, from = this.ray.o.set(f.x, f.y + 2, f.z), full = Vec3.distance(from, eye), mine = path.find(f.x, f.z, near, this.spot).d, at = path.find(eye.x, eye.z, near, this.spot), [l, r] = outer(at.s);
+        this.shift += (math.clamp(at.d, Math.min(l + CLEAR, mine), Math.max(r - CLEAR, mine)) - at.d - this.shift) * (1 - Math.exp(-9 * dt)); // 自己已經在路外面（掛在崖邊）時，鏡頭可以跟到那裡
+        eye.x += at.rx * this.shift;
+        eye.z += at.rz * this.shift;
+        const d = Vec3.subtract(this.ray.d, eye, from), length = d.length();
+        d.multiplyScalar(1 / length);
+        const hit = course.cast(from.x, from.y, from.z, d.x, d.y, d.z, length + 0.3, near, true);
+        this.pull(dt, hit < 0 ? 1 : Math.max(1.5, hit - 0.3) / length, length, full);
+    }
+
+    /** 把鏡頭拉到原本距離的 room 倍。ray 是從頭頂往鏡頭的方向，length 是現在的距離、full 是沒有東西擋住時的距離。 */
+    private pull(dt: number, room: number, length: number, full: number) {
+        const { eye, aim } = this;
         this.room = room < this.room ? room : this.room + (room - this.room) * (1 - Math.exp(-6 * dt));
-        Vec3.scaleAndAdd(eye, from, this.ray.d, length * this.room);
+        Vec3.scaleAndAdd(eye, this.ray.o, this.ray.d, length * this.room);
         const close = 1 - length * this.room / full;
         eye.y += LIFT * close;
-        Vec3.lerp(aim, aim, f, close * 0.45);
+        Vec3.lerp(aim, aim, this.focus, close * 0.45);
     }
 }

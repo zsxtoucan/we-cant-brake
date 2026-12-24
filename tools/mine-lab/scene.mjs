@@ -1,4 +1,5 @@
-// 產生材質、物理材質、腳本 meta 與場景：預設是光影樣板 MineLightingLab，加 --duo 則是雙人互動測試場 MineDuoLab。
+// 產生材質、物理材質、腳本 meta 與場景：預設是光影樣板 MineLightingLab，加 --duo 則是 2～6 人的遊戲場景 MineDuoLab。
+// 遊戲場景裡沒有路：路、岩壁與機關由 RoadView、GateView 依路線資料在執行時搭，用 Templates 底下的模型。
 // 執行：node tools/mine-lab/scene.mjs [--duo] [--force]
 // 場景已存在時預設拒絕覆寫，避免蓋掉在編輯器裡調過的內容；--force 才會重建。
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
@@ -48,16 +49,19 @@ material('Steel', STANDARD, { ...VC, ...INST }, { roughness: 0.4, metallic: 0.25
 material('Rubber', STANDARD, { ...VC, ...INST }, { roughness: 0.78, metallic: 0, specularIntensity: 0.35 });
 material('Paint', STANDARD, { ...VC, ...INST }, { roughness: 0.46, metallic: 0, specularIntensity: 0.5 });
 material('Glove', STANDARD, { ...VC, ...INST }, { roughness: 0.32, metallic: 0, specularIntensity: 0.6 });
-for (const [n, c] of [['CartOrange', 0xff6f1f], ['CartBlue', 0x4c86ee]]) material(n, STANDARD, { ...VC, ...INST }, { mainColor: col(c), roughness: 0.4, metallic: 0, specularIntensity: 0.55 });
+for (const [n, c] of [['CartOrange', 0xff6f1f], ['CartBlue', 0x4c86ee], ['CartGreen', 0x58b947], ['CartPurple', 0x9b5de5], ['CartPink', 0xff6fa3], ['CartCream', 0xf3ead9]]) material(n, STANDARD, { ...VC, ...INST }, { mainColor: col(c), roughness: 0.4, metallic: 0, specularIntensity: 0.55 });
 material('Cloth', STANDARD, { ...VC, ...INST }, { roughness: 0.85, metallic: 0, specularIntensity: 0.25 });
 material('Gloss', STANDARD, { ...VC, ...INST }, { roughness: 0.12, metallic: 0 });
 material('Fur', STANDARD, { ...VC, ...INST }, { roughness: 0.82, metallic: 0, specularIntensity: 0.25 });
 const glow = (name, base, e, k, extra = {}) => material(name, STANDARD, { ...extra }, { mainColor: col(base), roughness: 0.35, metallic: 0, emissive: col(e), emissiveScale: v3(k, k, k) });
 glow('LampGlass', 0xffd27a, 0xffb13c, 1.5, INST);
 glow('GuideGlow', 0x65f6b5, 0x2ff0a0, 0.55, INST);
+glow('AmberGlow', 0xffc45a, 0xff9a1f, 0.7, INST);
 glow('BrakeOff', 0x9c2a2c, 0x300406, 0.4, INST);
 glow('BrakeOn', 0xff4a3c, 0xff1f14, 2.2, INST);
 glow('Crystal', 0xffffff, 0x14c4e0, 0.75, { ...VC, ...INST });
+glow('CrystalPink', 0xff86d9, 0xc81484, 0.48, { ...VC, ...INST }); // 第二幕、第三幕換色
+glow('CrystalGold', 0xffc24d, 0xe07a08, 0.5, { ...VC, ...INST });
 glow('Puff', 0xf2d8b8, 0xe8c49a, 0.16, INST);
 glow('Hit', 0xffffff, 0xffb648, 0.55, { ...VC, ...INST });
 material('Clay', STANDARD, INST, { mainColor: col(0xb4b0aa), roughness: 0.85, metallic: 0, specularIntensity: 0.3 });
@@ -69,11 +73,11 @@ writeFileSync(A('materials/Slick.pmtl'), JSON.stringify({ __type__: 'cc.PhysicMa
 
 // ---------- 腳本與模型引用 ----------
 const TYPE = {};
-for (const n of ['CartController', 'CartVisual', 'ChaseCamera', 'ContactShadow', 'LightingLab', 'LabHud', 'DustPuffs', 'MineStage', 'HudPaint', 'PunchGloves', 'CouplerVisual', 'HitBurst', 'DuoMatch', 'SplitView', 'DuoHud', 'RopeLine', 'WreckDebris', 'RescueVisual', 'Lobby', 'TouchPad', 'FitScreen', 'AutoQuality']) TYPE[n] = compress(metaFile(`scripts/${n}.ts`, '4.0.24', 'typescript', []), 5);
+for (const n of ['CartController', 'CartVisual', 'ChaseCamera', 'ContactShadow', 'LightingLab', 'LabHud', 'DustPuffs', 'MineStage', 'HudPaint', 'PunchGloves', 'CouplerVisual', 'HitBurst', 'DuoMatch', 'SplitView', 'DuoHud', 'RopeLine', 'WreckDebris', 'RescueVisual', 'Lobby', 'TouchPad', 'FitScreen', 'AutoQuality', 'RoadView', 'GateView']) TYPE[n] = compress(metaFile(`scripts/${n}.ts`, '4.0.24', 'typescript', []), 5);
 TYPE.Pipeline = compress('de1c2107-70c8-4021-8459-6399f24d01c6', 5);
 const MESH = {};
 const stats = JSON.parse(readFileSync(join(ROOT, 'tools/mine-lab/model-stats.json'), 'utf8'));
-for (const f of ['Track', 'Props', 'MineCart', 'Hamster', 'Duck', 'Duo']) {
+for (const f of ['Track', 'Props', 'MineCart', 'Hamster', 'Duck', 'Duo', 'Crew', 'Works']) {
     const m = JSON.parse(readFileSync(A(`models/${f}.glb.meta`), 'utf8'));
     for (const s of Object.values(m.subMetas)) if (s.importer === 'gltf-mesh') { const name = s.name.replace(/\.mesh$/, ''); MESH[name] = { uuid: s.uuid, materials: stats.find((q) => q.mesh === name)?.materials }; }
 }
@@ -132,66 +136,97 @@ return [cameraNode, camera];
 }
 const [cameraNode, camera1] = gameCamera('P1Camera'), [camera2Node, camera2] = DUO ? gameCamera('P2Camera', false) : [];
 
-// ---------- 測試道：60 m（z = +6 → -54），寬 20.2 m ----------
-const world = node('World', 1), track = node('Track', world), ramp = Math.atan(1.2 / 8) / D, drop = -Math.atan(0.8 / 3) / D;
-// 棧道面與遠景橋的影子落在看不到的地方，雙人場不投影（少畫約 12% 的面）；光影場維持已確認的樣子
-const deck = (mesh, at, len, rot = 0, w = 20.2) => { const n = part(mesh, track, mesh, { at, rot: [rot, 0, 0], cast: !DUO }); boxCollider(n, [0, -0.25, 0], [w, 0.5, len]); return n; };
-deck('DeckStart', [0, 0, -6], 24); deck('DeckRamp', [0, 0.6, -22], Math.hypot(8, 1.2), ramp); deck('DeckTop', [0, 1.2, -30], 8);
-deck('Bridge', [6.9, 0.8, -35.5], Math.hypot(3, 0.8), drop, 6.4); deck('DeckLanding', [0, 0.4, -45.5], 17);
-part('GapEdgeNear', track, 'GapEdge', { at: [-3.2, 1.215, -33.70] }); part('GapEdgeFar', track, 'GapEdge', { at: [-3.2, 0.415, -37.32] });
+// ---------- 世界 ----------
+const world = node('World', 1);
+let cave = null, shafts = null, road = null, gates = null, pool = [];
+if (!DUO) { // 光影樣板的測試道：60 m（z = +6 → -54），寬 20.2 m
+    const track = node('Track', world), ramp = Math.atan(1.2 / 8) / D, drop = -Math.atan(0.8 / 3) / D;
+    const deck = (mesh, at, len, rot = 0, w = 20.2) => { const n = part(mesh, track, mesh, { at, rot: [rot, 0, 0] }); boxCollider(n, [0, -0.25, 0], [w, 0.5, len]); return n; };
+    deck('DeckStart', [0, 0, -6], 24); deck('DeckRamp', [0, 0.6, -22], Math.hypot(8, 1.2), ramp); deck('DeckTop', [0, 1.2, -30], 8);
+    deck('Bridge', [6.9, 0.8, -35.5], Math.hypot(3, 0.8), drop, 6.4); deck('DeckLanding', [0, 0.4, -45.5], 17);
+    part('GapEdgeNear', track, 'GapEdge', { at: [-3.2, 1.215, -33.70] }); part('GapEdgeFar', track, 'GapEdge', { at: [-3.2, 0.415, -37.32] });
 
-const props = node('Props', world), FRAMES = [[3, 0], [-5, 0], [-13, 0], [-28.5, 1.2], [-41, 0.4], [-47, 0.4], [-53, 0.4]];
-for (const [z, y] of FRAMES) {
-    const f = part('SupportFrame', props, 'SupportFrame', { at: [0, y, z] });
-    for (const x of [-1, 1]) { boxCollider(f, [x * 9.6, 3.7, 0], [0.78, 8, 0.78]); part('Lantern', f, 'Lantern', { at: [x * 8.25, 4.52, 0] }); }
+    const props = node('Props', world), FRAMES = [[3, 0], [-5, 0], [-13, 0], [-28.5, 1.2], [-41, 0.4], [-47, 0.4], [-53, 0.4]];
+    for (const [z, y] of FRAMES) {
+        const f = part('SupportFrame', props, 'SupportFrame', { at: [0, y, z] });
+        for (const x of [-1, 1]) { boxCollider(f, [x * 9.6, 3.7, 0], [0.78, 8, 0.78]); part('Lantern', f, 'Lantern', { at: [x * 8.25, 4.52, 0] }); }
+    }
+    // 兩側木板護欄；支架柱子也當成端點
+    const RAIL = [[5.8, 0], [3, 0], [-1, 0], [-5, 0], [-9, 0], [-13, 0], [-17, 0], [-20, 0.3], [-24, 0.9], [-28.5, 1.2], [-33.5, 1.2]], RAIL2 = [[-37.6, 0.4], [-41, 0.4], [-44, 0.4], [-47, 0.4], [-50, 0.4], [-53, 0.4]];
+    const isFrame = (z) => FRAMES.some((f) => f[0] === z), fence = node('Fence', props);
+    const rope = (a, b) => { const d = b.map((v, i) => v - a[i]), flat = Math.hypot(d[0], d[2]), len = Math.hypot(flat, d[1]); part('RailBoard', fence, 'RailBoard', { at: a.map((v, i) => (v + b[i]) / 2), rot: [Math.atan2(d[1], flat) / D, Math.atan2(-d[0], -d[2]) / D, 0], scale: [1, 1, len / 4] }); };
+    for (const x of [-9.7, 9.7]) for (const list of [RAIL, RAIL2]) list.forEach(([z, y], i) => { if (!isFrame(z)) part('FencePost', fence, 'FencePost', { at: [x, y, z] }); if (i) rope([x, list[i - 1][1], list[i - 1][0]], [x, y, z]); });
+    const BACK = [-9.7, -5.82, -1.94, 1.94, 5.82, 9.7];
+    BACK.forEach((x, i) => { if (i && i < 5) part('FencePost', fence, 'FencePost', { at: [x, 0, 5.8] }); if (i) rope([BACK[i - 1], 0, 5.8], [x, 0, 5.8]); });
+    for (const x of [-10, 10]) for (const [z, len] of [[-14, 40], [-45.3, 17]]) boxCollider(fence, [x, 2, z], [0.4, 7, len]);
+    boxCollider(fence, [0, 2, 6], [20.4, 7, 0.3]);
+    const barrier = part('Barrier', props, 'Barrier', { at: [0, 0.4, -53.1] }); boxCollider(barrier, [0, 2, 0], [20.2, 5, 0.6]);
+    part('ArrowSign', props, 'ArrowSign', { at: [-7.4, 0, -16.2], rot: [0, 12, 0] });
+    part('ArrowSign', props, 'ArrowSign', { at: [-7.2, 1.2, -27.2], rot: [0, 12, 0] });
+    for (const [y, z] of [[0, -14], [0.4, -48.5]]) part('CheckRing', props, 'CheckRing', { at: [0, y + 0.004, z], cast: false }); // 存點
+    for (const [x, y, z] of [[3.55, 1.2, -33.4], [3.55, 1.2, -30.6], [3.55, 1.2, -27.8], [3.55, 0.4, -37.6]]) part('GuideStake', props, 'GuideStake', { at: [x, y, z] });
+    for (const [at, r] of [[[-7.6, 0, -8.2], 8], [[-6.5, 0, -8.5], -11], [[-7.1, 1, -8.35], 24], [[7.6, 0.4, -50.2], 15], [[-8, 1.2, -31.6], 5]]) { const c = part('Crate1m', props, 'Crate1m', { at, rot: [0, r, 0] }); boxCollider(c, [0, 0.5, 0], [1, 1, 1]); }
+    const pole = part('Pole2m', props, 'Pole2m', { at: [-4.2, 0, -5.2] }); boxCollider(pole, [0, 1, 0], [0.4, 2, 0.4]);
+
+    // ---------- 洞窟 ----------
+    cave = node('Cave', 1);
+    const wall = node('Backdrop', cave), shade = node('TunnelShade', cave), gems = node('Crystals', cave);
+    let seed = 5; const rnd = (a, b) => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return a + (b - a) * seed / 4294967296; };
+    const ROCKS = ['RockA', 'RockB', 'RockC']; let rk = 0;
+    const rock = (parent, at, scale, cast = false) => part('Rock', parent, ROCKS[rk++ % 3], { at, scale, rot: [rnd(-25, 25), rnd(0, 360), rnd(-25, 25)], cast });
+    for (let i = 0; i < 10; i++) { const z = 16 - i * 8.5; rock(wall, [-19.5 + rnd(-2, 1.5), rnd(-3, 0), z], [rnd(6, 8), rnd(9, 12.5), rnd(6, 8)]); rock(wall, [20 + rnd(-1.5, 2), rnd(1, 4), z + 3], [rnd(6.5, 8.5), rnd(12, 17), rnd(6, 8)]); }
+    for (let i = 0; i < 12; i++) { const z = 8 - i * 5.6; for (const x of [-1, 1]) rock(wall, [x * rnd(12.6, 13.6), rnd(-3.2, -2.2), z + rnd(-1.5, 1.5)], [rnd(2.2, 3.1), rnd(2.4, 3.4), rnd(2.4, 3.2)]); }
+    for (const [x, y, z, a, b, c] of [[10, 21, -20, 14, 5, 12], [16, 19, -38, 13, 6, 12], [2, 22, -44, 12, 5, 10], [-6, 21, -70, 16, 7, 12], [-14, 18, -82, 14, 8, 14], [-34, 14, -66, 12, 16, 12], [37, 6, -84, 13, 22, 16], [-46, 6, -104, 16, 20, 14]]) rock(wall, [x, y, z], [a, b, c]);
+    // 只有這一段岩頂會投影，把主光擋在外面，讓礦燈接手
+    rock(shade, [-15.2, 4, -51.5], [4.8, 10, 9], true); rock(shade, [18, 4, -51.5], [4.8, 10, 9], true); rock(shade, [-5, 16.2, -51.5], [12, 4.8, 8.5], true); rock(shade, [6, 14.3, -52], [12, 4.9, 8.5], true);
+    const gem = (at, k, rot = [0, rnd(0, 360), 0]) => part('Crystal', gems, 'Crystal', { at, rot, scale: k, cast: false });
+    for (const z of [3, -8, -20, -31, -42, -50]) for (const x of [-1, 1]) gem([x * rnd(11.2, 12), (z < -36 ? -0.4 : -0.8) + (z < -18 && z > -34 ? 0.9 : 0), z + rnd(-1.5, 1.5)], rnd(1.2, 1.9), [0, rnd(0, 360), x * rnd(4, 14)]);
+    for (const [x, y, z, k] of [[-13.3, 3.2, -12, 2.6], [13.7, 4.8, -17, 2.8], [-13.7, 4.2, -27, 2.8], [14.5, 3.6, -35, 2.4], [-14, 6, -44, 2.6], [-15, 2, -64, 4.2], [24, 3, -72, 4.6], [-9, 1, -92, 5], [27, 7, -98, 5]]) gem([x, y, z], k, [0, rnd(0, 360), -Math.sign(x) * rnd(8, 24)]);
+    for (const [x, y, z, k] of [[-6, 17.2, -24, 2.2], [7, 17, -30, 2.8], [1, 18, -42, 2.4], [-9, 17, -52, 2.6], [10, 17.5, -58, 3.2], [-3, 18, -70, 3.6]]) gem([x, y, z], k, [180, rnd(0, 360), 0]); // 垂在岩頂的水晶
+    const far = node('FarTrack', cave); // 遠景彎橋與礦洞入口，只有外觀
+    for (const [m, at, scale] of [['RockB', [3, 12, -122], [30, 27, 11]], ['RockA', [-9.5, 6, -111], [7.5, 15, 6]], ['RockC', [15, 5, -112.5], [7.5, 14, 6]], ['RockA', [3, 20, -111], [14, 8, 6]]]) part('GateRock', far, m, { at, scale, cast: false }); // 圍住洞口，不隨機旋轉以免擋住入口
+    part('FarBridge', far, 'FarBridge'); part('TunnelGate', far, 'TunnelGate', { at: [3, 3.2, -104], rot: [0, 33, 0] });
 }
-// 兩側木板護欄；支架柱子也當成端點
-const RAIL = [[5.8, 0], [3, 0], [-1, 0], [-5, 0], [-9, 0], [-13, 0], [-17, 0], [-20, 0.3], [-24, 0.9], [-28.5, 1.2], [-33.5, 1.2]], RAIL2 = [[-37.6, 0.4], [-41, 0.4], [-44, 0.4], [-47, 0.4], [-50, 0.4], [-53, 0.4]];
-const isFrame = (z) => FRAMES.some((f) => f[0] === z), fence = node('Fence', props);
-const rope = (a, b) => { const d = b.map((v, i) => v - a[i]), flat = Math.hypot(d[0], d[2]), len = Math.hypot(flat, d[1]); part('RailBoard', fence, 'RailBoard', { at: a.map((v, i) => (v + b[i]) / 2), rot: [Math.atan2(d[1], flat) / D, Math.atan2(-d[0], -d[2]) / D, 0], scale: [1, 1, len / 4] }); };
-for (const x of [-9.7, 9.7]) for (const list of [RAIL, RAIL2]) list.forEach(([z, y], i) => { if (!isFrame(z)) part('FencePost', fence, 'FencePost', { at: [x, y, z] }); if (i) rope([x, list[i - 1][1], list[i - 1][0]], [x, y, z]); });
-const BACK = [-9.7, -5.82, -1.94, 1.94, 5.82, 9.7];
-BACK.forEach((x, i) => { if (i && i < 5) part('FencePost', fence, 'FencePost', { at: [x, 0, 5.8] }); if (i) rope([BACK[i - 1], 0, 5.8], [x, 0, 5.8]); });
-for (const x of [-10, 10]) for (const [z, len] of [[-14, 40], [-45.3, 17]]) boxCollider(fence, [x, 2, z], [0.4, 7, len]);
-boxCollider(fence, [0, 2, 6], [20.4, 7, 0.3]);
-const barrier = part('Barrier', props, 'Barrier', { at: [0, 0.4, -53.1] }); boxCollider(barrier, [0, 2, 0], [20.2, 5, 0.6]);
-part('ArrowSign', props, 'ArrowSign', { at: [-7.4, 0, DUO ? -13.6 : -16.2], rot: [0, 12, 0] }); // 雙人場：離斷口約 20 m（企劃 18～22 m）；光影場維持已確認的樣子
- part('ArrowSign', props, 'ArrowSign', { at: [-7.2, 1.2, -27.2], rot: [0, 12, 0] });
-for (const [y, z] of [[0, -14], [0.4, -48.5]]) part('CheckRing', props, 'CheckRing', { at: [0, y + 0.004, z], cast: false }); // 存點
-for (const [x, y, z] of [[3.55, 1.2, -33.4], [3.55, 1.2, -30.6], [3.55, 1.2, -27.8], [3.55, 0.4, -37.6]]) part('GuideStake', props, 'GuideStake', { at: [x, y, z] });
-for (const [at, r] of [[[-7.6, 0, -8.2], 8], [[-6.5, 0, -8.5], -11], [[-7.1, 1, -8.35], 24], [[7.6, 0.4, -50.2], 15], [[-8, 1.2, -31.6], 5]]) { const c = part('Crate1m', props, 'Crate1m', { at, rot: [0, r, 0] }); boxCollider(c, [0, 0.5, 0], [1, 1, 1]); }
-if (!DUO) { const pole = part('Pole2m', props, 'Pole2m', { at: [-4.2, 0, -5.2] }); boxCollider(pole, [0, 1, 0], [0.4, 2, 0.4]); }
-
-// ---------- 洞窟 ----------
-const cave = node('Cave', 1), wall = node('Backdrop', cave), shade = node('TunnelShade', cave), gems = node('Crystals', cave);
-let seed = 5; const rnd = (a, b) => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return a + (b - a) * seed / 4294967296; };
-const LOW = DUO ? '_Low' : '', ROCKS = ['RockA', 'RockB', 'RockC'].map((n) => n + LOW); let rk = 0;
-const rock = (parent, at, scale, cast = false) => part('Rock', parent, ROCKS[rk++ % 3], { at, scale, rot: [rnd(-25, 25), rnd(0, 360), rnd(-25, 25)], cast });
-for (let i = 0; i < 10; i++) { const z = 16 - i * 8.5; rock(wall, [-19.5 + rnd(-2, 1.5), rnd(-3, 0), z], [rnd(6, 8), rnd(9, 12.5), rnd(6, 8)]); rock(wall, [20 + rnd(-1.5, 2), rnd(1, 4), z + 3], [rnd(6.5, 8.5), rnd(12, 17), rnd(6, 8)]); }
-for (let i = 0; i < 12; i++) { const z = 8 - i * 5.6; for (const x of [-1, 1]) rock(wall, [x * rnd(12.6, 13.6), rnd(-3.2, -2.2), z + rnd(-1.5, 1.5)], [rnd(2.2, 3.1), rnd(2.4, 3.4), rnd(2.4, 3.2)]); }
-for (const [x, y, z, a, b, c] of [[10, 21, -20, 14, 5, 12], [16, 19, -38, 13, 6, 12], [2, 22, -44, 12, 5, 10], [-6, 21, -70, 16, 7, 12], [-14, 18, -82, 14, 8, 14], [-34, 14, -66, 12, 16, 12], [37, 6, -84, 13, 22, 16], [-46, 6, -104, 16, 20, 14]]) rock(wall, [x, y, z], [a, b, c]);
-// 只有這一段岩頂會投影，把主光擋在外面，讓礦燈接手
-rock(shade, [-15.2, 4, -51.5], [4.8, 10, 9], true); rock(shade, [18, 4, -51.5], [4.8, 10, 9], true); rock(shade, [-5, 16.2, -51.5], [12, 4.8, 8.5], true); rock(shade, [6, 14.3, -52], [12, 4.9, 8.5], true);
-const gem = (at, k, rot = [0, rnd(0, 360), 0]) => part('Crystal', gems, 'Crystal', { at, rot, scale: k, cast: false });
-for (const z of [3, -8, -20, -31, -42, -50]) for (const x of [-1, 1]) gem([x * rnd(11.2, 12), (z < -36 ? -0.4 : -0.8) + (z < -18 && z > -34 ? 0.9 : 0), z + rnd(-1.5, 1.5)], rnd(1.2, 1.9), [0, rnd(0, 360), x * rnd(4, 14)]);
-for (const [x, y, z, k] of [[-13.3, 3.2, -12, 2.6], [13.7, 4.8, -17, 2.8], [-13.7, 4.2, -27, 2.8], [14.5, 3.6, -35, 2.4], [-14, 6, -44, 2.6], [-15, 2, -64, 4.2], [24, 3, -72, 4.6], [-9, 1, -92, 5], [27, 7, -98, 5]]) gem([x, y, z], k, [0, rnd(0, 360), -Math.sign(x) * rnd(8, 24)]);
-for (const [x, y, z, k] of [[-6, 17.2, -24, 2.2], [7, 17, -30, 2.8], [1, 18, -42, 2.4], [-9, 17, -52, 2.6], [10, 17.5, -58, 3.2], [-3, 18, -70, 3.6]]) gem([x, y, z], k, [180, rnd(0, 360), 0]); // 垂在岩頂的水晶
-const far = node('FarTrack', cave); // 遠景彎橋與礦洞入口，只有外觀
-for (const [m, at, scale] of [['RockB', [3, 12, -122], [30, 27, 11]], ['RockA', [-9.5, 6, -111], [7.5, 15, 6]], ['RockC', [15, 5, -112.5], [7.5, 14, 6]], ['RockA', [3, 20, -111], [14, 8, 6]]]) part('GateRock', far, m + LOW, { at, scale, cast: false }); // 圍住洞口，不隨機旋轉以免擋住入口
-part('FarBridge', far, 'FarBridge', { cast: !DUO }); part('TunnelGate', far, 'TunnelGate', { at: [3, 3.2, -104], rot: [0, 33, 0] });
 
 // ---------- 補光 ----------
 const fill = node('FillLights', 1);
 const lamp = (name, at, color, lm, range) => { const n = node(name, fill, { at }); return comp('cc.SphereLight', n, { _color: col(color), _useColorTemperature: false, _colorTemperature: 6550, _staticSettings: ref(add({ __type__: 'cc.StaticLightSettings', _baked: false, _editorOnly: false, _castShadow: false })), _visibility: -325058561, _size: 0.15, _luminanceHDR: lm / 0.888, _luminance: lm / 0.888, _luminanceLDR: lm / 0.888 / 38400, _term: 0, _range: range }); };
-// 光源放在燈罩內側 1.4 m，避免緊貼的岩壁過曝
-const lamp41L = lamp('Lamp_41L', [-7.2, 3.2, -41], 0xffa95a, 7e3, 14); const lamp47R = lamp('Lamp_47R', [6.6, 3.2, -47], 0xffa95a, 9e3, 16); const lamp47L = lamp('Lamp_47L', [-7.2, 3.2, -47], 0xffa95a, 9e3, 16); const lamp53R = lamp('Lamp_53R', [5.6, 3.8, -50.6], 0xffa95a, 7e3, 14);
-const gemL = lamp('Crystal_L', [-8.8, 1.7, -43.6], 0x38e0ee, 4e3, 9); const gemR = lamp('Crystal_R', [7.8, 2.2, -39.4], 0x38e0ee, 3.4e3, 9);
-const shafts = node('LightShafts', 1); // 洞口光束，順著主光方向
-for (const [x, z, w, len] of [[-20, -28, 7.5, 34], [-23, -18, 5, 32], [-17, -38, 6, 34]]) part('Shaft', shafts, 'Shaft', { at: [x, 22, z], rot: [54, -126.87 + 180, 0], scale: [w, len, w], cast: false, receive: false });
+if (!DUO) {
+    // 光源放在燈罩內側 1.4 m，避免緊貼的岩壁過曝
+    lamp('Lamp_41L', [-7.2, 3.2, -41], 0xffa95a, 7e3, 14); lamp('Lamp_47R', [6.6, 3.2, -47], 0xffa95a, 9e3, 16); lamp('Lamp_47L', [-7.2, 3.2, -47], 0xffa95a, 9e3, 16); lamp('Lamp_53R', [5.6, 3.8, -50.6], 0xffa95a, 7e3, 14);
+    lamp('Crystal_L', [-8.8, 1.7, -43.6], 0x38e0ee, 4e3, 9); lamp('Crystal_R', [7.8, 2.2, -39.4], 0x38e0ee, 3.4e3, 9);
+    shafts = node('LightShafts', 1); // 洞口光束，順著主光方向
+    for (const [x, z, w, len] of [[-20, -28, 7.5, 34], [-23, -18, 5, 32], [-17, -38, 6, 34]]) part('Shaft', shafts, 'Shaft', { at: [x, 22, z], rot: [54, -126.87 + 180, 0], scale: [w, len, w], cast: false, receive: false });
+} else pool = ['A', 'B'].map((n) => lamp('Lamp_' + n, [0, 3.2, 0], 0xffa95a, 9e3, 10)); // 一直跟著最近的一對燈籠搬；燈會把照到的東西重畫一次，所以盞數和範圍都越小越好
+
+// ---------- 路與機關的模型樣板 ----------
+if (DUO) {
+    const templates = node('Templates', 1, { active: false }), still = { cast: false }, model = (name, mesh = name, opt = {}) => part(name, templates, mesh, opt);
+    for (const n of ['Lantern', 'SignRight', 'SignLeft', 'SignSlow', 'SignJump', 'SignMerge', 'Depot', 'Finish', 'TunnelGate', 'WinchBase', 'WinchDrum', 'Pulley', 'RopePost', 'WeightRail', 'WeightBlock', 'PlateBase', 'PlateCap', 'Rope']) model(n);
+    for (const n of ['RockA_Low', 'RockB_Low', 'RockC_Low', 'CheckRing', 'DepotRing', 'WeightFrame', 'PostRing', 'PostArrow', 'Crystal']) model(n, n, still);
+    for (const n of ['CrystalPink', 'CrystalGold']) model(n, 'Crystal', { ...still, swap: { Crystal: n } });
+    model('Crate', 'Crate1m');
+    model('Shaft', 'Shaft', { cast: false, receive: false });
+    const sweeper = model('Sweeper');
+    for (const [n, x] of [['DrillL', -1.9], ['DrillR', 1.9]]) part(n, sweeper, 'SweeperDrill', { at: [x, 0.98, 0] });
+    part('Lamp', sweeper, 'SweeperLamp', still);
+    const shared = { materials: ['Wood', 'Steel', 'Paint'].map((n) => asset(MAT[n], 'cc.Material')), templates: ref(templates) };
+    road = comp(TYPE.RoadView, node('Road', world), { ...shared, sun: ref(sunNode), lamps: pool.map(ref) });
+    gates = comp(TYPE.GateView, node('Gates', world), { ...shared, waiting: asset(MAT.AmberGlow, 'cc.Material'), good: asset(MAT.GuideGlow, 'cc.Material') });
+}
 
 // ---------- 礦車 ----------
 // 起點避開支架橫樑的影子（影子落在支架後方約 4.5 m），離地比較時才看得到車子自己的投影
 const START = [0, 0, -4.5];
+/** 頭離座位多高、眼睛與帽子在頭上的位置、哪一種腳；圍巾尾巴只有鴨子有 */
+const RIDERS = {
+    Hamster: { neck: 0.56, eyes: 0.40, hat: { at: [-0.09, 0.70, 0.02], rot: [4, 0, 13] }, foot: 'HamsterFoot' },
+    Duck: { neck: 0.64, eyes: 0.40, hat: { at: [0.05, 0.66, 0.02], rot: [3, 0, -9] }, foot: 'DuckFoot', scarf: { at: [0.12, 0.66, 0.36] } },
+    Chicken: { neck: 0.64, eyes: 0.40, hat: { at: [0, 0.67, 0.02], rot: [2, 0, 5] }, foot: 'DuckFoot' },
+    Frog: { neck: 0.56, eyes: 0.69, hat: { at: [0, 0.62, 0.20], rot: [16, 0, 0] }, foot: 'FrogFoot' },
+    Penguin: { neck: 0.64, eyes: 0.40, hat: { at: [0, 0.67, 0.02], rot: [0, 0, -4] }, foot: 'DuckFoot' },
+    Capybara: { neck: 0.56, eyes: 0.46, hat: { at: [0, 0.73, 0.08], rot: [3, 0, 0] }, foot: 'CapybaraFoot' },
+};
 function cart(name, rider, paint, opt) {
     const root = node(name, 1, opt), visual = node('VisualRoot', root), tumble = node('Tumble', visual, { at: [0, 0.8, 0] }), parts = node('Parts', tumble, { at: [0, -0.8, 0] });
     const shell = DUO ? node('Shell', parts) : parts; // 下車後整組隱藏
@@ -208,14 +243,14 @@ function cart(name, rider, paint, opt) {
         });
     } else { part('Glove_L', parts, 'Glove_L', { at: [-0.90, 1.0, -0.30] }); part('Glove_R', parts, 'Glove_R', { at: [0.90, 1.0, -0.30] }); }
     node('CamTarget', parts, { at: [0, 1.75, 0] });
-    const H = rider === 'Hamster', seat = node('Seat', parts, { at: [0, 0.80, 0.05] });
+    const { neck, eyes: eyeY, hat: wear, foot, scarf: tail } = RIDERS[rider], seat = node('Seat', parts, { at: [0, 0.80, 0.05] });
     part(rider + 'Body', seat, rider + 'Body');
-    const head = node('Head', seat, { at: H ? [0, 0.56, -0.04] : [0, 0.64, -0.04] });
+    const head = node('Head', seat, { at: [0, neck, -0.04] });
     part(rider + 'Head', head, rider + 'Head');
-    const eyes = part('Eyes', head, rider + 'Eyes', { at: [0, 0.40, 0], cast: false });
-    const hat = part('Hat', head, rider + 'Hat', { at: H ? [-0.09, 0.70, 0.02] : [0.05, 0.66, 0.02], rot: H ? [4, 0, 13] : [3, 0, -9] });
-    const scarf = H ? null : part('ScarfTail', seat, 'DuckScarfTail', { at: [0.12, 0.66, 0.36] });
-    const feet = DUO ? [-1, 1].map((x) => part(x < 0 ? 'Foot_L' : 'Foot_R', parts, rider + 'Foot', { at: [x * 0.23, 0.66, -0.06], active: false })) : [];
+    const eyes = part('Eyes', head, rider + 'Eyes', { at: [0, eyeY, 0], cast: false });
+    const hat = part('Hat', head, rider + 'Hat', wear);
+    const scarf = tail ? part('ScarfTail', seat, rider + 'ScarfTail', tail) : null;
+    const feet = DUO ? [-1, 1].map((x) => part(x < 0 ? 'Foot_L' : 'Foot_R', parts, foot, { at: [x * 0.23, 0.66, -0.06], active: false })) : [];
     return { root, visual, tumble, parts, shell, feet, gloves, wheels, seat, head, eyes, hat, scarf, lampR };
 }
 const visualComp = (c, controller, look) => comp(TYPE.CartVisual, c.visual, { cart: controller === null ? null : ref(controller), tumble: ref(c.tumble), wheels: c.wheels.map(ref), seat: ref(c.seat), head: ref(c.head), hat: ref(c.hat), eyes: ref(c.eyes), scarf: c.scarf === null ? null : ref(c.scarf), ...(DUO ? { shell: ref(c.shell), feet: c.feet.map(ref) } : {}), lookAt: ref(look), brakeLamp: ref(c.lampR), lampOff: asset(MAT.BrakeOff, 'cc.Material'), lampOn: asset(MAT.BrakeOn, 'cc.Material') });
@@ -230,39 +265,40 @@ hull(root, slick);
 };
 // 雙人場的位置由共用規則（scripts/sim）決定，車上不放剛體與碰撞體；光影場沒有裁判，自己用剛體推進
 const drive = (root, view, seat) => comp(TYPE.CartController, root, { view: ref(view), seat, ...(DUO ? {} : { checkpoints: [v3(...START), v3(0, 0, -14), v3(0, 0.4, -48.5)] }) });
-const follow = (view, target) => comp(TYPE.ChaseCamera, view, { cart: ref(target), pitZ: -35.5 });
-const p1 = cart('P1Cart', 'Hamster', 'CartOrange', { at: START });
-if (!DUO) dynamic(p1.root);
-const controller = drive(p1.root, cameraNode, DUO ? 1 : 0), chase = follow(cameraNode, controller);
-const p1Visual = visualComp(p1, controller, cameraNode);
-const duck = cart(DUO ? 'P2Cart' : 'DuckCart', 'Duck', 'CartBlue', DUO ? { at: [2.4, 0, -4.5] } : { at: [3.7, 0, -11.6], rot: [0, 9, 0] });
-if (!DUO) hull(duck.root, slick);
-const controller2 = DUO ? drive(duck.root, camera2Node, 2) : null, chase2 = DUO ? follow(camera2Node, controller2) : null;
-const duckVisual = visualComp(duck, controller2, DUO ? camera2Node : p1.root);
 const blob = (name, target) => { const n = node(name, 1); comp('cc.MeshRenderer', n, { _materials: [asset(MAT.ContactShadow, 'cc.Material')], _visFlags: 0, _mesh: null, _shadowCastingMode: 0, _shadowReceivingMode: 0 }); return [n, comp(TYPE.ContactShadow, n, { target: ref(target) })]; };
-const [, blob1] = blob('P1ContactShadow', p1.visual), [, blob2] = blob('DuckContactShadow', duck.visual);
-
-const dustNode = node('P1Dust', 1), puff = part('PuffTemplate', dustNode, 'Puff', { active: false, cast: false });
-const dust = comp(TYPE.DustPuffs, dustNode, { cart: ref(controller), wheels: p1.wheels.slice(2).map(ref), template: ref(puff) });
-
+const dusty = (n, controller, wheels, puff) => comp(TYPE.DustPuffs, n, { cart: ref(controller), wheels: wheels.slice(2).map(ref), template: ref(puff) });
 let lab, match;
 if (DUO) {
-    const dust2Node = node('P2Dust', 1), dust2 = comp(TYPE.DustPuffs, dust2Node, { cart: ref(controller2), wheels: duck.wheels.slice(2).map(ref), template: ref(puff) });
-    const labNode = node('Lab', 1);
-    lab = comp(TYPE.MineStage, labNode, { world: ref(world), chases: [chase, chase2].map(ref), visuals: [p1Visual, duckVisual].map(ref), shadows: [blob1, blob2].map(ref), dust: [dust, dust2].map(ref) });
-    const couplerNode = node('Coupler', 1), pieces = (mesh, n) => Array.from({ length: n }, (_, i) => ref(part(mesh + i, couplerNode, mesh)));
-    const coupler = comp(TYPE.CouplerVisual, couplerNode, { clamps: pieces('CouplerClamp', 4), springs: pieces('CouplerSpring', 2) });
-    const burstNode = node('HitBurst', 1), burst = comp(TYPE.HitBurst, burstNode, { star: ref(part('Star', burstNode, 'HitStar', { active: false, cast: false, receive: false })), puff: ref(part('PuffTemplate', burstNode, 'Puff', { active: false, cast: false })), view: ref(cameraNode) });
-    const ropeLine = (name, hook) => { const n = node(name, 1); return comp(TYPE.RopeLine, n, { links: Array.from({ length: 6 }, (_, i) => ref(part('Link' + i, n, 'Rope'))), hook: hook ? ref(part('Hook', n, 'RopeHook')) : null }); };
-    const wreck = (name, paint) => { // 四個輪子加六片車斗，位置就是在車上的位置
-        const n = node(name, 1), swap = { CartPaint: paint };
+    // 每個座位一台車，順序就是座位的順序；沒有人坐的由 DuoMatch 收起來
+    const PAINTS = { Hamster: 'CartOrange', Duck: 'CartBlue', Chicken: 'CartGreen', Frog: 'CartPurple', Penguin: 'CartPink', Capybara: 'CartCream' }, views = [cameraNode, camera2Node], refs = (list) => list.map(ref);
+    const crew = Object.entries(PAINTS).map(([rider, paint], i) => { const c = cart(`P${i + 1}Cart`, rider, paint, { at: [i * 2.4 - 6, 0, -4.5] }), view = views[i] ?? cameraNode; return { ...c, paint, controller: drive(c.root, view, Math.min(i + 1, 3)), view }; });
+    const chases = views.map((view, i) => comp(TYPE.ChaseCamera, view, { cart: ref(crew[i].controller) })), visuals = crew.map((c) => visualComp(c, c.controller, c.view));
+    const shadows = crew.map((c, i) => blob(`P${i + 1}ContactShadow`, c.visual)[1]), effects = node('Effects', 1), puff = part('PuffTemplate', effects, 'Puff_Low', { active: false, cast: false });
+    const dust = crew.map((c, i) => dusty(node(`P${i + 1}Dust`, effects), c.controller, c.wheels, puff)), labNode = node('Lab', 1);
+    lab = comp(TYPE.MineStage, labNode, { world: ref(world), chases: refs(chases), visuals: refs(visuals), shadows: refs(shadows), dust: refs(dust) });
+    const couplers = [1, 2, 3].map((k) => { const n = node('Coupler' + k, 1), pieces = (mesh, count) => Array.from({ length: count }, (_, i) => ref(part(mesh + i, n, mesh))); return comp(TYPE.CouplerVisual, n, { clamps: pieces('CouplerClamp', 4), springs: pieces('CouplerSpring', 2) }); });
+    // 星星也接收陰影：和其他東西用同一份著色器，第一次撞車時才不會為了編譯頓一下
+    const burst = comp(TYPE.HitBurst, node('HitBurst', effects), { star: ref(part('StarTemplate', effects, 'HitStar', { active: false, cast: false })), puff: ref(puff), view: ref(cameraNode) });
+    const ropes = node('Ropes', 1), ropeLine = (name, hook) => { const n = node(name, ropes); return comp(TYPE.RopeLine, n, { links: Array.from({ length: 6 }, (_, i) => ref(part('Link' + i, n, 'Rope'))), hook: hook ? ref(part('Hook', n, 'RopeHook')) : null }); };
+    const wrecks = node('Wrecks', 1), wreck = (name, paint) => { // 四個輪子加六片車斗，位置就是在車上的位置
+        const n = node(name, wrecks), swap = { CartPaint: paint };
         const pieces = [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([x, z]) => part('Wheel', n, 'Wheel', { at: [x * 0.88, 0.38, z * 0.74] })).concat([[-0.8, -0.4, 90], [-0.8, 0.45, 90], [0.8, -0.4, -90], [0.8, 0.45, -90], [0, -0.95, 0], [0, 0.95, 180]].map(([x, z, r]) => part('Chunk', n, 'CartChunk', { at: [x, 0.9, z], rot: [0, r, 0], swap })));
-        return comp(TYPE.WreckDebris, n, { pieces: pieces.map(ref) });
+        return comp(TYPE.WreckDebris, n, { pieces: refs(pieces) });
     };
-    const crew = comp(TYPE.RescueVisual, labNode, { safety: [ropeLine('P1Safety', true), ropeLine('P2Safety', true)].map(ref), tow: ref(ropeLine('TowRope', false)), debris: [wreck('P1Debris', 'CartOrange'), wreck('P2Debris', 'CartBlue')].map(ref) });
-    match = comp(TYPE.DuoMatch, labNode, { stage: ref(lab), carts: [controller, controller2].map(ref), gloves: [p1.gloves, duck.gloves].map(ref), bodies: [p1.parts, duck.parts].map(ref), coupler: ref(coupler), burst: ref(burst), crew: ref(crew) });
-    comp(TYPE.AutoQuality, labNode, { cameras: [camera1, camera2].map(ref), sun: ref(sun), lamps: [lamp47L, lamp47R, gemL, lamp41L, lamp53R, gemR].map(ref) });
-} else lab = comp(TYPE.LightingLab, node('Lab', 1), { sun: ref(sun), world: ref(world), models: [world, cave, p1.root, duck.root].map(ref), fillOnly: [fill, shafts].map(ref), clay: asset(MAT.Clay, 'cc.Material'), cart: ref(controller), chase: ref(chase), visuals: [p1Visual, duckVisual].map(ref), shadows: [blob1, blob2].map(ref), dust: [ref(dust)] });
+    const rescue = comp(TYPE.RescueVisual, labNode, { safety: refs(crew.map((_, i) => ropeLine(`P${i + 1}Safety`, true))), tows: refs([1, 2, 3].map((k) => ropeLine('TowRope' + k, false))), debris: refs(crew.map((c, i) => wreck(`P${i + 1}Debris`, c.paint))) });
+    match = comp(TYPE.DuoMatch, labNode, { stage: ref(lab), carts: refs(crew.map((c) => c.controller)), gloves: refs(crew.map((c) => c.gloves)), bodies: refs(crew.map((c) => c.parts)), couplers: refs(couplers), burst: ref(burst), crew: ref(rescue), road: ref(road), gates: ref(gates) });
+    comp(TYPE.AutoQuality, labNode, { cameras: refs([camera1, camera2]), sun: ref(sun), lamps: refs(pool) });
+} else {
+    const follow = (view, target) => comp(TYPE.ChaseCamera, view, { cart: ref(target), pitZ: -35.5 });
+    const p1 = cart('P1Cart', 'Hamster', 'CartOrange', { at: START });
+    dynamic(p1.root);
+    const controller = drive(p1.root, cameraNode, 0), chase = follow(cameraNode, controller), p1Visual = visualComp(p1, controller, cameraNode);
+    const duck = cart('DuckCart', 'Duck', 'CartBlue', { at: [3.7, 0, -11.6], rot: [0, 9, 0] });
+    hull(duck.root, slick);
+    const duckVisual = visualComp(duck, null, p1.root), [, blob1] = blob('P1ContactShadow', p1.visual), [, blob2] = blob('DuckContactShadow', duck.visual);
+    const dustNode = node('P1Dust', 1), puff = part('PuffTemplate', dustNode, 'Puff', { active: false, cast: false }), dust = dusty(dustNode, controller, p1.wheels, puff);
+    lab = comp(TYPE.LightingLab, node('Lab', 1), { sun: ref(sun), world: ref(world), models: [world, cave, p1.root, duck.root].map(ref), fillOnly: [fill, shafts].map(ref), clay: asset(MAT.Clay, 'cc.Material'), cart: ref(controller), chase: ref(chase), visuals: [p1Visual, duckVisual].map(ref), shadows: [blob1, blob2].map(ref), dust: [ref(dust)] });
+}
 
 // ---------- HUD ----------
 const ui = (name, parent, opt, size = [100, 100], anchor = [0.5, 0.5]) => { const n = node(name, parent, { ...opt, layer: UI }); comp('cc.UITransform', n, { _contentSize: { __type__: 'cc.Size', width: size[0], height: size[1] }, _anchorPoint: vec(2, anchor) }); return n; };
@@ -286,14 +322,14 @@ const label = (name, at, text, size, { parent = content, anchor = [0.5, 0.5], al
 };
 if (DUO) {
     const two = (f) => [0, 1].map((i) => ref(f(i)));
-    const speeds = two((i) => label(`Speed${i + 1}`, [0, 0, 0], '0', 54, {})), modes = two((i) => label(`Mode${i + 1}`, [0, 0, 0], 'km/h', 17, {})), notes = two((i) => label(`Note${i + 1}`, [0, -250, 0], '', 26, {})), marks = two((i) => label(`Mark${i + 1}`, [0, 0, 0], '', 22, {}));
-    const toast = label('Toast', [0, 270, 0], '', 30, { color: 0xfff5cd, flags: 17, _top: 62 });
+    const speeds = two((i) => label(`Speed${i + 1}`, [0, 0, 0], '0', 54, {})), modes = two((i) => label(`Mode${i + 1}`, [0, 0, 0], 'km/h', 17, {})), notes = two((i) => label(`Note${i + 1}`, [0, -250, 0], '', 26, {})), marks = Array.from({ length: 10 }, (_, i) => ref(label(`Mark${i + 1}`, [0, 0, 0], '', 17, {}))); // 每個畫面五張名牌
+    const route = label('Route', [0, 306, 0], '', 17, { color: 0xfff5cd, outline: 3 }), gate = label('Gate', [0, 262, 0], '', 21, { color: 0xffd36b }), toast = label('Toast', [0, 260, 0], '', 28, { color: 0xfff5cd });
     const status = label('Status', [-600, 330, 0], 'P2', 17, { anchor: [0, 1], align: 0, flags: 9, _left: 34, _top: 26 }), statsL = label('Stats', [600, 330, 0], 'FPS', 17, { anchor: [1, 1], align: 2, flags: 33, _right: 34, _top: 26 });
     const count = label('Count', [0, 112, 0], '', 120, { outline: 8 }), mouse = label('MouseHint', [0, 236, 0], '', 20, { color: 0xfff5cd });
-    const help = label('Help', [0, -325, 0], 'P1　WASD 駕駛　左 Shift 煞車　空白鍵 救人／搭車／跳車　滑鼠左右鍵（或 Z X）撥人　滑鼠／Q E 轉鏡頭　C 回正\nP2　方向鍵　右 Shift 煞車　Enter 救人／搭車／跳車　N M 撥人　J L 轉鏡頭　O 回正　｜　0 1 2 切畫面　P 陪練車\n練習　G 撥人　T 追撞　B 合車　Y 搭便車　U 救援　｜　R 回存點　H 隱藏', 15, { color: 0xfff5cd, outline: 2, flags: 12, anchor: [0, 0.5], align: 0, _left: 34, _bottom: 24 });
+    const help = label('Help', [0, -325, 0], 'WASD 駕駛', 15, { color: 0xfff5cd, outline: 2, flags: 12, anchor: [0, 0.5], align: 0, _left: 34, _bottom: 24 });
     const screens = comp(TYPE.SplitView, canvas, { cameras: [camera1, camera2].map(ref), layer: ref(splitLayer) });
     s[match].screens = ref(screens);
-    const hud = comp(TYPE.DuoHud, canvas, { match: ref(match), content: ref(content), panels: ref(graphics), speeds, modes, notes, marks, toast: ref(toast), count: ref(count), mouse: ref(mouse), help: ref(help), status: ref(status), stats: ref(statsL) });
+    const hud = comp(TYPE.DuoHud, canvas, { match: ref(match), content: ref(content), panels: ref(graphics), speeds, modes, notes, marks, route: ref(route), gate: ref(gate), toast: ref(toast), count: ref(count), mouse: ref(mouse), help: ref(help), status: ref(status), stats: ref(statsL) });
 
     // 觸控操作：外形由 TouchPad 畫在 paint 上，位置依畫面大小決定
     const brush = (parent) => comp('cc.Graphics', ui('Paint', parent, {}, [1280, 720]), { _customMaterial: null, _srcBlendFactor: 2, _dstBlendFactor: 4, _color: col(0xffffff), _lineWidth: 1, _strokeColor: col(0), _lineJoin: 2, _lineCap: 0, _fillColor: col(0xffffff), _miterLimit: 10 });
@@ -301,35 +337,41 @@ if (DUO) {
     const padPaint = brush(pad), [padLeft, padRight, padAct, padCenter] = [['Left', '撥', 24], ['Right', '撥', 24], ['Act', '拉他', 30], ['Center', '回正', 20]].map(([n, text, size]) => label(n, [0, 0, 0], text, size, { parent: pad }));
     comp(TYPE.TouchPad, pad, { match: ref(match), paint: ref(padPaint), left: ref(padLeft), right: ref(padRight), act: ref(padAct), center: ref(padCenter) });
 
-    // 房間介面：五頁疊在一起，一次只開一頁；底色與按鈕外形由 Lobby 畫在 paint 上
+    // 房間介面：六頁疊在一起，一次只開一頁；底色與按鈕外形由 Lobby 畫在 paint 上
     const INK = 0x2f2947, lobby = ui('Lobby', canvas, {}, [1280, 720]); widget(lobby, 45);
     const paint = brush(lobby);
-    const [home, room, dialog, play, menuPage] = ['Home', 'Room', 'Dialog', 'Play', 'Menu'].map((n) => ui(n, lobby, { active: n === 'Home' }, [1280, 720]));
+    const [home, room, dialog, play, menuPage, plan] = ['Home', 'Room', 'Dialog', 'Play', 'Menu', 'Practice'].map((n) => ui(n, lobby, { active: n === 'Home' }, [1280, 720]));
     const words = (parent, name, at, text, size, opt) => label(name, at, text, size, { parent, ...opt });
     const button = (parent, name, x, y, w, h, text, size, dark = true) => ref(words(parent, name, [x, y, 0], text, size, { box: [w, h], color: dark ? INK : 0xffffff }));
     const field = (parent, name, x, y, w, h, hint, max, flag, tab) => { // flag 4 是全部大寫、5 是照原樣；模式 6 是單行
         const n = ui(name, parent, { at: [x, y, 0] }, [w, h]), line = (k, text, color) => ref(words(n, k, [-w / 2, h / 2, 0], text, 24, { anchor: [0, 1], align: 0, box: [w, h], color }));
         return ref(comp('cc.EditBox', n, { editingDidBegan: [], textChanged: [], editingDidEnded: [], editingReturn: [], _textLabel: line('TEXT_LABEL', '', 0xffffff), _placeholderLabel: line('PLACEHOLDER_LABEL', hint, 0x9c8fbe), _returnType: 0, _string: '', _tabIndex: tab, _backgroundImage: null, _inputFlag: flag, _inputMode: 6, _maxLength: max }));
     };
-    const seatRow = (i) => { const row = ui('Seat' + (i + 1), room, { at: [0, 12 - i * 66, 0] }, [540, 40]); return [words(row, 'Name', [-226, 0, 0], '', 23, { anchor: [0, 0.5], align: 0 }), words(row, 'State', [264, 0, 0], '', 19, { anchor: [1, 0.5], align: 2, color: 0xfff5cd })]; };
-    words(home, 'Title', [0, 262, 0], '煞不住啦！', 84, { outline: 7 }); words(home, 'Sub', [0, 196, 0], 'NO BRAKES!', 24, { color: 0xffb334, outline: 4 });
+    const seatRow = (i) => { const row = ui('Seat' + (i + 1), room, { at: [0, 196 - i * 50, 0] }, [660, 30]); return [words(row, 'Name', [-286, 0, 0], '', 21, { anchor: [0, 0.5], align: 0 }), words(row, 'State', [318, 0, 0], '', 18, { anchor: [1, 0.5], align: 2 })]; };
+    const stepper = (parent, name, y, size, far) => [words(parent, name, [0, y, 0], '', size, {}), button(parent, name + 'Less', -far, y, 60, 48, '‹', 34, false), button(parent, name + 'More', far, y, 60, 48, '›', 34, false)]; // 左右兩個箭頭換選項
+    words(home, 'Title', [0, 262, 0], '煞不住啦！', 84, { outline: 7 }); words(home, 'Sub', [0, 196, 0], 'NO BRAKES!　2～6 人一起玩', 24, { color: 0xffb334, outline: 4 });
     words(home, 'NameHead', [-236, 122, 0], '暱稱', 21, { anchor: [0, 0.5], align: 0, color: 0xfff5cd });
     const nameBox = field(home, 'NameBox', 42, 122, 356, 36, '取個名字', 12, 5, 1), codeBox = field(home, 'CodeBox', -96, -34, 248, 36, '朋友的房號', 200, 4, 2);
     const create = button(home, 'Create', 0, 50, 472, 58, '建立房間', 26), join = button(home, 'Join', 152, -34, 168, 52, '加入', 24), solo = button(home, 'Solo', 0, -116, 472, 50, '單機練習', 22, false), back = button(home, 'Back', 0, -182, 472, 50, '回到房間', 22);
     const homeNote = words(home, 'Note', [0, -246, 0], '', 19, { color: 0xffd9a0 });
     const keys = words(home, 'Keys', [0, -326, 0], 'WASD 駕駛　Shift 煞車　空白鍵 救人／搭車　滑鼠左右鍵 撥人　滑鼠 轉鏡頭　Esc 放開滑鼠', 17, { color: 0xfff5cd, outline: 3 });
     const fill = button(home, 'Fill', 536, 318, 168, 46, '全螢幕', 20, false), outside = button(home, 'Outside', -536, 318, 168, 46, '回水豚大廳', 20, false);
-    words(room, 'CodeHead', [0, 238, 0], '房號', 20, { color: 0xfff5cd });
-    const roomCode = words(room, 'Code', [0, 178, 0], '', 80, { color: 0xffd36b, outline: 6 }), copy = button(room, 'Copy', 0, 96, 300, 48, '複製邀請連結', 20, false), rows = [0, 1].map(seatRow);
-    const ready = button(room, 'Ready', 0, -132, 380, 60, '準備', 27), leave = button(room, 'Leave', 0, -204, 220, 46, '離開房間', 20, false), roomNote = words(room, 'Note', [0, -266, 0], '', 18, { color: 0xffd9a0 });
+    words(room, 'CodeHead', [-314, 274, 0], '房號', 20, { anchor: [0, 0.5], align: 0, color: 0xfff5cd });
+    const roomCode = words(room, 'Code', [-66, 274, 0], '', 60, { color: 0xffd36b, outline: 5 }), copy = button(room, 'Copy', 214, 274, 216, 48, '複製邀請連結', 20, false), rows = [0, 1, 2, 3, 4, 5].map(seatRow);
+    const [from, fromLess, fromMore] = stepper(room, 'From', -114, 21, 294);
+    const ready = button(room, 'Ready', -118, -184, 388, 60, '準備', 27), leave = button(room, 'Leave', 208, -184, 224, 60, '離開房間', 20, false), roomNote = words(room, 'Note', [0, -254, 0], '', 17, { color: 0xffd9a0 });
     const title = words(dialog, 'Title', [0, 138, 0], '', 42, { color: 0xffd36b }), text = words(dialog, 'Text', [0, 44, 0], '', 21, {}), main = button(dialog, 'Main', 0, -78, 320, 58, '', 25), side = button(dialog, 'Side', 0, -152, 220, 46, '', 20, false);
-    const menu = button(play, 'Menu', 0, 186, 136, 50, '選單', 21, false), agree = button(play, 'Agree', 0, 200, 200, 54, '同意重來', 23);
-    words(menuPage, 'Title', [0, 166, 0], '選單', 38, { color: 0xffd36b });
-    const menuNote = words(menuPage, 'Note', [0, 118, 0], '', 19, { color: 0xfff5cd }), drills = ['撥人', '追撞', '合車', '搭便車', '救援'].map((t, i) => button(menuPage, 'Drill' + (i + 1), (i - 2) * 126, 62, 114, 52, t, 21, false));
-    const again = button(menuPage, 'Again', -158, -18, 296, 54, '', 21, false), wide = button(menuPage, 'Wide', 158, -18, 296, 54, '全螢幕', 21, false), resume = button(menuPage, 'Resume', 0, -92, 612, 58, '繼續玩', 25), quit = button(menuPage, 'Quit', 0, -166, 296, 50, '', 21, false);
+    const menu = button(play, 'Menu', 548, 200, 136, 50, '選單', 21, false), agree = button(play, 'Agree', 0, 110, 200, 54, '同意重來', 23);
+    words(menuPage, 'Title', [0, 206, 0], '選單', 38, { color: 0xffd36b });
+    const menuNote = words(menuPage, 'Note', [0, 160, 0], '', 19, { color: 0xfff5cd }), again = button(menuPage, 'Again', -164, 102, 312, 54, '', 21, false), wide = button(menuPage, 'Wide', 164, 102, 312, 54, '全螢幕', 21, false), resume = button(menuPage, 'Resume', 0, 30, 640, 58, '繼續玩', 25), quit = button(menuPage, 'Quit', 0, -46, 312, 50, '', 21, false);
+    const drills = ['撥人', '追撞', '合車', '搭便車', '救援', '開橋', '渡台'].map((t, i) => button(menuPage, 'Drill' + (i + 1), i < 4 ? (i - 1.5) * 164 : (i - 5) * 164, i < 4 ? -132 : -196, 148, 50, t, 21, false));
+    words(plan, 'Title', [0, 164, 0], '單機練習', 38, { color: 0xffd36b });
+    const [men, menLess, menMore] = stepper(plan, 'Men', 92, 23, 254), [stop, stopLess, stopMore] = stepper(plan, 'Stop', 24, 23, 254);
+    const second = button(plan, 'Second', 0, -46, 568, 50, '', 21, false), begin = button(plan, 'Begin', 0, -124, 568, 62, '開始', 27), cancel = button(plan, 'Cancel', 0, -204, 260, 48, '返回', 21, false);
     comp(TYPE.Lobby, lobby, {
-        match: ref(match), hud: ref(hud), paint: ref(paint), pages: [home, room, dialog, play, menuPage].map(ref), nameBox, codeBox, create, join, solo, back, homeNote: ref(homeNote), keys: ref(keys), expand: fill, outside,
-        roomCode: ref(roomCode), copy, seatNames: rows.map((r) => ref(r[0])), seatStates: rows.map((r) => ref(r[1])), ready, leave, roomNote: ref(roomNote), title: ref(title), text: ref(text), main, side, menu, agree, menuNote: ref(menuNote), drills, again, wide, resume, quit,
+        match: ref(match), hud: ref(hud), paint: ref(paint), pages: [home, room, dialog, play, menuPage, plan].map(ref), nameBox, codeBox, create, join, solo, back, homeNote: ref(homeNote), keys: ref(keys), expand: fill, outside,
+        roomCode: ref(roomCode), copy, seatNames: rows.map((r) => ref(r[0])), seatStates: rows.map((r) => ref(r[1])), from: ref(from), fromLess, fromMore, ready, leave, roomNote: ref(roomNote),
+        men: ref(men), menLess, menMore, stop: ref(stop), stopLess, stopMore, second, begin, cancel, title: ref(title), text: ref(text), main, side, menu, agree, menuNote: ref(menuNote), drills, again, wide, resume, quit,
     });
 } else {
 const dial = ui('Dial', content, { at: [500, -250, 0] }, [10, 10]); widget(dial, 36, { _right: 126, _bottom: 86 });

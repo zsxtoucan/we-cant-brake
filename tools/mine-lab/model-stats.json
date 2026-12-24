@@ -987,5 +987,788 @@
    -0.984,
    -0.906
   ]
+ },
+ {
+  "file": "Crew.glb",
+  "mesh": "ChickenBody",
+  "materials": [
+   "Fur"
+  ],
+  "triangles": 4624,
+  "size": [
+   1.83,
+   1.06,
+   1.3
+  ],
+  "min": [
+   -0.917,
+   -0.13,
+   -0.533
+  ]
+ },
+ {
+  "file": "Crew.glb",
+  "mesh": "ChickenHead",
+  "materials": [
+   "Fur",
+   "Paint"
+  ],
+  "triangles": 3464,
+  "size": [
+   0.9,
+   0.88,
+   1.12
+  ],
+  "min": [
+   -0.45,
+   -0.1,
+   -0.679
+  ]
+ },
+ {
+  "file": "Crew.glb",
+  "mesh": "ChickenEyes",
+  "materials": [
+   "Gloss"
+  ],
+  "triangles": 544,
+  "size": [
+   0.54,
+   0.21,
+   0.12
+  ],
+  "min": [
+   -0.269,
+   -0.105,
+   -0.462
+  ]
+ },
+ {
+  "file": "Crew.glb",
+  "mesh": "ChickenHat",
+  "materials": [
+   "Paint",
+   "Steel",
+   "LampGlass"
+  ],
+  "triangles": 3316,
+  "size": [
+   0.91,
+   0.6,
+   0.91
+  ],
+  "min": [
+   -0.455,
+   -0.05,
+   -0.455
+  ]
+ },
+ {
+  "file": "Crew.glb",
+  "mesh": "FrogBody",
+  "materials": [
+   "Fur"
+  ],
+  "triangles": 3328,
+  "size": [
+   1.88,
+   0.88,
+   1.02
+  ],
+  "min": [
+   -0.939,
+   -0.134,
+   -0.532
+  ]
+ },
+ {
+  "file": "Crew.glb",
+  "mesh": "FrogHead",
+  "materials": [
+   "Fur",
+   "Paint"
+  ],
+  "triangles": 3744,
+  "size": [
+   1.26,
+   0.94,
+   1.1
+  ],
+  "min": [
+   -0.63,
+   -0.073,
+   -0.579
+  ]
+ },
+ {
+  "file": "Crew.glb",
+  "mesh": "FrogEyes",
+  "materials": [
+   "Gloss"
+  ],
+  "triangles": 1264,
+  "size": [
+   0.94,
+   0.31,
+   0.18
+  ],
+  "min": [
+   -0.47,
+   -0.155,
+   -0.335
+  ]
+ },
+ {
+  "file": "Crew.glb",
+  "mesh": "FrogHat",
+  "materials": [
+   "Paint",
+   "Steel",
+   "LampGlass"
+  ],
+  "triangles": 2420,
+  "size": [
+   0.7,
+   0.37,
+   0.72
+  ],
+  "min": [
+   -0.351,
+   -0.05,
+   -0.373
+  ]
+ },
+ {
+  "file": "Crew.glb",
+  "mesh": "PenguinBody",
+  "materials": [
+   "Fur"
+  ],
+  "triangles": 3664,
+  "size": [
+   1.85,
+   0.98,
+   1.1
+  ],
+  "min": [
+   -0.926,
+   -0.14,
+   -0.46
+  ]
+ },
+ {
+  "file": "Crew.glb",
+  "mesh": "PenguinHead",
+  "materials": [
+   "Fur",
+   "Paint"
+  ],
+  "triangles": 4008,
+  "size": [
+   0.96,
+   0.88,
+   1.1
+  ],
+  "min": [
+   -0.48,
+   -0.1,
+   -0.653
+  ]
+ },
+ {
+  "file": "Crew.glb",
+  "mesh": "PenguinEyes",
+  "materials": [
+   "Gloss"
+  ],
+  "triangles": 544,
+  "size": [
+   0.53,
+   0.2,
+   0.12
+  ],
+  "min": [
+   -0.266,
+   -0.1,
+   -0.474
+  ]
+ },
+ {
+  "file": "Crew.glb",
+  "mesh": "PenguinHat",
+  "materials": [
+   "Paint",
+   "Steel",
+   "LampGlass",
+   "Rubber",
+   "Gloss"
+  ],
+  "triangles": 3268,
+  "size": [
+   0.94,
+   0.41,
+   0.94
+  ],
+  "min": [
+   -0.468,
+   -0.05,
+   -0.468
+  ]
+ },
+ {
+  "file": "Crew.glb",
+  "mesh": "CapybaraBody",
+  "materials": [
+   "Fur"
+  ],
+  "triangles": 2968,
+  "size": [
+   1.91,
+   0.92,
+   1.05
+  ],
+  "min": [
+   -0.957,
+   -0.142,
+   -0.531
+  ]
+ },
+ {
+  "file": "Crew.glb",
+  "mesh": "CapybaraHead",
+  "materials": [
+   "Fur",
+   "Gloss",
+   "Paint"
+  ],
+  "triangles": 5096,
+  "size": [
+   1.01,
+   0.89,
+   1.12
+  ],
+  "min": [
+   -0.504,
+   -0.04,
+   -0.61
+  ]
+ },
+ {
+  "file": "Crew.glb",
+  "mesh": "CapybaraEyes",
+  "materials": [
+   "Gloss"
+  ],
+  "triangles": 432,
+  "size": [
+   0.69,
+   0.12,
+   0.09
+  ],
+  "min": [
+   -0.345,
+   -0.062,
+   -0.361
+  ]
+ },
+ {
+  "file": "Crew.glb",
+  "mesh": "CapybaraHat",
+  "materials": [
+   "Paint",
+   "Steel",
+   "LampGlass",
+   "Wood"
+  ],
+  "triangles": 3224,
+  "size": [
+   0.91,
+   0.71,
+   0.91
+  ],
+  "min": [
+   -0.455,
+   -0.05,
+   -0.459
+  ]
+ },
+ {
+  "file": "Crew.glb",
+  "mesh": "FrogFoot",
+  "materials": [
+   "Paint"
+  ],
+  "triangles": 528,
+  "size": [
+   0.33,
+   0.1,
+   0.43
+  ],
+  "min": [
+   -0.163,
+   -0.053,
+   -0.295
+  ]
+ },
+ {
+  "file": "Crew.glb",
+  "mesh": "CapybaraFoot",
+  "materials": [
+   "Fur"
+  ],
+  "triangles": 224,
+  "size": [
+   0.27,
+   0.17,
+   0.38
+  ],
+  "min": [
+   -0.135,
+   -0.085,
+   -0.22
+  ]
+ },
+ {
+  "file": "Works.glb",
+  "mesh": "SignRight",
+  "materials": [
+   "Wood",
+   "Paint",
+   "Steel"
+  ],
+  "triangles": 960,
+  "size": [
+   2,
+   2.75,
+   0.4
+  ],
+  "min": [
+   -1,
+   0,
+   -0.1
+  ]
+ },
+ {
+  "file": "Works.glb",
+  "mesh": "SignLeft",
+  "materials": [
+   "Wood",
+   "Paint",
+   "Steel"
+  ],
+  "triangles": 960,
+  "size": [
+   2,
+   2.75,
+   0.4
+  ],
+  "min": [
+   -1,
+   0,
+   -0.1
+  ]
+ },
+ {
+  "file": "Works.glb",
+  "mesh": "SignSlow",
+  "materials": [
+   "Wood",
+   "Paint",
+   "Steel"
+  ],
+  "triangles": 744,
+  "size": [
+   1.96,
+   3.08,
+   0.4
+  ],
+  "min": [
+   -0.979,
+   0,
+   -0.1
+  ]
+ },
+ {
+  "file": "Works.glb",
+  "mesh": "SignJump",
+  "materials": [
+   "Wood",
+   "Paint",
+   "Steel"
+  ],
+  "triangles": 960,
+  "size": [
+   2,
+   2.75,
+   0.4
+  ],
+  "min": [
+   -1,
+   0,
+   -0.1
+  ]
+ },
+ {
+  "file": "Works.glb",
+  "mesh": "SignMerge",
+  "materials": [
+   "Wood",
+   "Paint",
+   "Steel"
+  ],
+  "triangles": 1068,
+  "size": [
+   2,
+   2.75,
+   0.4
+  ],
+  "min": [
+   -1,
+   0,
+   -0.1
+  ]
+ },
+ {
+  "file": "Works.glb",
+  "mesh": "Depot",
+  "materials": [
+   "Wood",
+   "Cloth",
+   "Rubber",
+   "Steel",
+   "LampGlass",
+   "Paint"
+  ],
+  "triangles": 4212,
+  "size": [
+   3.84,
+   7.33,
+   3.11
+  ],
+  "min": [
+   -1.92,
+   -2.1,
+   -1.53
+  ]
+ },
+ {
+  "file": "Works.glb",
+  "mesh": "DepotRing",
+  "materials": [
+   "AmberGlow"
+  ],
+  "triangles": 936,
+  "size": [
+   5.6,
+   0.05,
+   5.6
+  ],
+  "min": [
+   -2.8,
+   -0.005,
+   -2.8
+  ]
+ },
+ {
+  "file": "Works.glb",
+  "mesh": "Finish",
+  "materials": [
+   "Wood",
+   "Steel",
+   "Paint",
+   "Cloth"
+  ],
+  "triangles": 2148,
+  "size": [
+   23.9,
+   9.95,
+   1
+  ],
+  "min": [
+   -11.95,
+   -1.2,
+   -0.5
+  ]
+ },
+ {
+  "file": "Works.glb",
+  "mesh": "WinchBase",
+  "materials": [
+   "Steel",
+   "Wood"
+  ],
+  "triangles": 756,
+  "size": [
+   1.5,
+   1.36,
+   2.3
+  ],
+  "min": [
+   -0.75,
+   0,
+   -1.15
+  ]
+ },
+ {
+  "file": "Works.glb",
+  "mesh": "WinchDrum",
+  "materials": [
+   "Wood",
+   "Cloth",
+   "Steel",
+   "Paint"
+  ],
+  "triangles": 4336,
+  "size": [
+   2.05,
+   2.06,
+   2.38
+  ],
+  "min": [
+   -1.025,
+   -1.03,
+   -1.19
+  ]
+ },
+ {
+  "file": "Works.glb",
+  "mesh": "Pulley",
+  "materials": [
+   "Steel"
+  ],
+  "triangles": 200,
+  "size": [
+   0.2,
+   0.8,
+   0.8
+  ],
+  "min": [
+   -0.1,
+   -0.4,
+   -0.4
+  ]
+ },
+ {
+  "file": "Works.glb",
+  "mesh": "RopePost",
+  "materials": [
+   "Steel",
+   "Wood"
+  ],
+  "triangles": 676,
+  "size": [
+   0.9,
+   2.9,
+   1.45
+  ],
+  "min": [
+   -0.45,
+   0,
+   -0.45
+  ]
+ },
+ {
+  "file": "Works.glb",
+  "mesh": "WeightRail",
+  "materials": [
+   "Wood",
+   "Steel",
+   "Paint"
+  ],
+  "triangles": 2004,
+  "size": [
+   4,
+   1.61,
+   0.6
+  ],
+  "min": [
+   -2,
+   -0.005,
+   -0.3
+  ]
+ },
+ {
+  "file": "Works.glb",
+  "mesh": "WeightBlock",
+  "materials": [
+   "Steel",
+   "Paint"
+  ],
+  "triangles": 608,
+  "size": [
+   0.94,
+   0.91,
+   0.94
+  ],
+  "min": [
+   -0.47,
+   -0.78,
+   -0.47
+  ]
+ },
+ {
+  "file": "Works.glb",
+  "mesh": "WeightFrame",
+  "materials": [
+   "AmberGlow"
+  ],
+  "triangles": 432,
+  "size": [
+   1.07,
+   1.21,
+   0.09
+  ],
+  "min": [
+   -0.535,
+   -0.965,
+   -0.045
+  ]
+ },
+ {
+  "file": "Works.glb",
+  "mesh": "Sweeper",
+  "materials": [
+   "Paint",
+   "Gloss",
+   "Steel"
+  ],
+  "triangles": 1998,
+  "size": [
+   4.12,
+   2.58,
+   1.84
+  ],
+  "min": [
+   -2.06,
+   0.02,
+   -0.919
+  ]
+ },
+ {
+  "file": "Works.glb",
+  "mesh": "SweeperDrill",
+  "materials": [
+   "Steel",
+   "Paint"
+  ],
+  "triangles": 756,
+  "size": [
+   1,
+   1.54,
+   1.48
+  ],
+  "min": [
+   -0.063,
+   -0.72,
+   -0.77
+  ]
+ },
+ {
+  "file": "Works.glb",
+  "mesh": "SweeperLamp",
+  "materials": [
+   "AmberGlow"
+  ],
+  "triangles": 70,
+  "size": [
+   0.36,
+   0.28,
+   0.35
+  ],
+  "min": [
+   -0.18,
+   2.27,
+   -0.175
+  ]
+ },
+ {
+  "file": "Works.glb",
+  "mesh": "PlateBase",
+  "materials": [
+   "Steel"
+  ],
+  "triangles": 672,
+  "size": [
+   3.96,
+   0.11,
+   3.96
+  ],
+  "min": [
+   -1.98,
+   0,
+   -1.98
+  ]
+ },
+ {
+  "file": "Works.glb",
+  "mesh": "PlateCap",
+  "materials": [
+   "Paint"
+  ],
+  "triangles": 484,
+  "size": [
+   3.36,
+   0.19,
+   3.36
+  ],
+  "min": [
+   -1.68,
+   0,
+   -1.68
+  ]
+ },
+ {
+  "file": "Works.glb",
+  "mesh": "PostRing",
+  "materials": [
+   "AmberGlow"
+  ],
+  "triangles": 240,
+  "size": [
+   3.44,
+   0.04,
+   3.44
+  ],
+  "min": [
+   -1.72,
+   0,
+   -1.72
+  ]
+ },
+ {
+  "file": "Works.glb",
+  "mesh": "PostArrow",
+  "materials": [
+   "GuideGlow"
+  ],
+  "triangles": 116,
+  "size": [
+   0.84,
+   1.02,
+   0.26
+  ],
+  "min": [
+   -0.42,
+   0,
+   -0.13
+  ]
+ },
+ {
+  "file": "Works.glb",
+  "mesh": "Puff_Low",
+  "materials": [
+   "Puff"
+  ],
+  "triangles": 440,
+  "size": [
+   0.53,
+   0.43,
+   0.53
+  ],
+  "min": [
+   -0.266,
+   -0.17,
+   -0.258
+  ]
  }
 ]

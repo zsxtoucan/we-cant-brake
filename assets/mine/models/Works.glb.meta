@@ -1,0 +1,664 @@
+{
+  "ver": "2.3.13",
+  "importer": "gltf",
+  "imported": true,
+  "uuid": "30020810-3f17-4ea1-ad79-ded39dd3c405",
+  "files": [],
+  "subMetas": {
+    "64973": {
+      "importer": "gltf-mesh",
+      "uuid": "30020810-3f17-4ea1-ad79-ded39dd3c405@64973",
+      "displayName": "",
+      "id": "64973",
+      "name": "PostRing.mesh",
+      "userData": {
+        "gltfIndex": 20,
+        "triangleCount": 240
+      },
+      "ver": "1.1.1",
+      "imported": true,
+      "files": [
+        ".bin",
+        ".json"
+      ],
+      "subMetas": {}
+    },
+    "65753": {
+      "importer": "gltf-material",
+      "uuid": "30020810-3f17-4ea1-ad79-ded39dd3c405@65753",
+      "displayName": "",
+      "id": "65753",
+      "name": "Steel.material",
+      "userData": {
+        "gltfIndex": 2
+      },
+      "ver": "1.0.14",
+      "imported": true,
+      "files": [
+        ".json"
+      ],
+      "subMetas": {}
+    },
+    "71238": {
+      "importer": "gltf-material",
+      "uuid": "30020810-3f17-4ea1-ad79-ded39dd3c405@71238",
+      "displayName": "",
+      "id": "71238",
+      "name": "LampGlass.material",
+      "userData": {
+        "gltfIndex": 5
+      },
+      "ver": "1.0.14",
+      "imported": true,
+      "files": [
+        ".json"
+      ],
+      "subMetas": {}
+    },
+    "90628": {
+      "importer": "gltf-mesh",
+      "uuid": "30020810-3f17-4ea1-ad79-ded39dd3c405@90628",
+      "displayName": "",
+      "id": "90628",
+      "name": "Sweeper.mesh",
+      "userData": {
+        "gltfIndex": 15,
+        "triangleCount": 1998
+      },
+      "ver": "1.1.1",
+      "imported": true,
+      "files": [
+        ".bin",
+        ".json"
+      ],
+      "subMetas": {}
+    },
+    "97af1": {
+      "importer": "gltf-mesh",
+      "uuid": "30020810-3f17-4ea1-ad79-ded39dd3c405@97af1",
+      "displayName": "",
+      "id": "97af1",
+      "name": "SignRight.mesh",
+      "userData": {
+        "gltfIndex": 0,
+        "triangleCount": 960
+      },
+      "ver": "1.1.1",
+      "imported": true,
+      "files": [
+        ".bin",
+        ".json"
+      ],
+      "subMetas": {}
+    },
+    "065fa": {
+      "importer": "gltf-mesh",
+      "uuid": "30020810-3f17-4ea1-ad79-ded39dd3c405@065fa",
+      "displayName": "",
+      "id": "065fa",
+      "name": "SignLeft.mesh",
+      "userData": {
+        "gltfIndex": 1,
+        "triangleCount": 960
+      },
+      "ver": "1.1.1",
+      "imported": true,
+      "files": [
+        ".bin",
+        ".json"
+      ],
+      "subMetas": {}
+    },
+    "79d82": {
+      "importer": "gltf-mesh",
+      "uuid": "30020810-3f17-4ea1-ad79-ded39dd3c405@79d82",
+      "displayName": "",
+      "id": "79d82",
+      "name": "SignSlow.mesh",
+      "userData": {
+        "gltfIndex": 2,
+        "triangleCount": 744
+      },
+      "ver": "1.1.1",
+      "imported": true,
+      "files": [
+        ".bin",
+        ".json"
+      ],
+      "subMetas": {}
+    },
+    "59b48": {
+      "importer": "gltf-mesh",
+      "uuid": "30020810-3f17-4ea1-ad79-ded39dd3c405@59b48",
+      "displayName": "",
+      "id": "59b48",
+      "name": "SignJump.mesh",
+      "userData": {
+        "gltfIndex": 3,
+        "triangleCount": 960
+      },
+      "ver": "1.1.1",
+      "imported": true,
+      "files": [
+        ".bin",
+        ".json"
+      ],
+      "subMetas": {}
+    },
+    "e0928": {
+      "importer": "gltf-mesh",
+      "uuid": "30020810-3f17-4ea1-ad79-ded39dd3c405@e0928",
+      "displayName": "",
+      "id": "e0928",
+      "name": "SignMerge.mesh",
+      "userData": {
+        "gltfIndex": 4,
+        "triangleCount": 1068
+      },
+      "ver": "1.1.1",
+      "imported": true,
+      "files": [
+        ".bin",
+        ".json"
+      ],
+      "subMetas": {}
+    },
+    "05e77": {
+      "importer": "gltf-mesh",
+      "uuid": "30020810-3f17-4ea1-ad79-ded39dd3c405@05e77",
+      "displayName": "",
+      "id": "05e77",
+      "name": "Depot.mesh",
+      "userData": {
+        "gltfIndex": 5,
+        "triangleCount": 4212
+      },
+      "ver": "1.1.1",
+      "imported": true,
+      "files": [
+        ".bin",
+        ".json"
+      ],
+      "subMetas": {}
+    },
+    "94fe2": {
+      "importer": "gltf-mesh",
+      "uuid": "30020810-3f17-4ea1-ad79-ded39dd3c405@94fe2",
+      "displayName": "",
+      "id": "94fe2",
+      "name": "DepotRing.mesh",
+      "userData": {
+        "gltfIndex": 6,
+        "triangleCount": 936
+      },
+      "ver": "1.1.1",
+      "imported": true,
+      "files": [
+        ".bin",
+        ".json"
+      ],
+      "subMetas": {}
+    },
+    "fead2": {
+      "importer": "gltf-mesh",
+      "uuid": "30020810-3f17-4ea1-ad79-ded39dd3c405@fead2",
+      "displayName": "",
+      "id": "fead2",
+      "name": "Finish.mesh",
+      "userData": {
+        "gltfIndex": 7,
+        "triangleCount": 2148
+      },
+      "ver": "1.1.1",
+      "imported": true,
+      "files": [
+        ".bin",
+        ".json"
+      ],
+      "subMetas": {}
+    },
+    "3351a": {
+      "importer": "gltf-mesh",
+      "uuid": "30020810-3f17-4ea1-ad79-ded39dd3c405@3351a",
+      "displayName": "",
+      "id": "3351a",
+      "name": "WinchBase.mesh",
+      "userData": {
+        "gltfIndex": 8,
+        "triangleCount": 756
+      },
+      "ver": "1.1.1",
+      "imported": true,
+      "files": [
+        ".bin",
+        ".json"
+      ],
+      "subMetas": {}
+    },
+    "bd2cc": {
+      "importer": "gltf-mesh",
+      "uuid": "30020810-3f17-4ea1-ad79-ded39dd3c405@bd2cc",
+      "displayName": "",
+      "id": "bd2cc",
+      "name": "WinchDrum.mesh",
+      "userData": {
+        "gltfIndex": 9,
+        "triangleCount": 4336
+      },
+      "ver": "1.1.1",
+      "imported": true,
+      "files": [
+        ".bin",
+        ".json"
+      ],
+      "subMetas": {}
+    },
+    "4db38": {
+      "importer": "gltf-mesh",
+      "uuid": "30020810-3f17-4ea1-ad79-ded39dd3c405@4db38",
+      "displayName": "",
+      "id": "4db38",
+      "name": "Pulley.mesh",
+      "userData": {
+        "gltfIndex": 10,
+        "triangleCount": 200
+      },
+      "ver": "1.1.1",
+      "imported": true,
+      "files": [
+        ".bin",
+        ".json"
+      ],
+      "subMetas": {}
+    },
+    "b6205": {
+      "importer": "gltf-mesh",
+      "uuid": "30020810-3f17-4ea1-ad79-ded39dd3c405@b6205",
+      "displayName": "",
+      "id": "b6205",
+      "name": "RopePost.mesh",
+      "userData": {
+        "gltfIndex": 11,
+        "triangleCount": 676
+      },
+      "ver": "1.1.1",
+      "imported": true,
+      "files": [
+        ".bin",
+        ".json"
+      ],
+      "subMetas": {}
+    },
+    "37c6c": {
+      "importer": "gltf-mesh",
+      "uuid": "30020810-3f17-4ea1-ad79-ded39dd3c405@37c6c",
+      "displayName": "",
+      "id": "37c6c",
+      "name": "WeightRail.mesh",
+      "userData": {
+        "gltfIndex": 12,
+        "triangleCount": 2004
+      },
+      "ver": "1.1.1",
+      "imported": true,
+      "files": [
+        ".bin",
+        ".json"
+      ],
+      "subMetas": {}
+    },
+    "298b0": {
+      "importer": "gltf-mesh",
+      "uuid": "30020810-3f17-4ea1-ad79-ded39dd3c405@298b0",
+      "displayName": "",
+      "id": "298b0",
+      "name": "WeightBlock.mesh",
+      "userData": {
+        "gltfIndex": 13,
+        "triangleCount": 608
+      },
+      "ver": "1.1.1",
+      "imported": true,
+      "files": [
+        ".bin",
+        ".json"
+      ],
+      "subMetas": {}
+    },
+    "a4382": {
+      "importer": "gltf-mesh",
+      "uuid": "30020810-3f17-4ea1-ad79-ded39dd3c405@a4382",
+      "displayName": "",
+      "id": "a4382",
+      "name": "WeightFrame.mesh",
+      "userData": {
+        "gltfIndex": 14,
+        "triangleCount": 432
+      },
+      "ver": "1.1.1",
+      "imported": true,
+      "files": [
+        ".bin",
+        ".json"
+      ],
+      "subMetas": {}
+    },
+    "30e95": {
+      "importer": "gltf-mesh",
+      "uuid": "30020810-3f17-4ea1-ad79-ded39dd3c405@30e95",
+      "displayName": "",
+      "id": "30e95",
+      "name": "SweeperDrill.mesh",
+      "userData": {
+        "gltfIndex": 16,
+        "triangleCount": 756
+      },
+      "ver": "1.1.1",
+      "imported": true,
+      "files": [
+        ".bin",
+        ".json"
+      ],
+      "subMetas": {}
+    },
+    "c1c86": {
+      "importer": "gltf-mesh",
+      "uuid": "30020810-3f17-4ea1-ad79-ded39dd3c405@c1c86",
+      "displayName": "",
+      "id": "c1c86",
+      "name": "SweeperLamp.mesh",
+      "userData": {
+        "gltfIndex": 17,
+        "triangleCount": 70
+      },
+      "ver": "1.1.1",
+      "imported": true,
+      "files": [
+        ".bin",
+        ".json"
+      ],
+      "subMetas": {}
+    },
+    "9516a": {
+      "importer": "gltf-mesh",
+      "uuid": "30020810-3f17-4ea1-ad79-ded39dd3c405@9516a",
+      "displayName": "",
+      "id": "9516a",
+      "name": "PlateBase.mesh",
+      "userData": {
+        "gltfIndex": 18,
+        "triangleCount": 672
+      },
+      "ver": "1.1.1",
+      "imported": true,
+      "files": [
+        ".bin",
+        ".json"
+      ],
+      "subMetas": {}
+    },
+    "0fda7": {
+      "importer": "gltf-mesh",
+      "uuid": "30020810-3f17-4ea1-ad79-ded39dd3c405@0fda7",
+      "displayName": "",
+      "id": "0fda7",
+      "name": "PlateCap.mesh",
+      "userData": {
+        "gltfIndex": 19,
+        "triangleCount": 484
+      },
+      "ver": "1.1.1",
+      "imported": true,
+      "files": [
+        ".bin",
+        ".json"
+      ],
+      "subMetas": {}
+    },
+    "321a8": {
+      "importer": "gltf-mesh",
+      "uuid": "30020810-3f17-4ea1-ad79-ded39dd3c405@321a8",
+      "displayName": "",
+      "id": "321a8",
+      "name": "PostArrow.mesh",
+      "userData": {
+        "gltfIndex": 21,
+        "triangleCount": 116
+      },
+      "ver": "1.1.1",
+      "imported": true,
+      "files": [
+        ".bin",
+        ".json"
+      ],
+      "subMetas": {}
+    },
+    "d0919": {
+      "importer": "gltf-mesh",
+      "uuid": "30020810-3f17-4ea1-ad79-ded39dd3c405@d0919",
+      "displayName": "",
+      "id": "d0919",
+      "name": "Puff_Low.mesh",
+      "userData": {
+        "gltfIndex": 22,
+        "triangleCount": 440
+      },
+      "ver": "1.1.1",
+      "imported": true,
+      "files": [
+        ".bin",
+        ".json"
+      ],
+      "subMetas": {}
+    },
+    "8c1ef": {
+      "importer": "gltf-material",
+      "uuid": "30020810-3f17-4ea1-ad79-ded39dd3c405@8c1ef",
+      "displayName": "",
+      "id": "8c1ef",
+      "name": "Wood.material",
+      "userData": {
+        "gltfIndex": 0
+      },
+      "ver": "1.0.14",
+      "imported": true,
+      "files": [
+        ".json"
+      ],
+      "subMetas": {}
+    },
+    "0abc5": {
+      "importer": "gltf-material",
+      "uuid": "30020810-3f17-4ea1-ad79-ded39dd3c405@0abc5",
+      "displayName": "",
+      "id": "0abc5",
+      "name": "Paint.material",
+      "userData": {
+        "gltfIndex": 1
+      },
+      "ver": "1.0.14",
+      "imported": true,
+      "files": [
+        ".json"
+      ],
+      "subMetas": {}
+    },
+    "8521c": {
+      "importer": "gltf-material",
+      "uuid": "30020810-3f17-4ea1-ad79-ded39dd3c405@8521c",
+      "displayName": "",
+      "id": "8521c",
+      "name": "Cloth.material",
+      "userData": {
+        "gltfIndex": 3
+      },
+      "ver": "1.0.14",
+      "imported": true,
+      "files": [
+        ".json"
+      ],
+      "subMetas": {}
+    },
+    "3c12f": {
+      "importer": "gltf-material",
+      "uuid": "30020810-3f17-4ea1-ad79-ded39dd3c405@3c12f",
+      "displayName": "",
+      "id": "3c12f",
+      "name": "Rubber.material",
+      "userData": {
+        "gltfIndex": 4
+      },
+      "ver": "1.0.14",
+      "imported": true,
+      "files": [
+        ".json"
+      ],
+      "subMetas": {}
+    },
+    "f9c18": {
+      "importer": "gltf-material",
+      "uuid": "30020810-3f17-4ea1-ad79-ded39dd3c405@f9c18",
+      "displayName": "",
+      "id": "f9c18",
+      "name": "AmberGlow.material",
+      "userData": {
+        "gltfIndex": 6
+      },
+      "ver": "1.0.14",
+      "imported": true,
+      "files": [
+        ".json"
+      ],
+      "subMetas": {}
+    },
+    "798d6": {
+      "importer": "gltf-material",
+      "uuid": "30020810-3f17-4ea1-ad79-ded39dd3c405@798d6",
+      "displayName": "",
+      "id": "798d6",
+      "name": "Gloss.material",
+      "userData": {
+        "gltfIndex": 7
+      },
+      "ver": "1.0.14",
+      "imported": true,
+      "files": [
+        ".json"
+      ],
+      "subMetas": {}
+    },
+    "9fe5d": {
+      "importer": "gltf-material",
+      "uuid": "30020810-3f17-4ea1-ad79-ded39dd3c405@9fe5d",
+      "displayName": "",
+      "id": "9fe5d",
+      "name": "GuideGlow.material",
+      "userData": {
+        "gltfIndex": 8
+      },
+      "ver": "1.0.14",
+      "imported": true,
+      "files": [
+        ".json"
+      ],
+      "subMetas": {}
+    },
+    "457d7": {
+      "importer": "gltf-material",
+      "uuid": "30020810-3f17-4ea1-ad79-ded39dd3c405@457d7",
+      "displayName": "",
+      "id": "457d7",
+      "name": "Puff.material",
+      "userData": {
+        "gltfIndex": 9
+      },
+      "ver": "1.0.14",
+      "imported": true,
+      "files": [
+        ".json"
+      ],
+      "subMetas": {}
+    },
+    "a0377": {
+      "importer": "gltf-scene",
+      "uuid": "30020810-3f17-4ea1-ad79-ded39dd3c405@a0377",
+      "displayName": "",
+      "id": "a0377",
+      "name": "Works.prefab",
+      "userData": {
+        "gltfIndex": 0
+      },
+      "ver": "1.0.14",
+      "imported": true,
+      "files": [
+        ".json"
+      ],
+      "subMetas": {}
+    }
+  },
+  "userData": {
+    "imageMetas": [],
+    "lods": {
+      "enable": false,
+      "hasBuiltinLOD": false,
+      "options": [
+        {
+          "screenRatio": 0.25,
+          "faceCount": 1
+        },
+        {
+          "screenRatio": 0.125,
+          "faceCount": 0.25
+        },
+        {
+          "screenRatio": 0.01,
+          "faceCount": 0.1
+        }
+      ]
+    },
+    "assetFinder": {
+      "meshes": [
+        "30020810-3f17-4ea1-ad79-ded39dd3c405@97af1",
+        "30020810-3f17-4ea1-ad79-ded39dd3c405@065fa",
+        "30020810-3f17-4ea1-ad79-ded39dd3c405@79d82",
+        "30020810-3f17-4ea1-ad79-ded39dd3c405@59b48",
+        "30020810-3f17-4ea1-ad79-ded39dd3c405@e0928",
+        "30020810-3f17-4ea1-ad79-ded39dd3c405@05e77",
+        "30020810-3f17-4ea1-ad79-ded39dd3c405@94fe2",
+        "30020810-3f17-4ea1-ad79-ded39dd3c405@fead2",
+        "30020810-3f17-4ea1-ad79-ded39dd3c405@3351a",
+        "30020810-3f17-4ea1-ad79-ded39dd3c405@bd2cc",
+        "30020810-3f17-4ea1-ad79-ded39dd3c405@4db38",
+        "30020810-3f17-4ea1-ad79-ded39dd3c405@b6205",
+        "30020810-3f17-4ea1-ad79-ded39dd3c405@37c6c",
+        "30020810-3f17-4ea1-ad79-ded39dd3c405@298b0",
+        "30020810-3f17-4ea1-ad79-ded39dd3c405@a4382",
+        "30020810-3f17-4ea1-ad79-ded39dd3c405@90628",
+        "30020810-3f17-4ea1-ad79-ded39dd3c405@30e95",
+        "30020810-3f17-4ea1-ad79-ded39dd3c405@c1c86",
+        "30020810-3f17-4ea1-ad79-ded39dd3c405@9516a",
+        "30020810-3f17-4ea1-ad79-ded39dd3c405@0fda7",
+        "30020810-3f17-4ea1-ad79-ded39dd3c405@64973",
+        "30020810-3f17-4ea1-ad79-ded39dd3c405@321a8",
+        "30020810-3f17-4ea1-ad79-ded39dd3c405@d0919"
+      ],
+      "skeletons": [],
+      "textures": [],
+      "materials": [
+        "30020810-3f17-4ea1-ad79-ded39dd3c405@8c1ef",
+        "30020810-3f17-4ea1-ad79-ded39dd3c405@0abc5",
+        "30020810-3f17-4ea1-ad79-ded39dd3c405@65753",
+        "30020810-3f17-4ea1-ad79-ded39dd3c405@8521c",
+        "30020810-3f17-4ea1-ad79-ded39dd3c405@3c12f",
+        "30020810-3f17-4ea1-ad79-ded39dd3c405@71238",
+        "30020810-3f17-4ea1-ad79-ded39dd3c405@f9c18",
+        "30020810-3f17-4ea1-ad79-ded39dd3c405@798d6",
+        "30020810-3f17-4ea1-ad79-ded39dd3c405@9fe5d",
+        "30020810-3f17-4ea1-ad79-ded39dd3c405@457d7"
+      ],
+      "scenes": [
+        "30020810-3f17-4ea1-ad79-ded39dd3c405@a0377"
+      ]
+    }
+  }
+}

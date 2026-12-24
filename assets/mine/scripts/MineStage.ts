@@ -92,7 +92,7 @@ export class MineStage extends Component {
 
     private present() {
         const dt = game.deltaTime;
-        for (const v of this.visuals) v.present(dt);
+        for (const v of this.visuals) if (v.node.activeInHierarchy) v.present(dt);
         for (const e of this.extras) e.present(dt);
         for (const d of this.dust) d.present(dt);
         for (const c of this.chases) if (c.node.active) c.present(dt);

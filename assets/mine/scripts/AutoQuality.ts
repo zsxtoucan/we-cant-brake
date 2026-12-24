@@ -2,8 +2,11 @@ import { _decorator, Camera, Component, DirectionalLight, Light, rendering } fro
 import { platform } from './Platform';
 const { ccclass, property } = _decorator;
 
-/** 每一級：3D 畫面的解析度、陰影分幾層、留幾盞補光燈。第 0 級是原本的畫質；每盞燈都要把附近的東西重畫一次。 */
-const LEVELS = [[1, 4, 6], [0.8, 3, 6], [0.65, 2, 3], [0.5, 2, 1], [0.4, 2, 0]];
+/**
+ * 每一級：3D 畫面的解析度、陰影分幾層、開不開補光燈。第 0 級是原本的畫質。
+ * 燈會把附近的東西重畫一次，關掉很省又不明顯，所以最先關；最後一級連陰影都不畫，只留車底的接觸陰影。
+ */
+const LEVELS: [number, number, boolean][] = [[1, 4, true], [0.8, 3, false], [0.65, 2, false], [0.5, 2, false], [0.4, 0, false]];
 /** 平均一幀超過幾毫秒算卡 */
 const SLOW = 21;
 /** 每次量多久；剛開始、剛換級時先等多久再量 ms */
@@ -21,7 +24,7 @@ export class AutoQuality extends Component {
     cameras: Camera[] = [];
     @property(DirectionalLight)
     sun: DirectionalLight = null!;
-    @property({ type: [Light], tooltip: '補光燈，越前面的越晚關' })
+    @property({ type: [Light], tooltip: '補光燈，跑不順時最先關掉' })
     lamps: Light[] = [];
 
     private level = 0;
@@ -47,8 +50,9 @@ export class AutoQuality extends Component {
     private set(level: number) {
         const [scale, layers, lamps] = LEVELS[this.level = level];
         for (const camera of this.cameras) Object.assign(camera.getComponent('BuiltinPipelineSettings')!, { shadingScaleEnable: scale < 1, shadingScale: scale });
-        this.sun.csmLevel = layers;
-        this.lamps.forEach((lamp, i) => { lamp.enabled = i < lamps; });
+        this.sun.shadowEnabled = layers > 0;
+        if (layers) this.sun.csmLevel = layers;
+        for (const lamp of this.lamps) lamp.enabled = lamps;
         rendering.forceResizeAllWindows(); // 讓管線照新的解析度重建貼圖
         this.rest();
     }

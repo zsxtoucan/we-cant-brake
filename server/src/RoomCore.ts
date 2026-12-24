@@ -1,9 +1,10 @@
-import { DUO_YARD } from '../../assets/mine/scripts/sim/DuoYard';
+import { SEATS } from '../../assets/mine/scripts/sim/Match';
+import { ROUTE, STARTS } from '../../assets/mine/scripts/sim/Route';
 import { ASLEEP, CODE, HERE, IDLE_MINUTES, JoinOptions, packPing, Phase, PROTOCOL, RoomInfo, SeatInfo, SeatNote, TAKEN, unpackPing, Wire } from '../../assets/mine/scripts/net/Protocol';
 import { Authority } from './Authority';
 
-/** 先做兩人；規則支援更多車之後再放寬 */
-const SEATS = 2;
+/** 至少幾個人才能開始；中途走到剩下不到這麼多人，就回到準備畫面 */
+export const LEAST = 2;
 /** 房號不用容易看錯的 I、L、O、0、1 */
 const LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 /** 多久更新一次大家看到的延遲 ms */
@@ -32,7 +33,7 @@ export function newCode() {
 /** 規則或地圖不同的電腦算出來的結果會不一樣，不能同房。 */
 export function fits(options: unknown): options is JoinOptions {
     const { protocol, map, pass, turn } = (options ?? {}) as Partial<Record<keyof JoinOptions, unknown>>;
-    return protocol === PROTOCOL && map === DUO_YARD.version && typeof pass === 'string' && pass.length >= 16 && pass.length <= 64 && typeof turn === 'number';
+    return protocol === PROTOCOL && map === ROUTE.version && typeof pass === 'string' && pass.length >= 16 && pass.length <= 64 && typeof turn === 'number';
 }
 
 /** 暱稱：去掉看不見的字元，最多 12 個字。可以和別人一樣，伺服器只認座位。 */
@@ -53,6 +54,8 @@ export class RoomCore {
     private readonly seats: (Seat | null)[] = Array(SEATS).fill(null);
     private phase = Phase.LOBBY;
     private host = 0;
+    /** 從第幾個存點出發，房主選的 */
+    private start = 0;
     /** 線上的人等斷線的人（剛建好時是等房主）到什麼時候；0 是不用等 */
     private hold = performance.now() + RoomCore.times.hold;
     private asking = false;
@@ -100,16 +103,41 @@ export class RoomCore {
         }
         if (old?.online) old.line.leave(TAKEN);
         line.send('seat', { seat: i } satisfies SeatNote);
-        const all = this.seats.every((s) => !s || s.online);
-        if (all) {
-            this.hold = 0;
-            this.asking = false;
-        } else if (!this.hold) this.hold = now + RoomCore.times.hold;
-        if (this.phase === Phase.PAUSED && all) {
-            this.phase = Phase.PLAYING;
-            this.authority.resume(now, RoomCore.times.countdown);
-        } else this.authority.welcome(i);
+        if (!this.together) this.hold ||= now + RoomCore.times.hold;
+        if (this.phase === Phase.LOBBY) { if (!old) this.gather(); }
+        else if (!old && this.playing) this.authority.enter(i); // 中途加入，先搭隊友的車
+        if (!this.carryOn(now)) this.authority.welcome(i);
         this.tell();
+    }
+
+    /** 坐著的人都在線上。 */
+    private get together() {
+        return this.seats.every((s) => !s || s.online);
+    }
+
+    private get playing() {
+        return this.phase === Phase.PLAYING || this.phase === Phase.PAUSED;
+    }
+
+    /** 有人坐的是哪幾位。 */
+    private get taken() {
+        return this.seats.map((_, i) => i).filter((i) => this.seats[i]);
+    }
+
+    /** 準備畫面：來了幾個人就排幾台車。 */
+    private gather() {
+        this.authority.gather(this.taken, this.start);
+    }
+
+    /** 大家都在線上了就不用再等；遊戲停著的話倒數後繼續，並回傳 true。 */
+    private carryOn(now: number) {
+        if (!this.together) return false;
+        this.hold = 0;
+        this.asking = false;
+        if (this.phase !== Phase.PAUSED) return false;
+        this.phase = Phase.PLAYING;
+        this.authority.resume(now, RoomCore.times.countdown);
+        return true;
     }
 
     /**
@@ -119,7 +147,7 @@ export class RoomCore {
     leave(line: Line, consented: boolean) {
         const i = this.seatOf(line), seat = this.seats[i];
         if (!seat) return; // 沒坐到位子，或座位已經由新連線接手
-        if (consented) this.vacate(i);
+        if (consented) this.vacate([i]);
         else {
             seat.online = seat.ready = seat.away = false;
             this.hold = this.seats.some((s) => s?.online) ? performance.now() + RoomCore.times.hold : 0;
@@ -132,24 +160,32 @@ export class RoomCore {
         this.tell();
     }
 
-    /** 座位空出來：自己離開，或斷線太久被請出去。少一個人就玩不下去，回到準備畫面；沒有人了就關房。 */
-    private vacate(i: number) {
-        ({ name: this.gone, pass: this.lost } = this.seats[i]!);
-        this.seats[i] = null;
-        if (!this.seats.some(Boolean)) {
+    /** 座位空出來：自己離開，或斷線太久被請出去。還有兩個人就繼續玩，不然回到準備畫面；沒有人了就關房。 */
+    private vacate(list: number[]) {
+        this.gone = list.map((i) => this.seats[i]!.name).join('、');
+        for (const i of list) {
+            this.lost = this.seats[i]!.pass;
+            this.seats[i] = null;
+        }
+        const { taken } = this;
+        if (!taken.length) {
             this.close();
             return;
         }
-        if (this.host === i) {
-            const next = this.seats.findIndex((s) => s?.online);
-            this.host = next < 0 ? this.seats.findIndex(Boolean) : next;
-        }
-        this.authority.pause();
-        this.phase = Phase.LOBBY;
-        this.result = null;
-        this.asking = false;
-        if (this.seats.every((s) => !s || s.online) || !this.seats.some((s) => s?.online)) this.hold = 0;
+        if (!this.seats[this.host]) this.host = taken.find((i) => this.seats[i]!.online) ?? taken[0];
         this.each((s) => { s.ready = false; });
+        if (this.phase !== Phase.LOBBY && taken.length >= LEAST) {
+            for (const i of list) this.authority.leave(i);
+            if (this.carryOn(performance.now())) return;
+        } else {
+            const { shared } = this.authority.match;
+            if (this.playing) this.start = STARTS.filter((k) => k <= shared).pop()!; // 朋友回來可以從走到的地方接著玩
+            this.phase = Phase.LOBBY;
+            this.result = null;
+            this.gather();
+        }
+        this.asking = false;
+        if (this.together || !this.seats.some((s) => s?.online)) this.hold = 0;
     }
 
     // ---------- 收訊 ----------
@@ -175,10 +211,11 @@ export class RoomCore {
 
     /** 一般訊息：準備、要不要繼續等、切到別的分頁、還有人在操作。 */
     message(line: Line, type: string, message: unknown) {
-        const i = this.seatOf(line), seat = this.seats[i], m = message as { on?: unknown; wait?: unknown } | null | undefined;
+        const i = this.seatOf(line), seat = this.seats[i], m = message as { on?: unknown; wait?: unknown; stop?: unknown } | null | undefined;
         if (!seat) return;
         if (type === 'ready') this.ready(i, m?.on === true);
         else if (type === 'verdict') this.verdict(i, m?.wait === true);
+        else if (type === 'start') this.choose(i, m?.stop);
         else if (type === 'away') {
             seat.away = m?.on === true;
             this.tell();
@@ -194,26 +231,39 @@ export class RoomCore {
 
     // ---------- 準備、開始、結束 ----------
 
+    /** 大家按準備，最後由房主按開始：朋友還沒到齊之前，先到的人不會自己開始。 */
     private ready(i: number, on: boolean) {
         if (this.phase !== Phase.LOBBY && this.phase !== Phase.FINISHED) return;
-        this.seats[i]!.ready = on;
-        if (this.seats.every((s) => s?.online && s.ready)) {
+        const { taken } = this;
+        if (i !== this.host) this.seats[i]!.ready = on;
+        else if (!on || taken.length < LEAST || !taken.every((k) => k === i || this.seats[k]!.online && this.seats[k]!.ready)) return;
+        else {
             this.each((s) => { s.ready = false; });
             this.phase = Phase.PLAYING;
             this.result = null;
-            this.authority.begin(performance.now(), RoomCore.times.countdown);
+            this.gone = '';
+            this.authority.begin(performance.now(), RoomCore.times.countdown, taken, this.start);
         }
         this.tell();
     }
 
-    /** 保留時間過後由房主決定；房主自己斷線時，換還在線上的人決定。 */
+    /** 房主選從哪一段開始；只能選有名字的存點，不能選終點。 */
+    private choose(i: number, stop: unknown) {
+        if (i !== this.host || this.phase !== Phase.LOBBY || !STARTS.some((k) => k === stop)) return;
+        this.start = stop as number;
+        this.gather();
+        this.tell();
+    }
+
+    /** 要不要等斷線的人，由房主決定；房主自己斷線時，換還在線上的人決定。還有兩個人在，就不必等保留時間過完，可以先玩，他回來再加入。 */
     private verdict(i: number, wait: boolean) {
-        if (!this.asking || i !== this.judge) return;
+        if (i !== this.judge || this.phase !== Phase.PAUSED) return;
         if (wait) {
+            if (!this.asking) return;
             this.asking = false;
             this.hold = performance.now() + RoomCore.times.hold;
             this.tell();
-        } else this.dismiss();
+        } else if (this.asking || this.taken.filter((k) => this.seats[k]!.online).length >= LEAST) this.dismiss();
     }
 
     private get judge() {
@@ -222,7 +272,7 @@ export class RoomCore {
 
     /** 不再等斷線的人。 */
     private dismiss() {
-        this.seats.forEach((s, i) => { if (s && !s.online) this.vacate(i); });
+        this.vacate(this.taken.filter((i) => !this.seats[i]!.online));
         this.tell();
     }
 
@@ -231,14 +281,16 @@ export class RoomCore {
         const now = performance.now(), { match } = this.authority;
         if (now - this.active > RoomCore.times.idle) { this.expire(); return; }
         this.authority.advance(now);
-        if (this.phase === Phase.PLAYING && match.shared === match.last) {
+        if (this.phase === Phase.PLAYING && match.roster.length && match.shared === match.last) {
             const { time, crashes, saves, falls, resets } = match.team;
             this.phase = Phase.FINISHED;
-            this.result = { time, crashes, saves, falls, resets, punches: match.carts.map((c) => c.punches) };
+            this.start = 0;
+            this.result = { time, crashes, saves, falls, resets, men: match.carts.map(({ here, punches, flips, thrown }, i) => (here ? { name: this.seats[i]?.name ?? '', punches, flips, thrown, saved: match.crew.men[i].saved, rode: match.crew.men[i].rode } : null)) };
             this.tell();
-        } else if (this.phase === Phase.FINISHED && match.shared !== match.last) { // 在終點一起按重來
+        } else if (this.phase === Phase.FINISHED && match.shared !== match.last) { // 在終點一起按重來；過關後才進來的人也一起
             this.phase = Phase.PLAYING;
             this.result = null;
+            for (const i of this.taken) if (!match.carts[i].here) this.authority.enter(i);
             this.tell();
         }
         if (this.hold && now > this.hold && !this.asking) {
@@ -276,7 +328,7 @@ export class RoomCore {
     private tell() {
         this.nextTell = performance.now() + PINGS;
         const seats = this.seats.map((s) => s && { name: s.name, ready: s.ready, online: s.online, away: s.away, ping: s.ping });
-        const info: RoomInfo = { code: this.code, phase: this.phase, host: this.host, judge: this.judge, seats, hold: this.hold, asking: this.asking, result: this.result, gone: this.gone };
+        const info: RoomInfo = { code: this.code, phase: this.phase, host: this.host, judge: this.judge, seats, start: this.start, hold: this.hold, asking: this.asking, result: this.result, gone: this.gone };
         this.each((s) => s.line.send('room', info));
     }
 }

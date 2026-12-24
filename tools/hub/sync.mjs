@@ -1,7 +1,7 @@
 // 把網頁版和房間程式放進「水豚遊戲大廳」專案：node tools/hub/sync.mjs <大廳的 web-deploy 資料夾>
 //   build/web-desktop       → static/no-brakes（已經組好的 build/cloudflare 也一起更新）
 //   房間程式與共用的規則     → src/no-brakes
-//   大廳的卡片、房間列表、網址、傳輸與 Durable Object 設定只在第一次加上，重複執行不會再改
+//   大廳的卡片每次都換成最新的文字；房間列表、網址、傳輸與 Durable Object 設定只在第一次加上，重複執行不會再改
 // 只改檔案，不會上線。要先執行 node tools/web/build.mjs。
 import { access, cp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
@@ -29,6 +29,32 @@ const HEADERS = `# 煞不住啦！（由煞不住啦！專案的 tools/hub/sync.
   Content-Type: application/x-protobuf
 `;
 
+/** 大廳首頁上的卡片，n 是第幾張（決定進場動畫的先後） */
+const CARD = (n) => `      <article class="card" style="--i:${n}" data-kicker="合作礦車" data-line="礦車沒有煞車…" data-sub="前面是斷橋。抓緊隊友，別把他撞下去。">
+        <div class="cover">
+          <img src="/lobby/cover-nobrakes.webp" width="960" height="640" alt="兩隻戴礦工帽的絨毛動物開著礦車，在發光的水晶礦坑裡往前衝" loading="lazy">
+          <div class="cover-top"><span class="genre">2～6 人合作競速</span></div>
+          <div class="cover-bottom"><strong>煞不住啦！</strong><span>No Brakes!</span></div>
+        </div>
+        <div class="card-body">
+          <h2 class="sr-only">煞不住啦！</h2>
+          <p class="desc">2～6 個人各開一台煞不太住的礦車。互撞、合車、拉隊友上來，再一起開橋、搭渡台，衝到 3.6 公里外的終點。電腦和平板都能玩。</p>
+          <div class="card-foot"><a class="play" href="/no-brakes/">開始遊戲 <span class="arrow" aria-hidden="true">→</span></a></div>
+        </div>
+      </article>
+`;
+
+/** 加上卡片；已經有了就換成現在的文字，位置不動。 */
+async function card(file) {
+    const path = join(hub, file), text = await readFile(path, 'utf8'), old = text.split(/(?=^      <article class="card")/m).find((part) => part.includes('href="/no-brakes/"'));
+    const end = '</article>\n', mine = old?.slice(0, old.indexOf(end) + end.length), n = mine ? /--i:(\d+)/.exec(mine)[1] : text.split('class="card"').length - 1;
+    const next = mine ? text.replace(mine, () => CARD(n)) : text.replace(/(<\/article>\n)(    <\/section>\n)/, (_, close, rest) => close + CARD(n) + rest);
+    if (!next.includes('href="/no-brakes/"')) throw new Error(`${file} 和預期的不一樣，沒有修改，請手動加入卡片`);
+    if (next === text) return;
+    await writeFile(path, next);
+    console.log(`已修改 ${file}`);
+}
+
 // ---------- 遊戲網頁 ----------
 const sites = ['static', ...(await exists(join(hub, 'build/cloudflare/index.html')) ? ['build/cloudflare'] : [])];
 for (const site of sites) {
@@ -40,19 +66,7 @@ for (const site of sites) {
     await cp(join(project, 'tools/hub/cover.webp'), join(hub, site, 'lobby/cover-nobrakes.webp'));
     await patch(`${site}/_headers`, '/no-brakes/', (t) => [t.trimEnd(), HEADERS].filter(Boolean).join('\n\n'), '');
     await patch(`${site}/lobby/rooms.js`, "key: 'noBrakes'", (t) => t.replace('\n];', "\n  { key: 'noBrakes', name: '煞不住啦！', api: '/api/no-brakes/rooms', path: '/no-brakes/', link: true, tint: '#ff8a4c' },\n];"));
-    await patch(`${site}/index.html`, '/no-brakes/', (t) => t.replace(/(<\/article>\n)(    <\/section>\n)/, (_, end, close) => `${end}      <article class="card" style="--i:${t.split('class="card"').length - 1}" data-kicker="合作礦車" data-line="礦車沒有煞車…" data-sub="前面是斷橋。抓緊隊友，別把他撞下去。">
-        <div class="cover">
-          <img src="/lobby/cover-nobrakes.webp" width="960" height="640" alt="兩隻戴礦工帽的絨毛動物開著礦車，在發光的水晶礦坑裡往前衝" loading="lazy">
-          <div class="cover-top"><span class="genre">雙人合作競速</span></div>
-          <div class="cover-bottom"><strong>煞不住啦！</strong><span>No Brakes!</span></div>
-        </div>
-        <div class="card-body">
-          <h2 class="sr-only">煞不住啦！</h2>
-          <p class="desc">兩個人各開一台煞不太住的礦車。互撞、合車、拉隊友上來，一起衝到終點。電腦和平板都能玩。</p>
-          <div class="card-foot"><a class="play" href="/no-brakes/">開始遊戲 <span class="arrow" aria-hidden="true">→</span></a></div>
-        </div>
-      </article>
-${close}`));
+    await card(`${site}/index.html`);
 }
 
 // ---------- 房間程式 ----------

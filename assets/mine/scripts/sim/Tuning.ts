@@ -29,10 +29,16 @@ export const TUNE = {
     footSpeed: 6.8,
     /** 重力 m/s²，與 demo 相同 */
     gravity: 20,
-    /** 掉到這個高度以下就回存點 */
+    /** 比附近的路面低這麼多就回存點 */
     killHeight: -9,
-    /** 道路前進方向（弧度，0 = -Z）；雙人車大致面向這裡 */
-    roadYaw: 0,
+    /** 下坡時滑行阻力變小、極速變高：坡度每 1（45 度）少幾 m/s²、多幾 m/s；超過極速的部分另外有風阻，每 m/s 多幾 m/s² */
+    slopeRoll: 46,
+    slopeSpeed: 26,
+    airDrag: 1.2,
+    /** 落後最前面的人超過幾公尺開始有追趕加速、幾公尺時加滿、最多快幾成 */
+    chaseFrom: 15,
+    chaseFull: 45,
+    chaseBoost: 0.18,
 
     // ---------- 前搖 ----------
     /**
@@ -55,10 +61,21 @@ export const TUNE = {
     crashImpulse: 0.93,
     /** 反向拉扯幾秒後彈開 */
     tugTime: 0.72,
+    /** 被採礦機掃到時往旁邊、往前後、往上飛的速度 m/s */
+    sweepSide: 8.5,
+    sweepBack: 4,
+    sweepUp: 6.5,
+    /** 採礦機來回一次的秒數；踏板放開後再停幾秒 */
+    sweepTime: 4.6,
+    haltTime: 2.5,
+    /** 踏板的半徑 m */
+    plateRadius: 1.9,
 
     // ---------- 救援與搭便車 ----------
     /** 求救可以撐幾秒：掛在崖邊，或車解體後徒步 */
     hangTime: 4,
+    /** 有護網的橋可以撐久一點，讓大家練習拉人 */
+    netTime: 10,
     /** 多近可以丟繩子拉人 m */
     rescueRange: 7,
     /** 開車拉人要幾秒；徒步時多一半 */
@@ -76,4 +93,34 @@ export const TUNE = {
     /** 乘客蹬地助推加多少速度 m/s，可以暫時超過極速 */
     pushSpeed: 3.6,
     pushCooldown: 2.4,
+    /** 助推最多讓車子比極速快這麼多 m/s；好幾個人一起推也一樣 */
+    pushLimit: 5,
+    /** 落後隊友超過這個距離、附近又沒有人，可以叫安全繩帶自己過去 m */
+    callRange: 60,
+
+    // ---------- 全員合作的機關 ----------
+    /** 開進自己的工作位多近算到位 m；到位後自動停妥 */
+    postRadius: 2.6,
+    /** 按住多久鋼索才繃緊、放開多久才鬆掉 s */
+    tenseTime: 0.35,
+    looseTime: 0.7,
+    /** 所有鋼索要一起繃緊多久、橋放下來要多久 s */
+    winchHold: 2,
+    winchDrop: 0.9,
+    /** 全員停在渡台上多久就出發、滑到自己的位置要多久 s */
+    boardTime: 0.8,
+    settleTime: 1.2,
+    /** 配重：推的加速度、阻力、平台晃動的力道（配重的範圍是 -1～1） */
+    weightPush: 4.2,
+    weightDrag: 3,
+    weightDrift: 0.5,
+    /** 亮框的中心、半寬；連敗 easeAfter 次之後放寬成 frameEasy */
+    frameAt: 0.55,
+    frameHalf: 0.2,
+    frameEasy: 0.34,
+    easeAfter: 3,
+    /** 進了新的亮框要穩住多久才繼續開、失衡多久會退回去、換邊前幾秒預告 */
+    steadyTime: 1,
+    slideTime: 3,
+    warnTime: 2,
 };

@@ -1,7 +1,9 @@
 import { Color, Graphics, Label, Node, UITransform } from 'cc';
 
 /** 介面共用的色票與畫法：弧形速度表、文字底框、速度線。 */
-export const PANEL = new Color(57, 41, 83, 200), EMPTY = new Color(57, 41, 83, 150), CORAL = new Color(250, 85, 79), WHITE = new Color(255, 255, 255), CREAM = new Color(255, 245, 205), MINT = new Color(101, 246, 181), ORANGE = new Color(255, 179, 52), PLUM = new Color(104, 82, 146);
+export const PANEL = new Color(57, 41, 83, 200), EMPTY = new Color(57, 41, 83, 150), CORAL = new Color(250, 85, 79), WHITE = new Color(255, 255, 255), CREAM = new Color(255, 245, 205), MINT = new Color(101, 246, 181), ORANGE = new Color(255, 179, 52), PLUM = new Color(104, 82, 146), GREEN = new Color(38, 150, 104, 235), DIM = new Color(255, 245, 205, 70);
+/** 每個座位的車色；名牌、進度與房間名單用同一組顏色認人 */
+export const CHIPS = [0xff6f1f, 0x4c86ee, 0x58b947, 0x9b5de5, 0xff6fa3, 0xf3ead9].map((c) => new Color(c >> 16, c >> 8 & 255, c & 255));
 const SEGMENTS = 11, INNER = 78, OUTER = 100, FROM = 205, TO = -5, paint = new Color();
 /** 用手指操作時速度表同時是煞車鍵：中心離右下角的距離、包含刻度的半徑。畫的人（DuoHud）和按的人（TouchPad）要用同一組 */
 export const DIAL_X = 126, DIAL_Y = 128, DIAL_R = 116;

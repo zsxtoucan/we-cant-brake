@@ -8,21 +8,29 @@ const { ccclass, property } = _decorator;
 export const SOLID = 1 << 2;
 
 const ray = new geometry.Ray();
-/** 往下量地面。命中回傳高度，否則 null；法線需要時從 PhysicsSystem.raycastClosestResult 取。 */
-export function groundBelow(x: number, y: number, z: number, distance: number): number | null {
+type Ground = (x: number, y: number, z: number, distance: number, near: number) => number | null;
+let ground: Ground | null = null;
+/** 換掉量地面的方法：長路線的地面由共用規則計算，場景裡沒有碰撞體。null 是恢復用場景的碰撞體。 */
+export function setGround(way: Ground | null) {
+    ground = way;
+}
+
+/** 往下量地面，命中回傳高度，否則 null。near 是大概的里程，長路線才需要。 */
+export function groundBelow(x: number, y: number, z: number, distance: number, near = 0): number | null {
+    if (ground) return ground(x, y, z, distance, near);
     geometry.Ray.set(ray, x, y, z, 0, -1, 0);
     const physics = PhysicsSystem.instance;
     return physics.raycastClosest(ray, SOLID, distance, false) ? physics.raycastClosestResult.hitPoint.y : null;
 }
 
-/** 誰的按鍵：自己一台電腦時方向鍵與兩邊 Shift 都能用；兩人共用時 P1 用 WASD＋左 Shift、P2 用方向鍵＋右 Shift；NONE 是別台電腦在開。 */
+/** 誰的按鍵：自己一台電腦時方向鍵與兩邊 Shift 都能用；兩人共用時 P1 用 WASD＋左 Shift、P2 用方向鍵＋右 Shift；NONE 是別台電腦在開。hold 是按著操作機關。 */
 export enum Seat { SOLO, P1, P2, NONE }
 Enum(Seat);
 const BINDS = {
-    [Seat.SOLO]: { right: [KeyCode.KEY_D, KeyCode.ARROW_RIGHT], left: [KeyCode.KEY_A, KeyCode.ARROW_LEFT], up: [KeyCode.KEY_W, KeyCode.ARROW_UP], down: [KeyCode.KEY_S, KeyCode.ARROW_DOWN], brake: [KeyCode.SHIFT_LEFT, KeyCode.SHIFT_RIGHT] },
-    [Seat.P1]: { right: [KeyCode.KEY_D], left: [KeyCode.KEY_A], up: [KeyCode.KEY_W], down: [KeyCode.KEY_S], brake: [KeyCode.SHIFT_LEFT] },
-    [Seat.P2]: { right: [KeyCode.ARROW_RIGHT], left: [KeyCode.ARROW_LEFT], up: [KeyCode.ARROW_UP], down: [KeyCode.ARROW_DOWN], brake: [KeyCode.SHIFT_RIGHT] },
-    [Seat.NONE]: { right: [], left: [], up: [], down: [], brake: [] },
+    [Seat.SOLO]: { right: [KeyCode.KEY_D, KeyCode.ARROW_RIGHT], left: [KeyCode.KEY_A, KeyCode.ARROW_LEFT], up: [KeyCode.KEY_W, KeyCode.ARROW_UP], down: [KeyCode.KEY_S, KeyCode.ARROW_DOWN], brake: [KeyCode.SHIFT_LEFT, KeyCode.SHIFT_RIGHT], hold: [KeyCode.SPACE] },
+    [Seat.P1]: { right: [KeyCode.KEY_D], left: [KeyCode.KEY_A], up: [KeyCode.KEY_W], down: [KeyCode.KEY_S], brake: [KeyCode.SHIFT_LEFT], hold: [KeyCode.SPACE] },
+    [Seat.P2]: { right: [KeyCode.ARROW_RIGHT], left: [KeyCode.ARROW_LEFT], up: [KeyCode.ARROW_UP], down: [KeyCode.ARROW_DOWN], brake: [KeyCode.SHIFT_RIGHT], hold: [KeyCode.ENTER, KeyCode.NUM_ENTER] },
+    [Seat.NONE]: { right: [], left: [], up: [], down: [], brake: [], hold: [] },
 };
 
 export interface BrakeRecord { from: number; to: number; distance: number; time: number; flipped: boolean }
@@ -91,7 +99,7 @@ export class CartController extends Component {
     /** 現在按著的駕駛鍵；yaw 是鏡頭朝向。 */
     read(): Drive {
         const bind = BINDS[this.seat], f = this.view.forward;
-        return { ...IDLE, x: this.key(bind.right) - this.key(bind.left), y: this.key(bind.up) - this.key(bind.down), yaw: Math.atan2(f.x, -f.z), brake: !!this.key(bind.brake) };
+        return { ...IDLE, x: this.key(bind.right) - this.key(bind.left), y: this.key(bind.up) - this.key(bind.down), yaw: Math.atan2(f.x, -f.z), brake: !!this.key(bind.brake), hold: !!this.key(bind.hold) };
     }
 
     // ---------- 沒有裁判時：用剛體推進（光影測試場） ----------
