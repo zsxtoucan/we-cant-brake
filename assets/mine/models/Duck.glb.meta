@@ -1,0 +1,255 @@
+{
+  "ver": "2.3.13",
+  "importer": "gltf",
+  "imported": true,
+  "uuid": "fd355bf4-5ca9-4fe1-ba7b-bcaced896b89",
+  "files": [],
+  "subMetas": {
+    "65753": {
+      "importer": "gltf-material",
+      "uuid": "fd355bf4-5ca9-4fe1-ba7b-bcaced896b89@65753",
+      "displayName": "",
+      "id": "65753",
+      "name": "Steel.material",
+      "userData": {
+        "gltfIndex": 4
+      },
+      "ver": "1.0.14",
+      "imported": true,
+      "files": [
+        ".json"
+      ],
+      "subMetas": {}
+    },
+    "71238": {
+      "importer": "gltf-material",
+      "uuid": "fd355bf4-5ca9-4fe1-ba7b-bcaced896b89@71238",
+      "displayName": "",
+      "id": "71238",
+      "name": "LampGlass.material",
+      "userData": {
+        "gltfIndex": 5
+      },
+      "ver": "1.0.14",
+      "imported": true,
+      "files": [
+        ".json"
+      ],
+      "subMetas": {}
+    },
+    "492ce": {
+      "importer": "gltf-mesh",
+      "uuid": "fd355bf4-5ca9-4fe1-ba7b-bcaced896b89@492ce",
+      "displayName": "",
+      "id": "492ce",
+      "name": "DuckBody.mesh",
+      "userData": {
+        "gltfIndex": 0,
+        "triangleCount": 7584
+      },
+      "ver": "1.1.1",
+      "imported": true,
+      "files": [
+        ".bin",
+        ".json"
+      ],
+      "subMetas": {}
+    },
+    "4c79b": {
+      "importer": "gltf-mesh",
+      "uuid": "fd355bf4-5ca9-4fe1-ba7b-bcaced896b89@4c79b",
+      "displayName": "",
+      "id": "4c79b",
+      "name": "DuckHead.mesh",
+      "userData": {
+        "gltfIndex": 1,
+        "triangleCount": 6624
+      },
+      "ver": "1.1.1",
+      "imported": true,
+      "files": [
+        ".bin",
+        ".json"
+      ],
+      "subMetas": {}
+    },
+    "7a1b4": {
+      "importer": "gltf-mesh",
+      "uuid": "fd355bf4-5ca9-4fe1-ba7b-bcaced896b89@7a1b4",
+      "displayName": "",
+      "id": "7a1b4",
+      "name": "DuckEyes.mesh",
+      "userData": {
+        "gltfIndex": 2,
+        "triangleCount": 1264
+      },
+      "ver": "1.1.1",
+      "imported": true,
+      "files": [
+        ".bin",
+        ".json"
+      ],
+      "subMetas": {}
+    },
+    "3292d": {
+      "importer": "gltf-mesh",
+      "uuid": "fd355bf4-5ca9-4fe1-ba7b-bcaced896b89@3292d",
+      "displayName": "",
+      "id": "3292d",
+      "name": "DuckHat.mesh",
+      "userData": {
+        "gltfIndex": 3,
+        "triangleCount": 2420
+      },
+      "ver": "1.1.1",
+      "imported": true,
+      "files": [
+        ".bin",
+        ".json"
+      ],
+      "subMetas": {}
+    },
+    "eee49": {
+      "importer": "gltf-mesh",
+      "uuid": "fd355bf4-5ca9-4fe1-ba7b-bcaced896b89@eee49",
+      "displayName": "",
+      "id": "eee49",
+      "name": "DuckScarfTail.mesh",
+      "userData": {
+        "gltfIndex": 4,
+        "triangleCount": 4488
+      },
+      "ver": "1.1.1",
+      "imported": true,
+      "files": [
+        ".bin",
+        ".json"
+      ],
+      "subMetas": {}
+    },
+    "29f6b": {
+      "importer": "gltf-material",
+      "uuid": "fd355bf4-5ca9-4fe1-ba7b-bcaced896b89@29f6b",
+      "displayName": "",
+      "id": "29f6b",
+      "name": "Fur.material",
+      "userData": {
+        "gltfIndex": 0
+      },
+      "ver": "1.0.14",
+      "imported": true,
+      "files": [
+        ".json"
+      ],
+      "subMetas": {}
+    },
+    "8521c": {
+      "importer": "gltf-material",
+      "uuid": "fd355bf4-5ca9-4fe1-ba7b-bcaced896b89@8521c",
+      "displayName": "",
+      "id": "8521c",
+      "name": "Cloth.material",
+      "userData": {
+        "gltfIndex": 1
+      },
+      "ver": "1.0.14",
+      "imported": true,
+      "files": [
+        ".json"
+      ],
+      "subMetas": {}
+    },
+    "0abc5": {
+      "importer": "gltf-material",
+      "uuid": "fd355bf4-5ca9-4fe1-ba7b-bcaced896b89@0abc5",
+      "displayName": "",
+      "id": "0abc5",
+      "name": "Paint.material",
+      "userData": {
+        "gltfIndex": 2
+      },
+      "ver": "1.0.14",
+      "imported": true,
+      "files": [
+        ".json"
+      ],
+      "subMetas": {}
+    },
+    "798d6": {
+      "importer": "gltf-material",
+      "uuid": "fd355bf4-5ca9-4fe1-ba7b-bcaced896b89@798d6",
+      "displayName": "",
+      "id": "798d6",
+      "name": "Gloss.material",
+      "userData": {
+        "gltfIndex": 3
+      },
+      "ver": "1.0.14",
+      "imported": true,
+      "files": [
+        ".json"
+      ],
+      "subMetas": {}
+    },
+    "5f176": {
+      "importer": "gltf-scene",
+      "uuid": "fd355bf4-5ca9-4fe1-ba7b-bcaced896b89@5f176",
+      "displayName": "",
+      "id": "5f176",
+      "name": "Duck.prefab",
+      "userData": {
+        "gltfIndex": 0
+      },
+      "ver": "1.0.14",
+      "imported": true,
+      "files": [
+        ".json"
+      ],
+      "subMetas": {}
+    }
+  },
+  "userData": {
+    "imageMetas": [],
+    "tangents": 1,
+    "lods": {
+      "enable": false,
+      "hasBuiltinLOD": false,
+      "options": [
+        {
+          "screenRatio": 0.25,
+          "faceCount": 1
+        },
+        {
+          "screenRatio": 0.125,
+          "faceCount": 0.25
+        },
+        {
+          "screenRatio": 0.01,
+          "faceCount": 0.1
+        }
+      ]
+    },
+    "assetFinder": {
+      "meshes": [
+        "fd355bf4-5ca9-4fe1-ba7b-bcaced896b89@492ce",
+        "fd355bf4-5ca9-4fe1-ba7b-bcaced896b89@4c79b",
+        "fd355bf4-5ca9-4fe1-ba7b-bcaced896b89@7a1b4",
+        "fd355bf4-5ca9-4fe1-ba7b-bcaced896b89@3292d",
+        "fd355bf4-5ca9-4fe1-ba7b-bcaced896b89@eee49"
+      ],
+      "skeletons": [],
+      "textures": [],
+      "materials": [
+        "fd355bf4-5ca9-4fe1-ba7b-bcaced896b89@29f6b",
+        "fd355bf4-5ca9-4fe1-ba7b-bcaced896b89@8521c",
+        "fd355bf4-5ca9-4fe1-ba7b-bcaced896b89@0abc5",
+        "fd355bf4-5ca9-4fe1-ba7b-bcaced896b89@798d6",
+        "fd355bf4-5ca9-4fe1-ba7b-bcaced896b89@65753",
+        "fd355bf4-5ca9-4fe1-ba7b-bcaced896b89@71238"
+      ],
+      "scenes": [
+        "fd355bf4-5ca9-4fe1-ba7b-bcaced896b89@5f176"
+      ]
+    }
+  }
+}

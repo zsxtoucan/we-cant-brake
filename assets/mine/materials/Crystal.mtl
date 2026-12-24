@@ -1,0 +1,124 @@
+{
+  "__type__": "cc.Material",
+  "_name": "",
+  "_objFlags": 0,
+  "_native": "",
+  "_effectAsset": {
+    "__uuid__": "c8f66d17-351a-48da-a12c-0212d28575c4",
+    "__expectedType__": "cc.EffectAsset"
+  },
+  "_techIdx": 0,
+  "_defines": [
+    {
+      "USE_VERTEX_COLOR": true,
+      "USE_INSTANCING": true
+    },
+    {
+      "USE_VERTEX_COLOR": true,
+      "USE_INSTANCING": true
+    },
+    {
+      "USE_VERTEX_COLOR": true,
+      "USE_INSTANCING": true
+    },
+    {
+      "USE_VERTEX_COLOR": true,
+      "USE_INSTANCING": true
+    },
+    {
+      "USE_VERTEX_COLOR": true,
+      "USE_INSTANCING": true
+    },
+    {
+      "USE_VERTEX_COLOR": true,
+      "USE_INSTANCING": true
+    }
+  ],
+  "_states": [
+    {
+      "rasterizerState": {},
+      "depthStencilState": {},
+      "blendState": {
+        "targets": [
+          {}
+        ]
+      }
+    },
+    {
+      "rasterizerState": {},
+      "depthStencilState": {},
+      "blendState": {
+        "targets": [
+          {}
+        ]
+      }
+    },
+    {
+      "rasterizerState": {},
+      "depthStencilState": {},
+      "blendState": {
+        "targets": [
+          {}
+        ]
+      }
+    },
+    {
+      "rasterizerState": {},
+      "depthStencilState": {},
+      "blendState": {
+        "targets": [
+          {}
+        ]
+      }
+    },
+    {
+      "rasterizerState": {},
+      "depthStencilState": {},
+      "blendState": {
+        "targets": [
+          {}
+        ]
+      }
+    },
+    {
+      "rasterizerState": {},
+      "depthStencilState": {},
+      "blendState": {
+        "targets": [
+          {}
+        ]
+      }
+    }
+  ],
+  "_props": [
+    {
+      "mainColor": {
+        "__type__": "cc.Color",
+        "r": 255,
+        "g": 255,
+        "b": 255,
+        "a": 255
+      },
+      "roughness": 0.35,
+      "metallic": 0,
+      "emissive": {
+        "__type__": "cc.Color",
+        "r": 20,
+        "g": 196,
+        "b": 224,
+        "a": 255
+      },
+      "emissiveScale": {
+        "__type__": "cc.Vec3",
+        "x": 0.75,
+        "y": 0.75,
+        "z": 0.75
+      }
+    },
+    {},
+    {},
+    {},
+    {},
+    {}
+  ]
+}

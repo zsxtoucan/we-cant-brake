@@ -1,0 +1,219 @@
+{
+  "ver": "2.3.13",
+  "importer": "gltf",
+  "imported": true,
+  "uuid": "5c413a13-21de-444f-8928-d2633bd5259c",
+  "files": [],
+  "subMetas": {
+    "65753": {
+      "importer": "gltf-material",
+      "uuid": "5c413a13-21de-444f-8928-d2633bd5259c@65753",
+      "displayName": "",
+      "id": "65753",
+      "name": "Steel.material",
+      "userData": {
+        "gltfIndex": 3
+      },
+      "ver": "1.0.14",
+      "imported": true,
+      "files": [
+        ".json"
+      ],
+      "subMetas": {}
+    },
+    "71238": {
+      "importer": "gltf-material",
+      "uuid": "5c413a13-21de-444f-8928-d2633bd5259c@71238",
+      "displayName": "",
+      "id": "71238",
+      "name": "LampGlass.material",
+      "userData": {
+        "gltfIndex": 4
+      },
+      "ver": "1.0.14",
+      "imported": true,
+      "files": [
+        ".json"
+      ],
+      "subMetas": {}
+    },
+    "d7f4a": {
+      "importer": "gltf-mesh",
+      "uuid": "5c413a13-21de-444f-8928-d2633bd5259c@d7f4a",
+      "displayName": "",
+      "id": "d7f4a",
+      "name": "HamsterBody.mesh",
+      "userData": {
+        "gltfIndex": 0,
+        "triangleCount": 5328
+      },
+      "ver": "1.1.1",
+      "imported": true,
+      "files": [
+        ".bin",
+        ".json"
+      ],
+      "subMetas": {}
+    },
+    "eb1d2": {
+      "importer": "gltf-mesh",
+      "uuid": "5c413a13-21de-444f-8928-d2633bd5259c@eb1d2",
+      "displayName": "",
+      "id": "eb1d2",
+      "name": "HamsterHead.mesh",
+      "userData": {
+        "gltfIndex": 1,
+        "triangleCount": 10168
+      },
+      "ver": "1.1.1",
+      "imported": true,
+      "files": [
+        ".bin",
+        ".json"
+      ],
+      "subMetas": {}
+    },
+    "3dedf": {
+      "importer": "gltf-mesh",
+      "uuid": "5c413a13-21de-444f-8928-d2633bd5259c@3dedf",
+      "displayName": "",
+      "id": "3dedf",
+      "name": "HamsterEyes.mesh",
+      "userData": {
+        "gltfIndex": 2,
+        "triangleCount": 976
+      },
+      "ver": "1.1.1",
+      "imported": true,
+      "files": [
+        ".bin",
+        ".json"
+      ],
+      "subMetas": {}
+    },
+    "308c3": {
+      "importer": "gltf-mesh",
+      "uuid": "5c413a13-21de-444f-8928-d2633bd5259c@308c3",
+      "displayName": "",
+      "id": "308c3",
+      "name": "HamsterHat.mesh",
+      "userData": {
+        "gltfIndex": 3,
+        "triangleCount": 2420
+      },
+      "ver": "1.1.1",
+      "imported": true,
+      "files": [
+        ".bin",
+        ".json"
+      ],
+      "subMetas": {}
+    },
+    "29f6b": {
+      "importer": "gltf-material",
+      "uuid": "5c413a13-21de-444f-8928-d2633bd5259c@29f6b",
+      "displayName": "",
+      "id": "29f6b",
+      "name": "Fur.material",
+      "userData": {
+        "gltfIndex": 0
+      },
+      "ver": "1.0.14",
+      "imported": true,
+      "files": [
+        ".json"
+      ],
+      "subMetas": {}
+    },
+    "798d6": {
+      "importer": "gltf-material",
+      "uuid": "5c413a13-21de-444f-8928-d2633bd5259c@798d6",
+      "displayName": "",
+      "id": "798d6",
+      "name": "Gloss.material",
+      "userData": {
+        "gltfIndex": 1
+      },
+      "ver": "1.0.14",
+      "imported": true,
+      "files": [
+        ".json"
+      ],
+      "subMetas": {}
+    },
+    "0abc5": {
+      "importer": "gltf-material",
+      "uuid": "5c413a13-21de-444f-8928-d2633bd5259c@0abc5",
+      "displayName": "",
+      "id": "0abc5",
+      "name": "Paint.material",
+      "userData": {
+        "gltfIndex": 2
+      },
+      "ver": "1.0.14",
+      "imported": true,
+      "files": [
+        ".json"
+      ],
+      "subMetas": {}
+    },
+    "00bd3": {
+      "importer": "gltf-scene",
+      "uuid": "5c413a13-21de-444f-8928-d2633bd5259c@00bd3",
+      "displayName": "",
+      "id": "00bd3",
+      "name": "Hamster.prefab",
+      "userData": {
+        "gltfIndex": 0
+      },
+      "ver": "1.0.14",
+      "imported": true,
+      "files": [
+        ".json"
+      ],
+      "subMetas": {}
+    }
+  },
+  "userData": {
+    "imageMetas": [],
+    "tangents": 1,
+    "lods": {
+      "enable": false,
+      "hasBuiltinLOD": false,
+      "options": [
+        {
+          "screenRatio": 0.25,
+          "faceCount": 1
+        },
+        {
+          "screenRatio": 0.125,
+          "faceCount": 0.25
+        },
+        {
+          "screenRatio": 0.01,
+          "faceCount": 0.1
+        }
+      ]
+    },
+    "assetFinder": {
+      "meshes": [
+        "5c413a13-21de-444f-8928-d2633bd5259c@d7f4a",
+        "5c413a13-21de-444f-8928-d2633bd5259c@eb1d2",
+        "5c413a13-21de-444f-8928-d2633bd5259c@3dedf",
+        "5c413a13-21de-444f-8928-d2633bd5259c@308c3"
+      ],
+      "skeletons": [],
+      "textures": [],
+      "materials": [
+        "5c413a13-21de-444f-8928-d2633bd5259c@29f6b",
+        "5c413a13-21de-444f-8928-d2633bd5259c@798d6",
+        "5c413a13-21de-444f-8928-d2633bd5259c@0abc5",
+        "5c413a13-21de-444f-8928-d2633bd5259c@65753",
+        "5c413a13-21de-444f-8928-d2633bd5259c@71238"
+      ],
+      "scenes": [
+        "5c413a13-21de-444f-8928-d2633bd5259c@00bd3"
+      ]
+    }
+  }
+}

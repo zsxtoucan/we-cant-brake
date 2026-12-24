@@ -1,0 +1,259 @@
+{
+  "ver": "2.3.13",
+  "importer": "gltf",
+  "imported": true,
+  "uuid": "24ac2fa4-cd9c-4fd8-b516-22220604b1e9",
+  "files": [],
+  "subMetas": {
+    "65753": {
+      "importer": "gltf-material",
+      "uuid": "24ac2fa4-cd9c-4fd8-b516-22220604b1e9@65753",
+      "displayName": "",
+      "id": "65753",
+      "name": "Steel.material",
+      "userData": {
+        "gltfIndex": 1
+      },
+      "ver": "1.0.14",
+      "imported": true,
+      "files": [
+        ".json"
+      ],
+      "subMetas": {}
+    },
+    "71238": {
+      "importer": "gltf-material",
+      "uuid": "24ac2fa4-cd9c-4fd8-b516-22220604b1e9@71238",
+      "displayName": "",
+      "id": "71238",
+      "name": "LampGlass.material",
+      "userData": {
+        "gltfIndex": 3
+      },
+      "ver": "1.0.14",
+      "imported": true,
+      "files": [
+        ".json"
+      ],
+      "subMetas": {}
+    },
+    "d3664": {
+      "importer": "gltf-mesh",
+      "uuid": "24ac2fa4-cd9c-4fd8-b516-22220604b1e9@d3664",
+      "displayName": "",
+      "id": "d3664",
+      "name": "DeckStart.mesh",
+      "userData": {
+        "gltfIndex": 0,
+        "triangleCount": 31032
+      },
+      "ver": "1.1.1",
+      "imported": true,
+      "files": [
+        ".bin",
+        ".json"
+      ],
+      "subMetas": {}
+    },
+    "d6981": {
+      "importer": "gltf-mesh",
+      "uuid": "24ac2fa4-cd9c-4fd8-b516-22220604b1e9@d6981",
+      "displayName": "",
+      "id": "d6981",
+      "name": "DeckRamp.mesh",
+      "userData": {
+        "gltfIndex": 1,
+        "triangleCount": 10272
+      },
+      "ver": "1.1.1",
+      "imported": true,
+      "files": [
+        ".bin",
+        ".json"
+      ],
+      "subMetas": {}
+    },
+    "b04db": {
+      "importer": "gltf-mesh",
+      "uuid": "24ac2fa4-cd9c-4fd8-b516-22220604b1e9@b04db",
+      "displayName": "",
+      "id": "b04db",
+      "name": "DeckTop.mesh",
+      "userData": {
+        "gltfIndex": 2,
+        "triangleCount": 11340
+      },
+      "ver": "1.1.1",
+      "imported": true,
+      "files": [
+        ".bin",
+        ".json"
+      ],
+      "subMetas": {}
+    },
+    "c62e4": {
+      "importer": "gltf-mesh",
+      "uuid": "24ac2fa4-cd9c-4fd8-b516-22220604b1e9@c62e4",
+      "displayName": "",
+      "id": "c62e4",
+      "name": "DeckLanding.mesh",
+      "userData": {
+        "gltfIndex": 3,
+        "triangleCount": 23508
+      },
+      "ver": "1.1.1",
+      "imported": true,
+      "files": [
+        ".bin",
+        ".json"
+      ],
+      "subMetas": {}
+    },
+    "3eda5": {
+      "importer": "gltf-mesh",
+      "uuid": "24ac2fa4-cd9c-4fd8-b516-22220604b1e9@3eda5",
+      "displayName": "",
+      "id": "3eda5",
+      "name": "Bridge.mesh",
+      "userData": {
+        "gltfIndex": 4,
+        "triangleCount": 3120
+      },
+      "ver": "1.1.1",
+      "imported": true,
+      "files": [
+        ".bin",
+        ".json"
+      ],
+      "subMetas": {}
+    },
+    "0b464": {
+      "importer": "gltf-mesh",
+      "uuid": "24ac2fa4-cd9c-4fd8-b516-22220604b1e9@0b464",
+      "displayName": "",
+      "id": "0b464",
+      "name": "FarBridge.mesh",
+      "userData": {
+        "gltfIndex": 5,
+        "triangleCount": 30804
+      },
+      "ver": "1.1.1",
+      "imported": true,
+      "files": [
+        ".bin",
+        ".json"
+      ],
+      "subMetas": {}
+    },
+    "f2f17": {
+      "importer": "gltf-mesh",
+      "uuid": "24ac2fa4-cd9c-4fd8-b516-22220604b1e9@f2f17",
+      "displayName": "",
+      "id": "f2f17",
+      "name": "TunnelGate.mesh",
+      "userData": {
+        "gltfIndex": 6,
+        "triangleCount": 1968
+      },
+      "ver": "1.1.1",
+      "imported": true,
+      "files": [
+        ".bin",
+        ".json"
+      ],
+      "subMetas": {}
+    },
+    "8c1ef": {
+      "importer": "gltf-material",
+      "uuid": "24ac2fa4-cd9c-4fd8-b516-22220604b1e9@8c1ef",
+      "displayName": "",
+      "id": "8c1ef",
+      "name": "Wood.material",
+      "userData": {
+        "gltfIndex": 0
+      },
+      "ver": "1.0.14",
+      "imported": true,
+      "files": [
+        ".json"
+      ],
+      "subMetas": {}
+    },
+    "0abc5": {
+      "importer": "gltf-material",
+      "uuid": "24ac2fa4-cd9c-4fd8-b516-22220604b1e9@0abc5",
+      "displayName": "",
+      "id": "0abc5",
+      "name": "Paint.material",
+      "userData": {
+        "gltfIndex": 2
+      },
+      "ver": "1.0.14",
+      "imported": true,
+      "files": [
+        ".json"
+      ],
+      "subMetas": {}
+    },
+    "8a9d2": {
+      "importer": "gltf-scene",
+      "uuid": "24ac2fa4-cd9c-4fd8-b516-22220604b1e9@8a9d2",
+      "displayName": "",
+      "id": "8a9d2",
+      "name": "Track.prefab",
+      "userData": {
+        "gltfIndex": 0
+      },
+      "ver": "1.0.14",
+      "imported": true,
+      "files": [
+        ".json"
+      ],
+      "subMetas": {}
+    }
+  },
+  "userData": {
+    "imageMetas": [],
+    "tangents": 1,
+    "lods": {
+      "enable": false,
+      "hasBuiltinLOD": false,
+      "options": [
+        {
+          "screenRatio": 0.25,
+          "faceCount": 1
+        },
+        {
+          "screenRatio": 0.125,
+          "faceCount": 0.25
+        },
+        {
+          "screenRatio": 0.01,
+          "faceCount": 0.1
+        }
+      ]
+    },
+    "assetFinder": {
+      "meshes": [
+        "24ac2fa4-cd9c-4fd8-b516-22220604b1e9@d3664",
+        "24ac2fa4-cd9c-4fd8-b516-22220604b1e9@d6981",
+        "24ac2fa4-cd9c-4fd8-b516-22220604b1e9@b04db",
+        "24ac2fa4-cd9c-4fd8-b516-22220604b1e9@c62e4",
+        "24ac2fa4-cd9c-4fd8-b516-22220604b1e9@3eda5",
+        "24ac2fa4-cd9c-4fd8-b516-22220604b1e9@0b464",
+        "24ac2fa4-cd9c-4fd8-b516-22220604b1e9@f2f17"
+      ],
+      "skeletons": [],
+      "textures": [],
+      "materials": [
+        "24ac2fa4-cd9c-4fd8-b516-22220604b1e9@8c1ef",
+        "24ac2fa4-cd9c-4fd8-b516-22220604b1e9@65753",
+        "24ac2fa4-cd9c-4fd8-b516-22220604b1e9@0abc5",
+        "24ac2fa4-cd9c-4fd8-b516-22220604b1e9@71238"
+      ],
+      "scenes": [
+        "24ac2fa4-cd9c-4fd8-b516-22220604b1e9@8a9d2"
+      ]
+    }
+  }
+}

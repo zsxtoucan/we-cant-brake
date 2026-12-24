@@ -1,0 +1,12 @@
+{
+  /* Base configuration. Do not edit this field. */
+  "extends": "./temp/tsconfig.cocos.json",
+
+  /* Add your custom configuration here. */
+  "compilerOptions": {
+    "strict": false
+  },
+
+  /* 房間伺服器有自己的設定（server/tsconfig.json），不和遊戲腳本一起檢查 */
+  "exclude": ["server", "node_modules", "build", "temp", "library", "local"]
+}

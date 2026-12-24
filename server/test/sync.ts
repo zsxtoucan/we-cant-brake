@@ -1,0 +1,28 @@
+import { ServerClock } from '../../assets/mine/scripts/net/ServerClock';
+import { recover, report } from './measure';
+import { LINES } from './world';
+
+// 兩台電腦的畫面同步測試，全部在虛擬時間裡跑：node build/sync.mjs [每場秒數] [場數] [只跑名稱含這個字的] [亂數起點]
+const [seconds, games, only, seed] = [Number(process.argv[2] ?? 60), Number(process.argv[3] ?? 8), process.argv[4] ?? '', Number(process.argv[5] ?? 100)];
+let failed = 0;
+const run = (name: string, work: () => void) => { if (name.includes(only)) work(); };
+
+for (const [name, line] of Object.entries(LINES)) run(name, () => {
+    const r = report(name, line, line, seconds, games, seed);
+    if (line.delay <= 12 && (r.p95 > 5 || r.hit95 > 35 || r.alone > 0.01)) { failed++; console.log('   ✗ 超過標準：95% 的時間位置差 5 cm 以內、撞擊時間差 35 ms 以內、只有一邊看到的撞擊不超過 1%'); }
+});
+run('一人跨國', () => report('一人跨國、一人在台灣', LINES.台灣一般網路, LINES.跨國連線, seconds, games, seed));
+run('不同幀率', () => report('不同幀率：一台 30、一台 144', LINES.台灣一般網路, LINES.台灣一般網路, seconds, games, seed, [30, 144]));
+run('斷訊', () => recover('網路斷 2 秒', LINES.台灣一般網路, (w, end) => { w.cut[1] = end; }, 2000));
+run('切分頁', () => recover('切分頁 5 秒', LINES.台灣一般網路, (w, end) => { w.clients[1].release(); w.frozen[1] = end; }, 5000));
+run('鎖螢幕', () => {
+    if (recover('鎖螢幕 5 秒（時鐘也停住）', LINES.台灣一般網路, (w, end) => { w.clients[1].release(); w.sleep(1, end); }, 5000) > 1500) { failed++; console.log('   ✗ 醒來 1.5 秒內要恢復'); }
+});
+run('對時', () => { // 伺服器剛好卡住時會量出一次離譜的結果，不能相信；連續兩次都兜不攏，才是這台電腦的時鐘停過
+    const clock = new ServerClock(); let t = 0;
+    const ask = (shift: number) => { t += 500; clock.add(t, t + 20 + 5000 + shift, t + 40); return Math.round(clock.at(0) - 5000); };
+    const seen = [0, 0, 0, 0, 0, -760, 0, 0, 3000, 3000, 3000].map(ask), ok = seen.join() === '0,0,0,0,0,0,0,0,0,3000,3000';
+    console.log(`對時：伺服器卡住 760 ms 時誤差 ${seen[5]} ms，這台電腦睡了 3 秒後第 ${seen.indexOf(3000) - 7} 次量就對回來`);
+    if (!ok) { failed++; console.log(`   ✗ 每次量完的誤差 ${seen}`); }
+});
+if (failed) process.exitCode = 1;

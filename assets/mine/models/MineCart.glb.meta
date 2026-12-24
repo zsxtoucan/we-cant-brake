@@ -1,0 +1,272 @@
+{
+  "ver": "2.3.13",
+  "importer": "gltf",
+  "imported": true,
+  "uuid": "2127b73e-6fef-408b-b268-22d9f0a27dee",
+  "files": [],
+  "subMetas": {
+    "57154": {
+      "importer": "gltf-material",
+      "uuid": "2127b73e-6fef-408b-b268-22d9f0a27dee@57154",
+      "displayName": "",
+      "id": "57154",
+      "name": "Glove.material",
+      "userData": {
+        "gltfIndex": 6
+      },
+      "ver": "1.0.14",
+      "imported": true,
+      "files": [
+        ".json"
+      ],
+      "subMetas": {}
+    },
+    "65753": {
+      "importer": "gltf-material",
+      "uuid": "2127b73e-6fef-408b-b268-22d9f0a27dee@65753",
+      "displayName": "",
+      "id": "65753",
+      "name": "Steel.material",
+      "userData": {
+        "gltfIndex": 1
+      },
+      "ver": "1.0.14",
+      "imported": true,
+      "files": [
+        ".json"
+      ],
+      "subMetas": {}
+    },
+    "67842": {
+      "importer": "gltf-mesh",
+      "uuid": "2127b73e-6fef-408b-b268-22d9f0a27dee@67842",
+      "displayName": "",
+      "id": "67842",
+      "name": "CartBody.mesh",
+      "userData": {
+        "gltfIndex": 0,
+        "triangleCount": 6152
+      },
+      "ver": "1.1.1",
+      "imported": true,
+      "files": [
+        ".bin",
+        ".json"
+      ],
+      "subMetas": {}
+    },
+    "71238": {
+      "importer": "gltf-material",
+      "uuid": "2127b73e-6fef-408b-b268-22d9f0a27dee@71238",
+      "displayName": "",
+      "id": "71238",
+      "name": "LampGlass.material",
+      "userData": {
+        "gltfIndex": 3
+      },
+      "ver": "1.0.14",
+      "imported": true,
+      "files": [
+        ".json"
+      ],
+      "subMetas": {}
+    },
+    "9edf6": {
+      "importer": "gltf-mesh",
+      "uuid": "2127b73e-6fef-408b-b268-22d9f0a27dee@9edf6",
+      "displayName": "",
+      "id": "9edf6",
+      "name": "BrakeLamp.mesh",
+      "userData": {
+        "gltfIndex": 1,
+        "triangleCount": 120
+      },
+      "ver": "1.1.1",
+      "imported": true,
+      "files": [
+        ".bin",
+        ".json"
+      ],
+      "subMetas": {}
+    },
+    "01b19": {
+      "importer": "gltf-mesh",
+      "uuid": "2127b73e-6fef-408b-b268-22d9f0a27dee@01b19",
+      "displayName": "",
+      "id": "01b19",
+      "name": "Wheel.mesh",
+      "userData": {
+        "gltfIndex": 2,
+        "triangleCount": 3676
+      },
+      "ver": "1.1.1",
+      "imported": true,
+      "files": [
+        ".bin",
+        ".json"
+      ],
+      "subMetas": {}
+    },
+    "78b2c": {
+      "importer": "gltf-mesh",
+      "uuid": "2127b73e-6fef-408b-b268-22d9f0a27dee@78b2c",
+      "displayName": "",
+      "id": "78b2c",
+      "name": "Glove_L.mesh",
+      "userData": {
+        "gltfIndex": 3,
+        "triangleCount": 3084
+      },
+      "ver": "1.1.1",
+      "imported": true,
+      "files": [
+        ".bin",
+        ".json"
+      ],
+      "subMetas": {}
+    },
+    "afed9": {
+      "importer": "gltf-mesh",
+      "uuid": "2127b73e-6fef-408b-b268-22d9f0a27dee@afed9",
+      "displayName": "",
+      "id": "afed9",
+      "name": "Glove_R.mesh",
+      "userData": {
+        "gltfIndex": 4,
+        "triangleCount": 3084
+      },
+      "ver": "1.1.1",
+      "imported": true,
+      "files": [
+        ".bin",
+        ".json"
+      ],
+      "subMetas": {}
+    },
+    "f2bd7": {
+      "importer": "gltf-material",
+      "uuid": "2127b73e-6fef-408b-b268-22d9f0a27dee@f2bd7",
+      "displayName": "",
+      "id": "f2bd7",
+      "name": "CartPaint.material",
+      "userData": {
+        "gltfIndex": 0
+      },
+      "ver": "1.0.14",
+      "imported": true,
+      "files": [
+        ".json"
+      ],
+      "subMetas": {}
+    },
+    "0abc5": {
+      "importer": "gltf-material",
+      "uuid": "2127b73e-6fef-408b-b268-22d9f0a27dee@0abc5",
+      "displayName": "",
+      "id": "0abc5",
+      "name": "Paint.material",
+      "userData": {
+        "gltfIndex": 2
+      },
+      "ver": "1.0.14",
+      "imported": true,
+      "files": [
+        ".json"
+      ],
+      "subMetas": {}
+    },
+    "ea265": {
+      "importer": "gltf-material",
+      "uuid": "2127b73e-6fef-408b-b268-22d9f0a27dee@ea265",
+      "displayName": "",
+      "id": "ea265",
+      "name": "BrakeOff.material",
+      "userData": {
+        "gltfIndex": 4
+      },
+      "ver": "1.0.14",
+      "imported": true,
+      "files": [
+        ".json"
+      ],
+      "subMetas": {}
+    },
+    "3c12f": {
+      "importer": "gltf-material",
+      "uuid": "2127b73e-6fef-408b-b268-22d9f0a27dee@3c12f",
+      "displayName": "",
+      "id": "3c12f",
+      "name": "Rubber.material",
+      "userData": {
+        "gltfIndex": 5
+      },
+      "ver": "1.0.14",
+      "imported": true,
+      "files": [
+        ".json"
+      ],
+      "subMetas": {}
+    },
+    "edb77": {
+      "importer": "gltf-scene",
+      "uuid": "2127b73e-6fef-408b-b268-22d9f0a27dee@edb77",
+      "displayName": "",
+      "id": "edb77",
+      "name": "MineCart.prefab",
+      "userData": {
+        "gltfIndex": 0
+      },
+      "ver": "1.0.14",
+      "imported": true,
+      "files": [
+        ".json"
+      ],
+      "subMetas": {}
+    }
+  },
+  "userData": {
+    "imageMetas": [],
+    "tangents": 1,
+    "lods": {
+      "enable": false,
+      "hasBuiltinLOD": false,
+      "options": [
+        {
+          "screenRatio": 0.25,
+          "faceCount": 1
+        },
+        {
+          "screenRatio": 0.125,
+          "faceCount": 0.25
+        },
+        {
+          "screenRatio": 0.01,
+          "faceCount": 0.1
+        }
+      ]
+    },
+    "assetFinder": {
+      "meshes": [
+        "2127b73e-6fef-408b-b268-22d9f0a27dee@67842",
+        "2127b73e-6fef-408b-b268-22d9f0a27dee@9edf6",
+        "2127b73e-6fef-408b-b268-22d9f0a27dee@01b19",
+        "2127b73e-6fef-408b-b268-22d9f0a27dee@78b2c",
+        "2127b73e-6fef-408b-b268-22d9f0a27dee@afed9"
+      ],
+      "skeletons": [],
+      "textures": [],
+      "materials": [
+        "2127b73e-6fef-408b-b268-22d9f0a27dee@f2bd7",
+        "2127b73e-6fef-408b-b268-22d9f0a27dee@65753",
+        "2127b73e-6fef-408b-b268-22d9f0a27dee@0abc5",
+        "2127b73e-6fef-408b-b268-22d9f0a27dee@71238",
+        "2127b73e-6fef-408b-b268-22d9f0a27dee@ea265",
+        "2127b73e-6fef-408b-b268-22d9f0a27dee@3c12f",
+        "2127b73e-6fef-408b-b268-22d9f0a27dee@57154"
+      ],
+      "scenes": [
+        "2127b73e-6fef-408b-b268-22d9f0a27dee@edb77"
+      ]
+    }
+  }
+}

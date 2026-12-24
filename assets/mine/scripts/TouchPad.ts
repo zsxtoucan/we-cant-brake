@@ -1,0 +1,192 @@
+import { _decorator, Component, EventTouch, Graphics, input, Input, Label, screen, UITransform, Vec2 } from 'cc';
+import { DuoMatch } from './DuoMatch';
+import { offFocusLost, onFocusLost } from './FocusLost';
+import { DIAL_R, DIAL_X, DIAL_Y, MINT, ORANGE, paintArrow, paintRing, paintRound, paintStick, PLUM, setText } from './HudPaint';
+import { platform } from './Platform';
+import { clamp, Role } from './sim/Cart';
+import type { Option } from './sim/Rescue';
+import { TUNE } from './sim/Tuning';
+const { ccclass, property } = _decorator;
+
+/** 一根手指在做什麼：按下時決定，放開之前不會變 */
+enum Job { STICK, LOOK, BRAKE, LEFT, RIGHT, ACT, CENTER }
+interface Finger { job: Job; x: number; y: number }
+interface Spot { job: Job; x: number; y: number; r: number }
+
+/** 搖桿推到底的距離、沒人用時停在離左下角多遠、中間多少比例不算有推 */
+const REACH = 92, REST = 186, DEAD = 0.14;
+/** 左邊多少寬度是搖桿的範圍；最上面這麼高是狀態與選單，不算 */
+const STICK_SIDE = 0.45, TOP = 110;
+/** 按鈕半徑佔畫面高度的比例、最小與最大（螢幕上的 px，不受畫面縮放影響） */
+const SIZE = 0.056, SMALLEST = 33, BIGGEST = 46;
+/** 按鈕外面多出來也算按到的比例 */
+const SLACK = 1.2;
+const ACTS: Record<Option['kind'], string> = { rescue: '拉他', board: '上車', scoop: '載他', jump: '跳車' };
+const at = new Vec2();
+
+/**
+ * 觸控操作：左邊拖曳是搖桿、右邊滑動轉鏡頭，右下角的速度表按住是煞車，旁邊是撥人與情境按鈕。
+ * 只在用手指操作時出現；按下的動作和鍵盤走同一條路，規則與連線不必知道是哪一種。
+ */
+@ccclass('TouchPad')
+export class TouchPad extends Component {
+    @property(DuoMatch)
+    match: DuoMatch = null!;
+    @property(Graphics)
+    paint: Graphics = null!;
+    @property({ type: Label, tooltip: '往左撥' })
+    left: Label = null!;
+    @property({ type: Label, tooltip: '往右撥' })
+    right: Label = null!;
+    @property({ type: Label, tooltip: '拉人、上車、載人、跳車；做得到時才出現' })
+    act: Label = null!;
+    @property({ type: Label, tooltip: '鏡頭轉到旁邊時才出現' })
+    center: Label = null!;
+
+    private readonly fingers = new Map<number, Finger>();
+    /** 搖桿底座的位置 */
+    private baseX = 0;
+    private baseY = 0;
+    private spots: Spot[] = [];
+    private width = 0;
+    private height = 0;
+    private pulse = 0;
+
+    onEnable() {
+        input.on(Input.EventType.TOUCH_START, this.down, this);
+        input.on(Input.EventType.TOUCH_MOVE, this.move, this);
+        input.on(Input.EventType.TOUCH_END, this.up, this);
+        input.on(Input.EventType.TOUCH_CANCEL, this.up, this);
+        onFocusLost(this.letGo, this);
+    }
+
+    onDisable() {
+        input.off(Input.EventType.TOUCH_START, this.down, this);
+        input.off(Input.EventType.TOUCH_MOVE, this.move, this);
+        input.off(Input.EventType.TOUCH_END, this.up, this);
+        input.off(Input.EventType.TOUCH_CANCEL, this.up, this);
+        offFocusLost(this.letGo, this);
+        this.letGo();
+    }
+
+    /** 可以操作：用手指在玩，而且沒有開著選單。 */
+    private get live() {
+        return platform.touch && !this.match.menuOn;
+    }
+
+    private letGo() {
+        this.fingers.clear();
+        this.push();
+    }
+
+    private has(job: Job) {
+        for (const f of this.fingers.values()) if (f.job === job) return true;
+        return false;
+    }
+
+    /** 換算成以畫面中心為原點的介面座標。 */
+    private place(e: EventTouch) {
+        e.getUILocation(at);
+        at.x -= this.width / 2;
+        at.y -= this.height / 2;
+        return at;
+    }
+
+    private down(e: EventTouch) {
+        if (!this.live) return;
+        const { x, y } = this.place(e), hit = this.spots.filter((s) => Math.hypot(x - s.x, y - s.y) < s.r * SLACK).sort((a, b) => Math.hypot(x - a.x, y - a.y) / a.r - Math.hypot(x - b.x, y - b.y) / b.r)[0];
+        const steer = x < this.width * (STICK_SIDE - 0.5) && y < this.height / 2 - TOP && !this.has(Job.STICK), job = hit ? hit.job : steer ? Job.STICK : Job.LOOK;
+        this.fingers.set(e.getID()!, { job, x, y });
+        if (job === Job.STICK) { this.baseX = x; this.baseY = y; }
+        else if (job === Job.LEFT || job === Job.RIGHT) this.match.press({ punch: job === Job.LEFT ? -1 : 1 });
+        else if (job === Job.ACT) this.match.press({ act: true });
+        else if (job === Job.CENTER) this.match.stage.chases[0].center();
+        this.push();
+    }
+
+    private move(e: EventTouch) {
+        const f = this.fingers.get(e.getID()!);
+        if (!f) return;
+        const { x, y } = this.place(e);
+        if (f.job === Job.LOOK) this.match.stage.chases[0].swipe((x - f.x) / this.height, (y - f.y) / this.height);
+        f.x = x;
+        f.y = y;
+        this.push();
+    }
+
+    private up(e: EventTouch) {
+        if (this.fingers.delete(e.getID()!)) this.push();
+    }
+
+    /** 把手指換算成方向與煞車，交給 DuoMatch。 */
+    private push() {
+        const { pad } = this.match;
+        pad.x = pad.y = 0;
+        pad.brake = this.has(Job.BRAKE);
+        for (const f of this.fingers.values()) {
+            if (f.job !== Job.STICK) continue;
+            let dx = f.x - this.baseX, dy = f.y - this.baseY;
+            const far = Math.hypot(dx, dy);
+            if (far > REACH) { // 底座跟著手指走，反方向一推就有反應
+                this.baseX += dx * (1 - REACH / far);
+                this.baseY += dy * (1 - REACH / far);
+                dx *= REACH / far;
+                dy *= REACH / far;
+            }
+            const m = Math.min(1, far / REACH), k = m <= DEAD ? 0 : Math.min(1, (m - DEAD) / (0.9 - DEAD));
+            if (m > 0) { pad.x = dx / (m * REACH) * k; pad.y = dy / (m * REACH) * k; }
+        }
+    }
+
+    lateUpdate(dt: number) {
+        const { paint: g, match, live } = this, t = this.getComponent(UITransform)!;
+        this.width = t.width;
+        this.height = t.height;
+        g.clear();
+        for (const label of [this.left, this.right, this.act, this.center]) label.node.active = false;
+        this.spots = [];
+        if (!live) {
+            if (this.fingers.size) this.letGo();
+            return;
+        }
+        this.pulse += dt;
+        const { width: w, height: h } = this, size = screen.windowSize, unit = w * screen.devicePixelRatio / size.width; // 螢幕上 1 px 是幾個介面單位
+        const r = clamp(h / unit * SIZE, SMALLEST, BIGGEST) * unit, x = w / 2 - DIAL_X, y = -h / 2 + DIAL_Y, away = DIAL_R + r + 14;
+        const i = match.who(0), { rules } = match, cart = match.carts[i].state, ready = 1 - cart.cooldown / TUNE.punchCooldown, beat = 1 + Math.sin(this.pulse * 9) * 0.05;
+
+        // 搖桿：沒人用時停在左下角當提示
+        const steering = this.has(Job.STICK), bx = steering ? this.baseX : REST - w / 2, by = steering ? this.baseY : REST - h / 2, { pad } = match;
+        paintStick(g, bx, by, REACH, steering ? pad.x * REACH : 0, steering ? pad.y * REACH : 0, steering);
+
+        const button = (job: Job, label: Label, angle: number, scale: number, color = PLUM) => {
+            const a = angle * Math.PI / 180, far = away + (scale - 1) * r, s: Spot = { job, x: x + Math.cos(a) * far, y: y + Math.sin(a) * far, r: r * scale };
+            this.spots.push(s);
+            paintRound(g, s.x, s.y, s.r, color, this.has(job));
+            label.node.active = true;
+            label.node.setPosition(s.x, s.y);
+            return s;
+        };
+        this.spots.push({ job: Job.BRAKE, x, y, r: DIAL_R * 0.86 }); // 外觀就是速度表，由 DuoHud 畫
+        if (cart.role === Role.DRIVE) {
+            const aim = ready >= 1 && !rules.bond.on && rules.aim(i) >= 0;
+            for (const [job, label, angle, side] of [[Job.LEFT, this.left, 172, -1], [Job.RIGHT, this.right, 125, 1]] as const) {
+                const s = button(job, label, angle, aim ? beat : 1, aim ? ORANGE : PLUM);
+                paintArrow(g, s.x, s.y + s.r * 0.3, s.r * 0.36, side);
+                paintRing(g, s.x, s.y, s.r + 5, ready, ready >= 1 ? MINT : ORANGE);
+                label.node.setPosition(s.x, s.y - s.r * 0.36);
+            }
+        }
+        const option = rules.crew.option(i);
+        if (option || this.has(Job.ACT)) {
+            if (option) setText(this.act, ACTS[option.kind]);
+            button(Job.ACT, this.act, 80, 1.16 * (option && option.kind !== 'jump' ? beat : 1), option && option.kind !== 'jump' ? ORANGE : PLUM);
+        }
+        if (match.stage.chases[0].askew) {
+            const s: Spot = { job: Job.CENTER, x: w / 2 - 62, y: y + away + r * 2.9, r: r * 0.76 };
+            this.spots.push(s);
+            paintRound(g, s.x, s.y, s.r, PLUM, this.has(Job.CENTER));
+            this.center.node.active = true;
+            this.center.node.setPosition(s.x, s.y);
+        }
+    }
+}

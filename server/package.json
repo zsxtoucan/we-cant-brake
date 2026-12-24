@@ -1,0 +1,26 @@
+{
+  "name": "no-brakes-server",
+  "version": "0.1.0",
+  "description": "煞不住啦！連線伺服器",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node build.mjs index && node --enable-source-maps build/index.mjs",
+    "lan": "node build.mjs index && node --enable-source-maps build/index.mjs --lan",
+    "check": "tsc -p tsconfig.json",
+    "test": "node build.mjs && node test/run.mjs"
+  },
+  "dependencies": {
+    "@colyseus/core": "0.18.30",
+    "@colyseus/ws-transport": "0.18.5",
+    "esbuild": "0.28.2"
+  },
+  "devDependencies": {
+    "@colyseus/sdk": "0.18.10",
+    "@types/node": "^22.10.0",
+    "typescript": "^5.7.0"
+  }
+}

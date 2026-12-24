@@ -1,0 +1,19 @@
+{
+  "platform": "web-desktop",
+  "taskName": "web-desktop",
+  "outputName": "web-desktop",
+  "buildPath": "project://build",
+  "name": "NoBrakes",
+  "debug": false,
+  "md5Cache": true,
+  "sourceMaps": false,
+  "mainBundleCompressionType": "merge_dep",
+  "mainBundleIsRemote": false,
+  "startScene": "34c6d8cb-091d-4337-a69b-1f47bb1c89cf",
+  "scenes": [
+    { "url": "db://assets/mine/scenes/MineDuoLab.scene", "uuid": "34c6d8cb-091d-4337-a69b-1f47bb1c89cf" }
+  ],
+  "packages": {
+    "web-desktop": { "useWebGPU": false, "resolution": { "designWidth": 1280, "designHeight": 720 } }
+  }
+}

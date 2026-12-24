@@ -1,0 +1,991 @@
+[
+ {
+  "file": "Track.glb",
+  "mesh": "DeckStart",
+  "materials": [
+   "Wood",
+   "Steel",
+   "Paint"
+  ],
+  "triangles": 31032,
+  "size": [
+   20.2,
+   16.74,
+   23.97
+  ],
+  "min": [
+   -10.1,
+   -16.7,
+   -11.985
+  ]
+ },
+ {
+  "file": "Track.glb",
+  "mesh": "DeckRamp",
+  "materials": [
+   "Wood",
+   "Steel",
+   "Paint"
+  ],
+  "triangles": 10272,
+  "size": [
+   20.18,
+   0.65,
+   8.06
+  ],
+  "min": [
+   -10.088,
+   -0.61,
+   -4.03
+  ]
+ },
+ {
+  "file": "Track.glb",
+  "mesh": "DeckTop",
+  "materials": [
+   "Wood",
+   "Steel",
+   "Paint"
+  ],
+  "triangles": 11340,
+  "size": [
+   20.2,
+   16.74,
+   7.97
+  ],
+  "min": [
+   -10.1,
+   -16.7,
+   -3.986
+  ]
+ },
+ {
+  "file": "Track.glb",
+  "mesh": "DeckLanding",
+  "materials": [
+   "Wood",
+   "Steel",
+   "Paint"
+  ],
+  "triangles": 23508,
+  "size": [
+   20.2,
+   16.74,
+   16.97
+  ],
+  "min": [
+   -10.1,
+   -16.7,
+   -8.485
+  ]
+ },
+ {
+  "file": "Track.glb",
+  "mesh": "Bridge",
+  "materials": [
+   "Wood",
+   "Steel",
+   "Paint"
+  ],
+  "triangles": 3120,
+  "size": [
+   6.38,
+   0.69,
+   3.1
+  ],
+  "min": [
+   -3.188,
+   -0.61,
+   -1.552
+  ]
+ },
+ {
+  "file": "Track.glb",
+  "mesh": "FarBridge",
+  "materials": [
+   "Wood",
+   "Steel"
+  ],
+  "triangles": 30804,
+  "size": [
+   16.8,
+   24.09,
+   53.11
+  ],
+  "min": [
+   -5.39,
+   -19.817,
+   -106.158
+  ]
+ },
+ {
+  "file": "Track.glb",
+  "mesh": "TunnelGate",
+  "materials": [
+   "Paint",
+   "Wood",
+   "Steel",
+   "LampGlass"
+  ],
+  "triangles": 1968,
+  "size": [
+   11.42,
+   10.76,
+   5.95
+  ],
+  "min": [
+   -5.709,
+   -3,
+   -5
+  ]
+ },
+ {
+  "file": "Props.glb",
+  "mesh": "FencePost",
+  "materials": [
+   "Wood"
+  ],
+  "triangles": 600,
+  "size": [
+   0.44,
+   1.27,
+   0.44
+  ],
+  "min": [
+   -0.22,
+   0,
+   -0.22
+  ]
+ },
+ {
+  "file": "Props.glb",
+  "mesh": "RailBoard",
+  "materials": [
+   "Wood"
+  ],
+  "triangles": 600,
+  "size": [
+   0.16,
+   0.67,
+   4.1
+  ],
+  "min": [
+   -0.08,
+   0.38,
+   -2.05
+  ]
+ },
+ {
+  "file": "Props.glb",
+  "mesh": "Lantern",
+  "materials": [
+   "Steel",
+   "LampGlass"
+  ],
+  "triangles": 694,
+  "size": [
+   0.6,
+   0.95,
+   0.59
+  ],
+  "min": [
+   -0.3,
+   -0.92,
+   -0.295
+  ]
+ },
+ {
+  "file": "Props.glb",
+  "mesh": "SupportFrame",
+  "materials": [
+   "Wood",
+   "Steel"
+  ],
+  "triangles": 7020,
+  "size": [
+   21.61,
+   8.73,
+   1.04
+  ],
+  "min": [
+   -10.804,
+   -0.706,
+   -0.519
+  ]
+ },
+ {
+  "file": "Props.glb",
+  "mesh": "Crate1m",
+  "materials": [
+   "Wood"
+  ],
+  "triangles": 4908,
+  "size": [
+   1,
+   1,
+   1
+  ],
+  "min": [
+   -0.5,
+   0,
+   -0.5
+  ]
+ },
+ {
+  "file": "Props.glb",
+  "mesh": "Pole2m",
+  "materials": [
+   "Steel",
+   "Paint"
+  ],
+  "triangles": 376,
+  "size": [
+   0.6,
+   2,
+   0.6
+  ],
+  "min": [
+   -0.3,
+   0,
+   -0.3
+  ]
+ },
+ {
+  "file": "Props.glb",
+  "mesh": "ArrowSign",
+  "materials": [
+   "Wood",
+   "Paint",
+   "Steel"
+  ],
+  "triangles": 1272,
+  "size": [
+   2.04,
+   2.66,
+   0.4
+  ],
+  "min": [
+   -1.019,
+   0,
+   -0.1
+  ]
+ },
+ {
+  "file": "Props.glb",
+  "mesh": "GapEdge",
+  "materials": [
+   "Paint"
+  ],
+  "triangles": 330,
+  "size": [
+   13.8,
+   0.06,
+   0.5
+  ],
+  "min": [
+   -6.9,
+   -0.03,
+   -0.25
+  ]
+ },
+ {
+  "file": "Props.glb",
+  "mesh": "GuideStake",
+  "materials": [
+   "Wood",
+   "GuideGlow"
+  ],
+  "triangles": 412,
+  "size": [
+   0.34,
+   1.14,
+   0.34
+  ],
+  "min": [
+   -0.17,
+   0,
+   -0.17
+  ]
+ },
+ {
+  "file": "Props.glb",
+  "mesh": "CheckRing",
+  "materials": [
+   "GuideGlow"
+  ],
+  "triangles": 504,
+  "size": [
+   4.4,
+   0.04,
+   4.4
+  ],
+  "min": [
+   -2.2,
+   0,
+   -2.2
+  ]
+ },
+ {
+  "file": "Props.glb",
+  "mesh": "Barrier",
+  "materials": [
+   "Wood",
+   "Paint"
+  ],
+  "triangles": 2122,
+  "size": [
+   9.6,
+   1.65,
+   1.71
+  ],
+  "min": [
+   -4.8,
+   -0.151,
+   -1.307
+  ]
+ },
+ {
+  "file": "Props.glb",
+  "mesh": "Crystal",
+  "materials": [
+   "Crystal"
+  ],
+  "triangles": 108,
+  "size": [
+   2.36,
+   2.4,
+   1.83
+  ],
+  "min": [
+   -1.175,
+   -0.253,
+   -1.081
+  ]
+ },
+ {
+  "file": "Props.glb",
+  "mesh": "RockA",
+  "materials": [
+   "Rock"
+  ],
+  "triangles": 5120,
+  "size": [
+   1.6,
+   1.88,
+   1.58
+  ],
+  "min": [
+   -0.827,
+   -0.928,
+   -0.78
+  ]
+ },
+ {
+  "file": "Props.glb",
+  "mesh": "RockB",
+  "materials": [
+   "Rock"
+  ],
+  "triangles": 5120,
+  "size": [
+   1.61,
+   1.9,
+   1.76
+  ],
+  "min": [
+   -0.795,
+   -0.911,
+   -0.962
+  ]
+ },
+ {
+  "file": "Props.glb",
+  "mesh": "RockC",
+  "materials": [
+   "Rock"
+  ],
+  "triangles": 5120,
+  "size": [
+   1.91,
+   1.91,
+   1.76
+  ],
+  "min": [
+   -0.886,
+   -1.004,
+   -0.949
+  ]
+ },
+ {
+  "file": "Props.glb",
+  "mesh": "Puff",
+  "materials": [
+   "Puff"
+  ],
+  "triangles": 1520,
+  "size": [
+   0.54,
+   0.43,
+   0.54
+  ],
+  "min": [
+   -0.268,
+   -0.17,
+   -0.263
+  ]
+ },
+ {
+  "file": "Props.glb",
+  "mesh": "Shaft",
+  "materials": [
+   "Shaft"
+  ],
+  "triangles": 12,
+  "size": [
+   1,
+   1,
+   0.87
+  ],
+  "min": [
+   -0.5,
+   -1,
+   -0.433
+  ]
+ },
+ {
+  "file": "MineCart.glb",
+  "mesh": "CartBody",
+  "materials": [
+   "CartPaint",
+   "Steel",
+   "Paint",
+   "LampGlass"
+  ],
+  "triangles": 6152,
+  "size": [
+   1.93,
+   1.01,
+   2.23
+  ],
+  "min": [
+   -0.967,
+   0.27,
+   -1.117
+  ]
+ },
+ {
+  "file": "MineCart.glb",
+  "mesh": "BrakeLamp",
+  "materials": [
+   "BrakeOff"
+  ],
+  "triangles": 120,
+  "size": [
+   1.16,
+   0.22,
+   0.11
+  ],
+  "min": [
+   -0.578,
+   0.754,
+   0.939
+  ]
+ },
+ {
+  "file": "MineCart.glb",
+  "mesh": "Wheel",
+  "materials": [
+   "Rubber",
+   "Steel"
+  ],
+  "triangles": 3676,
+  "size": [
+   0.31,
+   0.76,
+   0.76
+  ],
+  "min": [
+   -0.155,
+   -0.379,
+   -0.382
+  ]
+ },
+ {
+  "file": "MineCart.glb",
+  "mesh": "Glove_L",
+  "materials": [
+   "Steel",
+   "Glove"
+  ],
+  "triangles": 3084,
+  "size": [
+   0.34,
+   0.34,
+   0.99
+  ],
+  "min": [
+   -0.295,
+   -0.165,
+   -0.478
+  ]
+ },
+ {
+  "file": "MineCart.glb",
+  "mesh": "Glove_R",
+  "materials": [
+   "Steel",
+   "Glove"
+  ],
+  "triangles": 3084,
+  "size": [
+   0.34,
+   0.34,
+   0.99
+  ],
+  "min": [
+   -0.04,
+   -0.165,
+   -0.478
+  ]
+ },
+ {
+  "file": "Hamster.glb",
+  "mesh": "HamsterBody",
+  "materials": [
+   "Fur"
+  ],
+  "triangles": 5328,
+  "size": [
+   1.93,
+   0.93,
+   1.01
+  ],
+  "min": [
+   -0.963,
+   -0.149,
+   -0.532
+  ]
+ },
+ {
+  "file": "Hamster.glb",
+  "mesh": "HamsterHead",
+  "materials": [
+   "Fur",
+   "Gloss"
+  ],
+  "triangles": 10168,
+  "size": [
+   1.44,
+   1.05,
+   1.18
+  ],
+  "min": [
+   -0.72,
+   -0.14,
+   -0.639
+  ]
+ },
+ {
+  "file": "Hamster.glb",
+  "mesh": "HamsterEyes",
+  "materials": [
+   "Gloss"
+  ],
+  "triangles": 976,
+  "size": [
+   0.63,
+   0.23,
+   0.12
+  ],
+  "min": [
+   -0.313,
+   -0.115,
+   -0.559
+  ]
+ },
+ {
+  "file": "Hamster.glb",
+  "mesh": "HamsterHat",
+  "materials": [
+   "Paint",
+   "Steel",
+   "LampGlass"
+  ],
+  "triangles": 2420,
+  "size": [
+   1.09,
+   0.48,
+   1.09
+  ],
+  "min": [
+   -0.546,
+   -0.05,
+   -0.546
+  ]
+ },
+ {
+  "file": "Duck.glb",
+  "mesh": "DuckBody",
+  "materials": [
+   "Fur",
+   "Cloth"
+  ],
+  "triangles": 7584,
+  "size": [
+   1.82,
+   0.95,
+   1.19
+  ],
+  "min": [
+   -0.91,
+   -0.12,
+   -0.533
+  ]
+ },
+ {
+  "file": "Duck.glb",
+  "mesh": "DuckHead",
+  "materials": [
+   "Fur",
+   "Paint"
+  ],
+  "triangles": 6624,
+  "size": [
+   0.94,
+   0.86,
+   1.14
+  ],
+  "min": [
+   -0.47,
+   -0.09,
+   -0.692
+  ]
+ },
+ {
+  "file": "Duck.glb",
+  "mesh": "DuckEyes",
+  "materials": [
+   "Gloss"
+  ],
+  "triangles": 1264,
+  "size": [
+   0.56,
+   0.23,
+   0.14
+  ],
+  "min": [
+   -0.282,
+   -0.115,
+   -0.492
+  ]
+ },
+ {
+  "file": "Duck.glb",
+  "mesh": "DuckHat",
+  "materials": [
+   "Paint",
+   "Steel",
+   "LampGlass"
+  ],
+  "triangles": 2420,
+  "size": [
+   0.91,
+   0.41,
+   0.91
+  ],
+  "min": [
+   -0.455,
+   -0.05,
+   -0.455
+  ]
+ },
+ {
+  "file": "Duck.glb",
+  "mesh": "DuckScarfTail",
+  "materials": [
+   "Cloth"
+  ],
+  "triangles": 4488,
+  "size": [
+   0.76,
+   0.38,
+   0.95
+  ],
+  "min": [
+   -0.411,
+   -0.274,
+   -0.116
+  ]
+ },
+ {
+  "file": "Duo.glb",
+  "mesh": "PunchMount",
+  "materials": [
+   "Steel"
+  ],
+  "triangles": 300,
+  "size": [
+   0.16,
+   0.24,
+   0.22
+  ],
+  "min": [
+   -0.08,
+   -0.12,
+   -0.11
+  ]
+ },
+ {
+  "file": "Duo.glb",
+  "mesh": "PunchSpring",
+  "materials": [
+   "Steel"
+  ],
+  "triangles": 1764,
+  "size": [
+   0.25,
+   0.24,
+   1.05
+  ],
+  "min": [
+   -0.125,
+   -0.122,
+   -1.026
+  ]
+ },
+ {
+  "file": "Duo.glb",
+  "mesh": "PunchFist_L",
+  "materials": [
+   "Glove"
+  ],
+  "triangles": 1344,
+  "size": [
+   0.33,
+   0.34,
+   0.47
+  ],
+  "min": [
+   -0.165,
+   -0.165,
+   -0.468
+  ]
+ },
+ {
+  "file": "Duo.glb",
+  "mesh": "PunchFist_R",
+  "materials": [
+   "Glove"
+  ],
+  "triangles": 1344,
+  "size": [
+   0.34,
+   0.34,
+   0.47
+  ],
+  "min": [
+   -0.17,
+   -0.165,
+   -0.468
+  ]
+ },
+ {
+  "file": "Duo.glb",
+  "mesh": "CouplerClamp",
+  "materials": [
+   "Steel"
+  ],
+  "triangles": 840,
+  "size": [
+   0.41,
+   0.37,
+   0.36
+  ],
+  "min": [
+   -0.27,
+   -0.19,
+   -0.18
+  ]
+ },
+ {
+  "file": "Duo.glb",
+  "mesh": "CouplerSpring",
+  "materials": [
+   "Steel"
+  ],
+  "triangles": 1000,
+  "size": [
+   1.06,
+   0.28,
+   0.27
+  ],
+  "min": [
+   -0.032,
+   -0.138,
+   -0.136
+  ]
+ },
+ {
+  "file": "Duo.glb",
+  "mesh": "HitStar",
+  "materials": [
+   "Hit"
+  ],
+  "triangles": 80,
+  "size": [
+   1.84,
+   1.9,
+   0.16
+  ],
+  "min": [
+   -0.84,
+   -0.951,
+   -0.08
+  ]
+ },
+ {
+  "file": "Duo.glb",
+  "mesh": "Rope",
+  "materials": [
+   "Cloth"
+  ],
+  "triangles": 896,
+  "size": [
+   1.03,
+   0.15,
+   0.15
+  ],
+  "min": [
+   -0.016,
+   -0.075,
+   -0.072
+  ]
+ },
+ {
+  "file": "Duo.glb",
+  "mesh": "RopeHook",
+  "materials": [
+   "Steel"
+  ],
+  "triangles": 740,
+  "size": [
+   0.44,
+   0.2,
+   0.36
+  ],
+  "min": [
+   -0.22,
+   0,
+   -0.18
+  ]
+ },
+ {
+  "file": "Duo.glb",
+  "mesh": "CartChunk",
+  "materials": [
+   "CartPaint",
+   "Steel"
+  ],
+  "triangles": 660,
+  "size": [
+   0.7,
+   0.55,
+   0.19
+  ],
+  "min": [
+   -0.35,
+   -0.23,
+   -0.081
+  ]
+ },
+ {
+  "file": "Duo.glb",
+  "mesh": "HamsterFoot",
+  "materials": [
+   "Fur"
+  ],
+  "triangles": 360,
+  "size": [
+   0.27,
+   0.17,
+   0.4
+  ],
+  "min": [
+   -0.135,
+   -0.085,
+   -0.24
+  ]
+ },
+ {
+  "file": "Duo.glb",
+  "mesh": "DuckFoot",
+  "materials": [
+   "Paint"
+  ],
+  "triangles": 728,
+  "size": [
+   0.29,
+   0.11,
+   0.42
+  ],
+  "min": [
+   -0.147,
+   -0.055,
+   -0.285
+  ]
+ },
+ {
+  "file": "Duo.glb",
+  "mesh": "RockA_Low",
+  "materials": [
+   "Rock"
+  ],
+  "triangles": 1280,
+  "size": [
+   1.58,
+   1.87,
+   1.56
+  ],
+  "min": [
+   -0.814,
+   -0.928,
+   -0.771
+  ]
+ },
+ {
+  "file": "Duo.glb",
+  "mesh": "RockB_Low",
+  "materials": [
+   "Rock"
+  ],
+  "triangles": 1280,
+  "size": [
+   1.61,
+   1.88,
+   1.74
+  ],
+  "min": [
+   -0.787,
+   -0.907,
+   -0.951
+  ]
+ },
+ {
+  "file": "Duo.glb",
+  "mesh": "RockC_Low",
+  "materials": [
+   "Rock"
+  ],
+  "triangles": 1280,
+  "size": [
+   1.89,
+   1.89,
+   1.71
+  ],
+  "min": [
+   -0.886,
+   -0.984,
+   -0.906
+  ]
+ }
+]

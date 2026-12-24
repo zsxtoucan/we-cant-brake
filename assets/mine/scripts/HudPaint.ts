@@ -1,0 +1,160 @@
+import { Color, Graphics, Label, Node, UITransform } from 'cc';
+
+/** 介面共用的色票與畫法：弧形速度表、文字底框、速度線。 */
+export const PANEL = new Color(57, 41, 83, 200), EMPTY = new Color(57, 41, 83, 150), CORAL = new Color(250, 85, 79), WHITE = new Color(255, 255, 255), CREAM = new Color(255, 245, 205), MINT = new Color(101, 246, 181), ORANGE = new Color(255, 179, 52), PLUM = new Color(104, 82, 146);
+const SEGMENTS = 11, INNER = 78, OUTER = 100, FROM = 205, TO = -5, paint = new Color();
+/** 用手指操作時速度表同時是煞車鍵：中心離右下角的距離、包含刻度的半徑。畫的人（DuoHud）和按的人（TouchPad）要用同一組 */
+export const DIAL_X = 126, DIAL_Y = 128, DIAL_R = 116;
+
+export function paintBox(g: Graphics, label: Label, color = PANEL) {
+    if (!label.string) return;
+    const t = label.getComponent(UITransform)!, p = label.node.position;
+    g.fillColor = color;
+    g.roundRect(p.x - t.anchorX * t.width - 18, p.y - t.anchorY * t.height - 9, t.width + 36, t.height + 18, 16);
+    g.fill();
+}
+
+/** 換字並立刻更新寬度，底框才不會慢一幀。 */
+export function setText(label: Label, text: string) {
+    if (text === label.string) return;
+    label.string = text;
+    label.updateRenderData(true);
+}
+
+/** 分割畫面較窄，字要跟著縮小。 */
+export function setSize(label: Label, size: number) {
+    if (label.fontSize === size) return;
+    label.fontSize = size;
+    label.lineHeight = Math.round(size * 1.4);
+    label.updateRenderData(true);
+}
+
+/** 弧形速度表：由黃漸變到珊瑚紅，會翻車的那幾格底色先標紅。core 是中間圓盤的顏色。 */
+export function paintDial(g: Graphics, cx: number, cy: number, ratio: number, red: number, core = PANEL) {
+    g.fillColor = core;
+    g.circle(cx, cy, INNER - 6);
+    g.fill();
+    for (let i = 0; i < SEGMENTS; i++) {
+        const t = (i + 0.5) / SEGMENTS, on = ratio >= (i + 0.35) / SEGMENTS, hot = t >= red;
+        paint.set(255, hot ? 85 : 205 - 95 * t, hot ? 79 : 70 - 20 * t, on ? 255 : hot ? 120 : 0);
+        g.fillColor = on || hot ? paint : EMPTY;
+        const a0 = (FROM + (TO - FROM) * (i + 0.07) / SEGMENTS) * Math.PI / 180, a1 = (FROM + (TO - FROM) * (i + 0.93) / SEGMENTS) * Math.PI / 180, out = OUTER + i * 1.6;
+        for (let k = 0; k <= 4; k++) { const a = a0 + (a1 - a0) * k / 4, x = cx + Math.cos(a) * out, y = cy + Math.sin(a) * out; if (k) g.lineTo(x, y); else g.moveTo(x, y); }
+        for (let k = 4; k >= 0; k--) { const a = a0 + (a1 - a0) * k / 4; g.lineTo(cx + Math.cos(a) * INNER, cy + Math.sin(a) * INNER); }
+        g.close();
+        g.fill();
+    }
+}
+
+/** 接近極速時，畫面邊緣出現往中心收的白色速度線。x0～x1 是這個視角的左右邊界。 */
+export function paintSpeedLines(g: Graphics, x0: number, x1: number, height: number, ratio: number) {
+    const k = (ratio - 0.8) / 0.2;
+    if (k <= 0) return;
+    const w = (x1 - x0) / 2, h = height / 2, cx = (x0 + x1) / 2;
+    paint.set(255, 255, 255, 95 * Math.min(1, k));
+    g.fillColor = paint;
+    for (let i = 0; i < 14; i++) {
+        const side = i % 2 ? 1 : -1, a = (Math.random() - 0.5) * 1.5, x = side * w, y = Math.tan(a) * w * 0.75, l = 0.10 + Math.random() * 0.13;
+        if (Math.abs(y) > h) continue;
+        g.moveTo(cx + x, y + 2.5);
+        g.lineTo(cx + x * (1 - l), y * (1 - l));
+        g.lineTo(cx + x, y - 2.5);
+        g.close();
+    }
+    g.fill();
+}
+
+const SHADE = new Color(18, 40, 56, 150), CARD = new Color(47, 36, 72, 242), FIELD = new Color(28, 21, 46, 255), LIP = new Color(0, 0, 0, 90), mix = new Color();
+
+/** 選單的底：整個畫面變暗，中間一張圓角卡片。card 是中心 x、y 與寬高。 */
+export function paintCard(g: Graphics, width: number, height: number, [x, y, w, h]: number[]) {
+    g.fillColor = SHADE;
+    g.rect(-width / 2, -height, width, height * 2); // 上下多畫一些，整頁往上移時不會露出沒變暗的地方
+    g.fill();
+    g.fillColor = CARD;
+    g.roundRect(x - w / 2, y - h / 2, w, h, 28);
+    g.fill();
+}
+
+/** 輸入框或一列資料的底；chip 是左邊的色塊。 */
+export function paintField(g: Graphics, node: Node, focus: boolean, chip?: Color) {
+    const { width: w, height: h } = node.getComponent(UITransform)!, p = node.position, x = p.x - w / 2 - 16, y = p.y - h / 2 - 8;
+    if (focus) {
+        g.fillColor = ORANGE;
+        g.roundRect(x - 3, y - 3, w + 38, h + 22, 17);
+        g.fill();
+    }
+    g.fillColor = FIELD;
+    g.roundRect(x, y, w + 32, h + 16, 14);
+    g.fill();
+    if (!chip) return;
+    g.fillColor = chip;
+    g.roundRect(x + 10, p.y - 11, 22, 22, 7);
+    g.fill();
+}
+
+/** 按鈕：下緣有一道厚度，滑過變亮，不能按時變暗。節點大小就是按鈕大小。 */
+export function paintButton(g: Graphics, label: Label, color: Color, hover: boolean, off: boolean) {
+    const { width: w, height: h } = label.getComponent(UITransform)!, p = label.node.position, x = p.x - w / 2, y = p.y - h / 2;
+    Color.lerp(mix, color, off ? FIELD : WHITE, off ? 0.62 : hover ? 0.22 : 0);
+    mix.a = 255;
+    g.fillColor = mix;
+    g.roundRect(x, y - 5, w, h + 5, 16);
+    g.fill();
+    g.fillColor = LIP;
+    g.roundRect(x, y - 5, w, 16, 16);
+    g.fill();
+    g.fillColor = mix;
+    g.roundRect(x, y, w, h, 16);
+    g.fill();
+}
+
+const BASE = new Color(57, 41, 83, 120), RIM = new Color(255, 245, 205, 130), KNOB = new Color(255, 245, 205, 235), FAINT = new Color(255, 245, 205, 110);
+
+/** 搖桿：底座與搖桿頭；沒人碰時淡一點，只當作提示。 */
+export function paintStick(g: Graphics, x: number, y: number, reach: number, dx: number, dy: number, held: boolean) {
+    g.fillColor = BASE;
+    g.circle(x, y, reach);
+    g.fill();
+    g.lineWidth = 4;
+    g.strokeColor = held ? RIM : FAINT;
+    g.circle(x, y, reach);
+    g.stroke();
+    g.fillColor = held ? KNOB : FAINT;
+    g.circle(x + dx, y + dy, reach * 0.42);
+    g.fill();
+}
+
+/** 圓形觸控按鈕：下緣有一道厚度，按住時往下沉並變亮。 */
+export function paintRound(g: Graphics, x: number, y: number, r: number, color: Color, down: boolean) {
+    Color.lerp(mix, color, WHITE, down ? 0.25 : 0);
+    mix.a = 235;
+    if (!down) {
+        g.fillColor = LIP;
+        g.circle(x, y - 6, r);
+        g.fill();
+    }
+    g.fillColor = mix;
+    g.circle(x, y - (down ? 4 : 0), r);
+    g.fill();
+}
+
+/** 按鈕外圈的進度 0～1，從正上方順時針轉。 */
+export function paintRing(g: Graphics, x: number, y: number, r: number, t: number, color: Color) {
+    g.lineWidth = 5;
+    g.strokeColor = color;
+    g.arc(x, y, r, Math.PI / 2, Math.PI / 2 - Math.PI * 2 * Math.max(0.02, Math.min(0.999, t)), false);
+    g.stroke();
+}
+
+/** 往左上（side -1）或右上（side 1）的箭頭。用畫的，因為有些平板會把箭頭文字換成彩色圖示。 */
+export function paintArrow(g: Graphics, x: number, y: number, size: number, side: number) {
+    g.lineWidth = Math.max(5, size * 0.3);
+    g.strokeColor = WHITE;
+    g.moveTo(x - side * size * 0.7, y - size * 0.7);
+    g.lineTo(x + side * size * 0.6, y + size * 0.6);
+    g.moveTo(x - side * size * 0.25, y + size * 0.7);
+    g.lineTo(x + side * size * 0.7, y + size * 0.7);
+    g.lineTo(x + side * size * 0.7, y - size * 0.25);
+    g.stroke();
+}

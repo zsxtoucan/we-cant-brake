@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="utf-8">
+    <title>煞不住啦！NO BRAKES!</title>
+    <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M3 9h26l-4 13H7z' fill='%23f0692b'/%3E%3Ccircle cx='10' cy='25' r='4' fill='%232c2740'/%3E%3Ccircle cx='22' cy='25' r='4' fill='%232c2740'/%3E%3C/svg%3E">
+    <style>
+      :root { --ink: #2f2947; --amber: #ffb52e; }
+      html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none; touch-action: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; background: #123a44; font-family: "Microsoft JhengHei", "Noto Sans TC", "PingFang TC", sans-serif; -webkit-user-select: none; user-select: none; }
+      #GameDiv, #Cocos3dGameContainer, #GameCanvas { width: 100%; height: 100%; outline: none; }
+      #cover { position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; gap: 14px; padding: 24px; color: #fff; text-align: center; background: #123a44; }
+      #cover[hidden] { display: none; }
+      /* 平板或手機直拿時，請玩家轉成橫的 */
+      #turn { position: fixed; inset: 0; z-index: 9; display: none; place-content: center; justify-items: center; gap: 22px; padding: 24px; color: #fff; font-size: 24px; text-align: center; background: #123a44; }
+      #turn small { font-size: 15px; opacity: .75; }
+      #turn i { width: 74px; height: 112px; border: 7px solid var(--amber); border-radius: 14px; animation: turn 2.4s ease-in-out infinite; }
+      @keyframes turn { 0%, 25% { transform: rotate(0); } 60%, 100% { transform: rotate(-90deg); } }
+      @media (orientation: portrait) and (pointer: coarse) { #turn { display: grid; } }
+      h1 { margin: 0; font-size: clamp(44px, 8vw, 92px); line-height: 1.1; letter-spacing: .04em; text-shadow: 0 5px 0 var(--ink); }
+      h1 small { display: block; font-size: .32em; letter-spacing: .3em; text-indent: .3em; color: var(--amber); text-shadow: 0 2px 0 var(--ink); }
+      .stripe { width: min(420px, 80vw); height: 12px; border-radius: 6px; background: repeating-linear-gradient(-45deg, var(--amber) 0 14px, var(--ink) 14px 28px); }
+      body.loading .stripe { animation: roll .7s linear infinite; }
+      @keyframes roll { to { background-position: 39.6px 0; } }
+      @media (prefers-reduced-motion: reduce) { body.loading .stripe { animation: none; } #turn i { animation: none; transform: rotate(-90deg); } }
+      #state { min-height: 1.6em; margin: 0; font-size: 18px; }
+      #cover a { position: absolute; bottom: 18px; font-size: 14px; color: #fff; opacity: .6; }
+    </style>
+  </head>
+  <body class="loading">
+    <div id="GameDiv">
+      <div id="Cocos3dGameContainer">
+        <canvas id="GameCanvas" tabindex="0"></canvas>
+      </div>
+    </div>
+    <main id="cover">
+      <h1>煞不住啦！<small>NO BRAKES!</small></h1>
+      <div class="stripe"></div>
+      <p id="state" role="status">載入中…</p>
+      <a href="licenses.txt" target="_blank" rel="noopener">開放原始碼授權</a>
+    </main>
+
+    <div id="turn"><i></i>請把裝置轉成橫的<small>轉了沒有反應時，請先關掉裝置的旋轉鎖定</small></div>
+
+    <% if (polyfillsBundleFile) { %><script src="<%= polyfillsBundleFile %>" charset="utf-8"></script><% } %>
+    <script src="<%= systemJsBundleFile %>" charset="utf-8"></script>
+    <script src="<%= importMapFile %>" type="systemjs-importmap" charset="utf-8"></script>
+    <script>
+      (function () {
+        // 遊戲用兩根手指操作，不能讓 Safari 當成縮放網頁
+        document.addEventListener('gesturestart', function (e) { e.preventDefault(); });
+        var body = document.body, state = document.getElementById('state'), cover = document.getElementById('cover');
+
+        function fail(text, error) {
+          if (error) console.error(error);
+          body.className = 'failed';
+          state.textContent = text;
+        }
+
+        if (!document.createElement('canvas').getContext('webgl2')) return fail('這個瀏覽器目前無法顯示 3D 畫面，請改用 Chrome 或 Edge，並開啟硬體加速。');
+        var slow = setTimeout(function () { state.textContent = '載入比平常久，請檢查網路，或重新整理再試一次。'; }, 60000);
+
+        System.import('cc').then(function (cc) {
+          // 填滿整個視窗，並跟著視窗大小調整
+          cc.game.onPostBaseInitDelegate.add(function () { cc.settings.overrideSettings('screen', 'exactFitScreen', true); });
+          cc.director.once(cc.Director.EVENT_AFTER_SCENE_LAUNCH, function () {
+            cc.director.once(cc.Director.EVENT_AFTER_DRAW, function () {
+              clearTimeout(slow);
+              performance.mark('playable');
+              body.className = '';
+              cover.hidden = true;
+              document.getElementById('GameCanvas').focus();
+            });
+          });
+          return System.import('<%= indexJsName %>');
+        }).catch(function (error) { fail('載入失敗，請檢查網路後重新整理。', error); });
+      })();
+    </script>
+  </body>
+</html>
