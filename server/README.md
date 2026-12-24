@@ -2,7 +2,9 @@
 
 一間房 2～6 個人。伺服器負責判定碰撞、合車、撥人、救援、存點和全員合作的機關，每台電腦的畫面都以它為準。它同時提供網頁版，所以朋友只要開一個網址就能玩。
 
-需要 Node.js 22 以上。第一次使用先在 `server` 資料夾執行 `npm install`。
+需要 Node.js 22 以上。第一次使用先在 `server` 資料夾執行 `npm.cmd install`。
+
+Windows 的 PowerShell 預設會擋下 `npm`（訊息是「系統上已停用指令碼執行」），打 `npm.cmd` 就可以。下面的指令也一樣，被擋下時把 `npm` 換成 `npm.cmd`。
 
 ## 在自己的電腦啟動
 
@@ -15,7 +17,7 @@ node tools/web/build.mjs
 再到 `server` 資料夾啟動：
 
 ```powershell
-npm start
+npm.cmd start
 ```
 
 打開 `http://localhost:2567/`。多開幾個瀏覽器視窗，一個建房、其他的輸入房號，就能自己測連線。只想看玩法的話，首頁的「單機練習」有電腦隊友，也能直接從任何一段出發。
