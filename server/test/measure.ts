@@ -1,3 +1,4 @@
+import { Drive, IDLE, Role } from '../../assets/mine/scripts/sim/Cart';
 import { Fx, idOf } from '../../assets/mine/scripts/sim/Events';
 import { ROUTE } from '../../assets/mine/scripts/sim/Route';
 import { dice, fxName, Line, Player, World } from './world';
@@ -75,6 +76,37 @@ export function report(name: string, lines: Line[], seconds: number, games: numb
     const f = (v: number, d = 1, w = 5) => v.toFixed(d).padStart(w);
     console.log(`${name}（${n} 人）\n   位置差 cm：中位 ${f(row.p50)}　95% ${f(row.p95)}　99% ${f(row.p99)}　超過 0.5 m 的時間 ${f(diffs.filter((d) => d > 50).length / diffs.length * 100, 2)}%　車頭方向差：中位 ${f(quantile(turns, 0.5))}°　95% ${f(quantile(turns, 0.95))}°\n   撞擊、拉人、上下車、機關 ${impact.length} 件，兩邊差 ms：中位 ${f(row.hit, 0, 3)}　95% ${f(row.hit95, 0, 3)}｜揮拳起手 ${direct.length} 件：中位 ${f(quantile(direct, 0.5), 0, 3)}　95% ${f(quantile(direct, 0.95), 0, 3)}\n   只有一邊看到 ${alone.length}${alone.length ? `（${[...new Set(alone)].join('、')}）` : ''}　先播了但沒發生 ${ghosts}　校正 ${f(fixes / games / n / seconds * 60, 0, 1)} 次/分　領先 ${f(quantile(lead, 0.5), 0, 1)} ms、前搖 ${f(quantile(wind, 0.5), 0, 1)} 步　每人下行 ${f(bytes / time / 1024, 1, 1)} KB/s、上行每秒 ${f(sent / time, 0, 1)} 則　打開機關 ${far} 道`);
     return row;
+}
+
+/** 生命繩：有人一直開下橋，隊友過 0.1～0.55 秒才反應過來踩煞車。比對每台電腦看到的那一下拉扯，回傳力道不一樣或只有一邊看到的比例。 */
+export function tug(name: string, line: Line, games: number, seed: number) {
+    const stop = ROUTE.stops.findIndex((s) => s.name === '第 39 段'), apart: number[] = [];
+    let all = 0, off = 0;
+    for (let g = 0; g < games; g++) {
+        const w = setup(Array<Line>(4).fill(line), seed + g * 11, [], stop), rnd = dice(seed + g), diver = 1 + g % 3;
+        let next = 0, side = 1;
+        w.hands = w.hands.map((hand, i) => {
+            let seen = 0, wait = 0, was = -1, last: Drive = IDLE;
+            return (p, now) => {
+                const own = hand(p, now), { match } = p, { role } = match.carts[i], { s, yaw } = match.spots[i], out = match.roster.findIndex((j) => j !== i && match.carts[j].role === Role.HANG);
+                if (out !== was) { was = out; seen = now; wait = 100 + rnd() * 450; }
+                if (role === Role.HANG && i === diver && now > next) { next = now + 4000; side = -side; }
+                if (role !== Role.DRIVE) return own;
+                if (out >= 0) return now - seen > wait ? { ...IDLE, yaw: own.yaw, brake: true } : { ...last, yaw: own.yaw };
+                if (i === diver && match.work.tied && now > next && s > ROUTE.tasks[match.mine.done].start + 10) return { ...own, x: side, y: 0.4, yaw, brake: false };
+                return last = own;
+            };
+        });
+        w.run(40000);
+        for (const e of w.played[0]) if (e.event.type === Fx.YANK && e.t < w.now - 1500) for (const played of w.played.slice(1)) {
+            const o = played.find((x) => idOf(x.event) === idOf(e.event) && Math.abs(x.t - e.t) < 500);
+            all++;
+            if (o) apart.push(Math.abs(o.t - e.t));
+            if (!o || Math.abs(o.event.p - e.event.p) > 0.3) off++;
+        }
+    }
+    console.log(`生命繩的拉扯，${name}（4 人）：比對 ${all} 次，力道不一樣或只有一邊看到 ${off} 次（${(off / Math.max(1, all) * 100).toFixed(1)}%），時間差 95% ${quantile(apart, 0.95).toFixed(0)} ms`);
+    return all ? off / all : 1;
 }
 
 /** 斷訊、切分頁或睡眠一陣子再回來：多久之後大家又重合，回傳最久的一次 ms。 */

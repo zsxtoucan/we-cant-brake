@@ -646,7 +646,7 @@ const CASES: Record<string, () => string | void> = {
             const g = fling(onRope([20, 0.05], [17, edge]), 0, v, () => ({})), { match } = g, from = g.t, d0 = match.spots[1].d;
             let most = 0;
             g.run(4, (i, t) => { most = Math.max(most, match.spots[1].d - d0); return i ? hands(i, t - from) : { brake: true }; });
-            return { g, most, first: yanks(g)[0]?.p ?? 0, fell: g.log.some((e) => e.type === Fx.HANG && e.a === 1), saved: g.count(Fx.SAVED) > 0 };
+            return { g, most, first: yanks(g)[0]?.p ?? 0, when: (yanks(g)[0]?.t ?? 0) - from, fell: g.log.some((e) => e.type === Fx.HANG && e.a === 1), saved: g.count(Fx.SAVED) > 0 };
         };
         const speeds = [1.5, 6, 12].map((v) => pull(v, 3.4));
         said.push(`第一下 ${speeds.map((q) => q.first.toFixed(1)).join('、')} m/s，拖了 ${speeds.map((q) => q.most.toFixed(1)).join('、')} 公尺`);
@@ -656,6 +656,8 @@ const CASES: Record<string, () => string | void> = {
         check('離橋邊 2 公尺會被拖過去，但拉得回來', !pull(6, 2).fell);
         for (const edge of [0.5, 1]) check(`離橋邊 ${edge} 公尺、什麼都不做，會跟著掉下去`, pull(6, edge).fell);
         for (const late of [0, 0.3, 0.5]) check(`離橋邊 1 公尺，${late} 秒後踩煞車救得回來`, ((q) => !q.fell && q.saved)(pull(6, 1, (_i, t) => ({ brake: t >= late }))));
+        const [soon, last] = [0.2, 0.03].map((early) => pull(6, 3.4, (_i, t) => ({ brake: t >= speeds[1].when - early })).first / speeds[1].first);
+        check(`煞車要早一個前搖踩住才頂得住那一下，最後一刻才踩的不算（剩 ${soon.toFixed(2)}、${last.toFixed(2)} 倍）`, Math.abs(soon - 1 + TUNE.tieBrake) < 0.1 && last > 0.8);
         check('太晚踩就來不及', pull(6, 1, (_i, t) => ({ brake: t >= 1 })).fell);
         check('馬上往橋中央開也救得回來', !pull(6, 1, (_i, t) => (t < 0.6 ? { x: -1 } : { brake: true })).fell);
         return said.join('');

@@ -14,6 +14,8 @@ export class Knot {
     /** 前面、後面那段繩子拉直的那一刻，要把那邊的隊友扯多快 m/s。扯過就歸零，每次掉下去只算一次 */
     front = 0;
     back = 0;
+    /** 最近十步有沒有踩著煞車，一步一個位元，最新的在最低位 */
+    pedal = 0;
 }
 
 /** 掉出去最慢幾秒後，繩子一定會拉直；一邊拉直之後，另一邊最慢再過幾秒也會。衝力再小也記一點點，才知道那一段還沒拉直 */
@@ -116,7 +118,11 @@ export class Tie {
     step(dt: number) {
         const { match, knots, line } = this, { carts, work } = match;
         if (!work.tied) return;
-        for (const i of line) if (carts[i].role === Role.HANG) knots[i].since += dt;
+        for (const i of line) {
+            const { role, wantBrake } = carts[i], knot = knots[i];
+            if (role === Role.HANG) knot.since += dt;
+            knot.pedal = (knot.pedal * 2 + (wantBrake && role === Role.DRIVE ? 1 : 0)) % 1024;
+        }
         for (let k = 1, a = 0; k < line.length; k++) {
             if (!roped(carts[line[a]])) { a = k; continue; }
             if (!roped(carts[line[k]])) continue;
@@ -163,10 +169,12 @@ export class Tie {
             if (ahead) knot.front = 0; else knot.back = 0;
             knot.since = Math.max(knot.since, LATEST - NEXT);
             this.taut(j);
-            c.vx += x * jolt * keep;
-            c.vz += z * jolt * keep;
+            const left = this.knots[i].pedal >> Math.round(match.pace.wind / dt) & 1 ? 1 - TUNE.tieBrake : 1; // 看一個前搖以前有沒有踩煞車：消息一定傳到隊友的電腦了，大家看到的力道才會一樣
+            jolt *= left;
+            c.vx += x * jolt;
+            c.vz += z * jolt;
             c.measure();
-            match.fx(Fx.YANK, j, i, jolt * keep, keep, c.x + x * 0.9, c.y + 0.5, c.z + z * 0.9, jolt * keep > 0.8 ? clamp(jolt * keep / 5, 0, 1) : -1);
+            match.fx(Fx.YANK, j, i, jolt, left, c.x + x * 0.9, c.y + 0.5, c.z + z * 0.9, jolt > 0.8 ? clamp(jolt / 5, 0, 1) : -1);
         }
         const over = d - long, toward = c.vx * x + c.vz * z;
         if (over > 0) { // 自己還一直往前衝：繩子到底了，往外跑的速度被扯掉，人會繞著掉下去的地方往橋邊盪；踩住煞車時繩子只幫忙停下來

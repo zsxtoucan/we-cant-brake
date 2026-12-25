@@ -1,5 +1,5 @@
 import { ServerClock } from '../../assets/mine/scripts/net/ServerClock';
-import { recover, report } from './measure';
+import { recover, report, tug } from './measure';
 import { Line, LINES } from './world';
 
 // 每台電腦的畫面同步測試，全部在虛擬時間裡跑：node build/sync.mjs [每場秒數] [場數] [只跑名稱含這個字的] [亂數起點]
@@ -19,6 +19,9 @@ run('兩人', () => judge(report('兩人，台灣一般網路', all(2, LINES.台
 run('六人', () => judge(report('六人，台灣一般網路', all(6, LINES.台灣一般網路), seconds, games, seed)));
 run('一人在國外', () => report('一人在國外、三人在台灣', [LINES.台灣一般網路, LINES.跨國連線, LINES.台灣一般網路, LINES.無線網路不穩], seconds, games, seed));
 run('不同幀率', () => report('不同幀率：30、144、60', all(3, LINES.台灣一般網路), seconds, games, seed, [30, 144, 60]));
+run('生命繩', () => {
+    for (const [line, most] of [['台灣一般網路', 0.01], ['水豚大廳', 0.05]] as const) if (tug(line, LINES[line], games, seed) > most) { failed++; console.log(`   ✗ 超過標準：最多 ${most * 100}%`); }
+});
 run('斷訊', () => recover('網路斷 2 秒', LINES.台灣一般網路, (w, end) => { w.cut[1] = end; }, 2000));
 run('切分頁', () => recover('切分頁 5 秒', LINES.台灣一般網路, (w, end) => { w.clients[1].release(); w.frozen[1] = end; }, 5000));
 run('鎖螢幕', () => {
