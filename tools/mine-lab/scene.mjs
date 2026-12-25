@@ -384,14 +384,12 @@ const label = (name, at, text, size, { parent = content, anchor = [0.5, 0.5], al
 };
 if (DUO) {
     const two = (f) => [0, 1].map((i) => ref(f(i)));
-    const speeds = two((i) => label(`Speed${i + 1}`, [0, 0, 0], '0', 54, {})), modes = two((i) => label(`Mode${i + 1}`, [0, 0, 0], 'km/h', 17, {})), notes = two((i) => label(`Note${i + 1}`, [0, -250, 0], '', 26, {})), rears = two((i) => label(`Rear${i + 1}`, [0, -140, 0], '', 22, {})), marks = Array.from({ length: 10 }, (_, i) => ref(label(`Mark${i + 1}`, [0, 0, 0], '', 17, {}))); // 每個畫面五張名牌
-    const route = label('Route', [0, 306, 0], '', 17, { color: 0xfff5cd, outline: 3 }), gate = label('Gate', [0, 262, 0], '', 21, { color: 0xffd36b }), card = label('Card', [0, 230, 0], '', 31, { color: 0xffd36b }), cardText = label('CardText', [0, 200, 0], '', 19, { color: 0xfff5cd }), toast = label('Toast', [0, 260, 0], '', 28, { color: 0xfff5cd });
-    const status = label('Status', [-600, 330, 0], 'P2', 17, { anchor: [0, 1], align: 0, flags: 9, _left: 34, _top: 26 }), statsL = label('Stats', [600, 330, 0], 'FPS', 17, { anchor: [1, 1], align: 2, flags: 33, _right: 34, _top: 26 });
-    const count = label('Count', [0, 112, 0], '', 120, { outline: 8 }), mouse = label('MouseHint', [0, 236, 0], '', 20, { color: 0xfff5cd });
-    const help = label('Help', [0, -325, 0], 'WASD 駕駛', 15, { color: 0xfff5cd, outline: 2, flags: 12, anchor: [0, 0.5], align: 0, _left: 34, _bottom: 24 });
+    const speeds = two((i) => label(`Speed${i + 1}`, [0, 0, 0], '0', 54, {})), modes = two((i) => label(`Mode${i + 1}`, [0, 0, 0], 'km/h', 17, {})), marks = Array.from({ length: 10 }, (_, i) => ref(label(`Mark${i + 1}`, [0, 0, 0], '', 17, {}))); // 每個畫面五張名牌
+    const card = label('Card', [0, 230, 0], '', 46, { color: 0xfff5cd, outline: 5 }), toast = label('Toast', [0, 260, 0], '', 28, { color: 0xfff5cd });
+    const count = label('Count', [0, 112, 0], '', 120, { outline: 8 });
     const screens = comp(TYPE.SplitView, canvas, { cameras: [camera1, camera2].map(ref), layer: ref(splitLayer) });
     s[match].screens = ref(screens);
-    const hud = comp(TYPE.DuoHud, canvas, { match: ref(match), content: ref(content), panels: ref(graphics), speeds, modes, notes, rears, marks, route: ref(route), gate: ref(gate), card: ref(card), cardText: ref(cardText), toast: ref(toast), count: ref(count), mouse: ref(mouse), help: ref(help), status: ref(status), stats: ref(statsL) });
+    const hud = comp(TYPE.DuoHud, canvas, { match: ref(match), content: ref(content), panels: ref(graphics), speeds, modes, marks, card: ref(card), toast: ref(toast), count: ref(count) });
 
     // 觸控操作：外形由 TouchPad 畫在 paint 上，位置依畫面大小決定
     const brush = (parent) => comp('cc.Graphics', ui('Paint', parent, {}, [1280, 720]), { _customMaterial: null, _srcBlendFactor: 2, _dstBlendFactor: 4, _color: col(0xffffff), _lineWidth: 1, _strokeColor: col(0), _lineJoin: 2, _lineCap: 0, _fillColor: col(0xffffff), _miterLimit: 10 });
@@ -435,6 +433,13 @@ if (DUO) {
         match: ref(match), hud: ref(hud), paint: ref(paint), pages: [home, room, dialog, play, menuPage, plan].map(ref), nameBox, codeBox, create, trip, join, solo, back, homeNote: ref(homeNote), keys: ref(keys), expand: fill, outside,
         roomCode: ref(roomCode), copy, seatNames: rows.map((r) => ref(r[0])), seatStates: rows.map((r) => ref(r[1])), area: ref(area), areaLess, areaMore, from: ref(from), fromLess, fromMore, cruise: ref(cruise), cruiseLess, cruiseMore, ready, leave, roomNote: ref(roomNote),
         men: ref(men), menLess, menMore, zone: ref(zone), zoneLess, zoneMore, stop: ref(stop), stopLess, stopMore, glide: ref(glide), glideLess, glideMore, second, begin, cancel, title: ref(title), text: ref(text), main, side, menu, agree, menuNote: ref(menuNote), drills, again, wide, resume, quit, bind,
+    });
+
+    // 打開選單才看的資料：疊在選單的暗底上面，字才清楚
+    const facts = ui('Facts', canvas, {}, [1280, 720]), fact = (name, at, size, more) => ref(label(name, at, '', size, { parent: facts, ...more })); widget(facts, 45);
+    Object.assign(s[hud], {
+        facts: ref(facts), route: fact('Route', [0, 306, 0], 17, { color: 0xfff5cd, outline: 3 }), help: fact('Help', [0, -315, 0], 17, { color: 0xfff5cd, outline: 2, flags: 4, _bottom: 22 }),
+        status: fact('Status', [-600, 330, 0], 17, { anchor: [0, 1], align: 0, flags: 9, _left: 34, _top: 26 }), stats: fact('Stats', [600, 330, 0], 17, { anchor: [1, 1], align: 2, flags: 33, _right: 34, _top: 26 }),
     });
 } else {
 const dial = ui('Dial', content, { at: [500, -250, 0] }, [10, 10]); widget(dial, 36, { _right: 126, _bottom: 86 });

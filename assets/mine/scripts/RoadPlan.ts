@@ -1,6 +1,6 @@
 import { BOARDS, Carpenter, Coat, Dice, Floor, Line, PLANKS, spot, STEEL, Vec } from './Carpenter';
 import { decorate } from './Decor';
-import { divider, frameOff, gantry, lampPost, lintel, ribbon, vault } from './Mason';
+import { divider, frameOff, gantry, lampPost, lintel, mileSign, ribbon, vault } from './Mason';
 import { Course, FENCE, Look, Prop, Rail, Slab } from './sim/Course';
 import { Path, Spot } from './sim/Path';
 import { Arm, Blast, Current, Flow, Harm, Job, Mark, Route } from './sim/Layout';
@@ -339,6 +339,10 @@ export class RoadPlan {
         if (inside(0)) this.end(work, this.line(0.2, 0, 0, origin), 0.2);
         if (inside(path.length - 0.2)) this.end(work, this.line(path.length - 0.2, 0, 0, origin), path.length - 0.2);
         const goal = route.stops[route.stops.length - 1].s;
+        for (let n = 1; n * 1000 < goal - 50; n++) { // 走了多遠，看路邊的牌子就知道；前後挪幾公尺，避開礦區交界的大岩石，也不會被開過來時先看到的門架擋住
+            const s = [0, -4, 4, -8, 8, -12, 12, 16, 20].map((k) => n * 1000 + k).find((q) => !this.arches.some((a) => a > q - 11 && a < q + 1) && !route.areas.some((a) => Math.abs(a.s - q) < 10)) ?? n * 1000;
+            if (inside(s)) mileSign(work, { ...this.line(s, 0, 0, origin), u: [0, 1, 0] }, this.outer(s)[1] + 0.6, n);
+        }
         if (inside(goal + 4)) this.put(chunk, 'Finish', goal + 4, 0);
     }
 

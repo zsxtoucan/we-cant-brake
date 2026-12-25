@@ -47,6 +47,22 @@ export function pairSign(work: Carpenter, at: Line, high: number) {
     }
 }
 
+/** 每個數字亮哪幾段：由低位起是上、右上、右下、下、左下、左上、中 */
+const DIGITS = [0x3f, 0x06, 0x5b, 0x4f, 0x66, 0x6d, 0x7d, 0x07, 0x7f, 0x6f];
+
+/** 里程牌：立在路邊的一塊牌子，上面只有公里數。d 是柱子離中心線多遠。 */
+export function mileSign(work: Carpenter, at: Line, d: number, n: number) {
+    const digits = String(n).split('').map(Number), half = 0.55 * digits.length + 0.4, high = 3, put = (x0: number, x1: number, h: number, tall: number, out: number, col: Vec, round = 0.04) => work.bar(work.frame.paint, along(at, spot(at, d + x0, high + h), -out), along(at, spot(at, d + x1, high + h), -out), 0.12, tall, { up: at.u, col, round });
+    work.bar(work.frame.wood, spot(at, d, -3), spot(at, d, high), 0.34, 0.34, { up: at.f });
+    put(-half, half, 0, 1.9, 0.22, CREAM, 0.12);
+    put(-half + 0.12, half - 0.12, 0, 1.66, 0.27, ORANGE, 0.1);
+    digits.forEach((v, k) => {
+        const x = (k - (digits.length - 1) / 2) * 1.1, on = (bit: number) => DIGITS[v] >> bit & 1;
+        for (const [bit, h] of [[0, 0.52], [6, 0], [3, -0.52]]) if (on(bit)) put(x - 0.34, x + 0.34, h, 0.2, 0.33, DARK);
+        for (const [bit, dx, h] of [[1, 0.3, 0.26], [2, 0.3, -0.26], [4, -0.3, -0.26], [5, -0.3, 0.26]]) if (on(bit)) put(x + dx - 0.1, x + dx + 0.1, h, 0.62, 0.33, DARK);
+    });
+}
+
 /** 路邊的燈柱，side 是路的哪一側；回傳燈籠掛的位置。 */
 export function lampPost(work: Carpenter, at: Line, d: number, side: number): Vec {
     const g = work.frame.wood, out = d + side * 0.45;

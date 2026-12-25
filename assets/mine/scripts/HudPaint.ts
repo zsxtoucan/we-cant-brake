@@ -62,8 +62,8 @@ export function paintHeat(g: Graphics, cx: number, cy: number, heat: number, col
 
 /** 畫面底部的紅光：有東西從後面追上來。k 是多近 0～1。 */
 export function paintDread(g: Graphics, x0: number, x1: number, height: number, k: number) {
-    for (let i = 0; i < 6; i++) {
-        paint.set(250, 85, 79, 150 * k * (1 - i / 6) ** 1.6);
+    for (let i = 0; i < 9; i++) {
+        paint.set(235, 50, 60, 230 * Math.sqrt(k) * (1 - i / 9) ** 1.6);
         g.fillColor = paint;
         g.rect(x0, -height / 2 + i * 15, x1 - x0, 15);
         g.fill();
@@ -195,4 +195,95 @@ export function paintArrow(g: Graphics, x: number, y: number, size: number, side
     g.lineTo(x + side * size * 0.7, y + size * 0.7);
     g.lineTo(x + side * size * 0.7, y - size * 0.25);
     g.stroke();
+}
+
+/** 求救：一顆驚嘆號，外圈是還撐得住多久 0～1。 */
+export function paintAlarm(g: Graphics, x: number, y: number, r: number, left: number, color: Color) {
+    g.fillColor = color;
+    g.circle(x, y, r);
+    g.fill();
+    g.fillColor = WHITE;
+    g.roundRect(x - r * 0.13, y - r * 0.18, r * 0.26, r * 0.76, r * 0.12);
+    g.circle(x, y - r * 0.45, r * 0.16);
+    g.fill();
+    paintRing(g, x, y, r + 6, left, CREAM);
+}
+
+const KEY_LIP = new Color(150, 130, 120), INK = new Color(57, 41, 83);
+
+/** 一個鍵帽，按下去時往下沉、變成薄荷綠。回傳鍵面的中心高度。 */
+function keycap(g: Graphics, x: number, y: number, w: number, h: number, down: boolean) {
+    g.fillColor = PANEL; // 深色外框，雪地和岩漿上都看得清楚
+    g.roundRect(x - w / 2 - 5, y - h / 2 - 12, w + 10, h + 17, 14);
+    g.fill();
+    g.fillColor = KEY_LIP;
+    g.roundRect(x - w / 2, y - h / 2 - 7, w, h, 10);
+    g.fill();
+    if (down) y -= 5;
+    g.fillColor = down ? MINT : CREAM;
+    g.roundRect(x - w / 2, y - h / 2, w, h, 10);
+    g.fill();
+    g.lineWidth = 4;
+    g.strokeColor = INK;
+    return y;
+}
+
+/** 折線；points 是 x、y 交錯。 */
+function strokes(g: Graphics, x: number, y: number, size: number, ...lines: number[][]) {
+    for (const points of lines) for (let k = 0; k < points.length; k += 2) {
+        if (k) g.lineTo(x + points[k] * size, y + points[k + 1] * size);
+        else g.moveTo(x + points[k] * size, y + points[k + 1] * size);
+    }
+    g.stroke();
+}
+
+/** 互動鍵：空白鍵是長條，第二位玩家的 Enter 是折回來的箭頭。hold 是要一直按著。 */
+export function paintAct(g: Graphics, x: number, y: number, enter: boolean, hold: boolean, clock: number) {
+    const down = clock * 1.25 % 1 > (hold ? 0.3 : 0.62);
+    if (enter) strokes(g, x, keycap(g, x, y, 58, 42, down), 9, [1.3, 0.9, 1.3, -0.3, -1.3, -0.3], [-0.5, 0.5, -1.3, -0.3, -0.5, -1.1]);
+    else strokes(g, x, keycap(g, x, y, 156, 40, down), 9, [-2.6, 0.5, -2.6, -0.5, 2.6, -0.5, 2.6, 0.5]);
+}
+
+const WASD: [number, number, number[][]][] = [
+    [0, 52, [[-1, 1, -0.5, -1, 0, 0.5, 0.5, -1, 1, 1]]],
+    [-54, 0, [[-0.85, -1, 0, 1, 0.85, -1], [-0.5, -0.3, 0.5, -0.3]]],
+    [0, 0, [[0.75, 0.65, 0.35, 1, -0.35, 1, -0.75, 0.6, -0.55, 0.15, 0.55, -0.15, 0.75, -0.6, 0.35, -1, -0.35, -1, -0.75, -0.65]]],
+    [54, 0, [[-0.65, -1, -0.65, 1, 0.05, 1, 0.75, 0.45, 0.75, -0.45, 0.05, -1, -0.65, -1]]],
+];
+
+/** 開車的四個鍵：一動也不動的新玩家才看得到，往前那個一直在按。 */
+export function paintDrive(g: Graphics, x: number, y: number, clock: number) {
+    for (const [dx, dy, letter] of WASD) strokes(g, x + dx, keycap(g, x + dx, y + dy, 46, 42, dy > 0 && clock * 1.1 % 1 > 0.4), 9, ...letter);
+}
+
+/** 滑鼠：左鍵一閃一閃，點一下就能轉鏡頭。 */
+export function paintMouse(g: Graphics, x: number, y: number, clock: number) {
+    const w = 38, h = 56, on = clock * 1.4 % 1 > 0.5;
+    g.fillColor = PANEL;
+    g.roundRect(x - w / 2 - 12, y - h / 2 - 10, w + 24, h + 20, 24);
+    g.fill();
+    g.fillColor = CREAM;
+    g.roundRect(x - w / 2, y - h / 2, w, h, w / 2);
+    g.fill();
+    if (on) {
+        g.fillColor = ORANGE;
+        g.arc(x - 1.5, y + h / 2 - w / 2, w / 2 - 2, Math.PI / 2, Math.PI, true);
+        g.lineTo(x - w / 2 + 2, y + 4);
+        g.lineTo(x - 1.5, y + 4);
+        g.close();
+        g.fill();
+    }
+    g.lineWidth = 3;
+    g.strokeColor = INK;
+    strokes(g, x, y, 1, [0, h / 2, 0, 3], [-w / 2, 3, w / 2, 3]);
+}
+
+/** 有東西從後面追上來：畫面底部幾個往下的箭頭，越近越大、閃得越急。k 是多近 0～1。 */
+export function paintChase(g: Graphics, x: number, y: number, k: number, clock: number) {
+    const size = 14 + 14 * k, beat = Math.max(0, Math.sin(clock * (6 + 10 * k)));
+    for (const [wide, color] of [[14 + 6 * k, PANEL], [6 + 5 * k, beat > 0.5 ? WHITE : CREAM]] as const) for (const side of [-1, 0, 1]) {
+        g.lineWidth = wide;
+        g.strokeColor = color;
+        strokes(g, x + side * size * 3, y - 6 * beat, size, [-1, 0.5, 0, -0.5, 1, 0.5]);
+    }
 }

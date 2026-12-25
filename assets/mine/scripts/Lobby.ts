@@ -435,6 +435,7 @@ export class Lobby extends Component {
         this.open &&= page === Page.MENU;
         this.hud.covered = page === Page.HOME || page === Page.ROOM || page === Page.SOLO;
         this.hud.idle = page === Page.DIALOG || page === Page.MENU;
+        this.hud.asked = page === Page.MENU;
         match.setMenu(page !== Page.PLAY);
         if (page === Page.PLAY) platform.focusGame();
 

@@ -1,6 +1,6 @@
-import { gateNote, Words } from '../../assets/mine/scripts/GateNote';
-import { Cards, TIPS } from '../../assets/mine/scripts/Guide';
-import { areaAt, chaser, gathering, leashNote, lookAhead, plateNote, segmentAt } from '../../assets/mine/scripts/Lookout';
+import { gateNote } from '../../assets/mine/scripts/GateNote';
+import { Titles } from '../../assets/mine/scripts/Guide';
+import { areaAt, chaser, gapAhead, gathering, segmentAt } from '../../assets/mine/scripts/Lookout';
 import { narrate } from '../../assets/mine/scripts/Narrator';
 import { DRILLS, Practice } from '../../assets/mine/scripts/net/Practice';
 import { Bot, Guide, ROW } from '../../assets/mine/scripts/sim/Bot';
@@ -1441,47 +1441,41 @@ const CASES: Record<string, () => string | void> = {
     }])),
 
     介面文字全程都對() {
-        const words: Words = { act: '按住空白鍵', sides: ' A／D ', point: '按住空白鍵加 A W D ' }, names = ['小倉鼠', '小鴨', '小雞', '青蛙', '企鵝', '水豚'], all = new Map<string, Set<string>>(), titles = new Set<string>();
-        const add = (kind: string, text: string | undefined, most: number) => {
-            if (text === undefined) return;
-            check(`${kind}的文字不對：「${text}」`, text.trim() && !/undefined|NaN|null|\[object|Infinity|  |， |還要 0/.test(text));
-            check(`${kind}太長（${text.length} 個字）：「${text}」`, text.length <= most);
-            all.set(kind, (all.get(kind) ?? new Set()).add(text.replace(/\d+/g, '0')));
-        };
-        // 照著路線走完，每 0.1 秒把每個人看到的每一句話都檢查一遍
+        const names = ['小倉鼠', '小鴨', '小雞', '青蛙', '企鵝', '水豚'], notes = new Set<string>(), seen = new Set<string>(), jobs = new Set<string>();
+        let doors = 0, gaps = 0, chased = 0;
+        const read = (text: string) => { check(`文字不對：「${text}」`, text.trim() && !/undefined|NaN|null|\[object|Infinity|  /.test(text) && text.length <= 40); return text.replace(/\d+/g, '0'); };
+        // 照著路線走完，每 0.1 秒檢查一遍每個人的畫面；路上不能跳出任何說明，只有礦區的名字
         const watch = (h: Stage, limit: number) => {
-            const { match: m } = h, cards = new Cards(), told = { rules: m, names, mine: [0], online: true, lastEvent: '', say: (text: string) => { if (text) add('事件', text, 26); } };
+            const { match: m } = h, titles = new Titles(), told = { rules: m, names, mine: [0], lastEvent: '', say: (text: string) => check(`路上不該跳出文字：「${text}」`, false) };
             let tick = 0;
             h.until('走到終點', () => {
-                for (const e of m.events) for (const me of m.roster) { told.mine = [me]; narrate(told, e); }
-                add('紀錄', told.lastEvent || undefined, 40);
-                const s = m.carts[0].at, card = cards.step(m, s, DT, false);
-                if (card) { titles.add(card.title); add('大字卡', card.title, 16); add('大字卡說明', card.text || '－', 32); }
+                for (const e of m.events) for (const me of m.roster) { told.mine = [me]; narrate(told, e); if (told.lastEvent) notes.add(read(told.lastEvent)); }
+                const title = titles.step(m, m.carts[0].at, DT, false);
+                check('淡入淡出不對', titles.shown >= 0 && titles.shown <= 1 && !title === titles.area < 0);
+                if (title) seen.add(title);
                 if (tick++ % 6 === 0) for (const i of m.roster) {
-                    const note = gateNote(m, i, names, words);
-                    if (note) { add('機關', note.text, 30); check('進度與人數對不上', note.duties.length === m.roster.length && note.progress >= -1 && note.progress <= 1.001); }
-                    add('前方', lookAhead(m, i)?.text, 28);
-                    add('短繩', leashNote(m, i, names)?.text, 28);
-                    add('追趕', chaser(m, i)?.name, 8);
-                    add('踏板', plateNote(m, i) || undefined, 28);
-                    const door = gathering(m, i);
-                    check('集合的人不對', !door || door.away.every((j) => m.roster.includes(j)) && door.left >= 0 && door.left <= TUNE.dashCount);
+                    const note = gateNote(m, i), door = gathering(m, i), gap = gapAhead(m, i), far = chaser(m, i);
+                    if (note) { jobs.add(m.work.task!.name); check('進度與人數對不上', note.duties.length === m.roster.length && note.progress >= -1 && note.progress <= 1.001); }
+                    if (door) { doors++; check('集合的人不對', door.away.every((j) => m.roster.includes(j)) && door.left >= 0 && door.left <= TUNE.dashCount); }
+                    if (gap) { gaps++; check('前面沒有斷口', gap <= 38 && m.course.top(m.spots[i].s + gap, m.spots[i].d) === null); }
+                    if (far < Infinity) { chased++; check('追趕的距離不對', far >= 0); }
                     check('段落或礦區不對', segmentAt(m, m.carts[i].at).name && m.route.areas[areaAt(m, m.carts[i].at)]);
                 }
                 return m.shared === m.last;
             }, limit, (i) => h.think(i));
-            return told;
+            return m;
         };
         for (const n of [2, 3, 4]) watch(new Stage(n, 0, TRIAL), 300);
-        const told = watch(new Stage(4), 5400);
-        // 電腦隊友不會做、或很少遇到的事，也要說得對
-        const rare: [Fx, number, number?][] = [[Fx.KNOCK, 1, 1], [Fx.CLASP, 1], [Fx.CLASP, -1], [Fx.FLUNG, 1, -1], [Fx.NOFLING, -1, Refuse.TAIL], [Fx.NOFLING, 1, Refuse.SAFE], [Fx.NOFLING, 1, Refuse.REST], [Fx.ROPED, 1], [Fx.BOARD, 1], [Fx.SCOOP, 1], [Fx.JUMP, -1], [Fx.HOOK, 1], [Fx.UNHOOK, 1, 3], [Fx.SNAPPED, 1], [Fx.SLIP, 1], [Fx.SLIP, -1], [Fx.WRECK, 1], [Fx.WRECK, -1], [Fx.REJOIN, 1], [Fx.REJOIN, -1], [Fx.ENTER, -1], [Fx.LEAVE, -1]];
-        for (const [type, b, p = 0] of rare) for (const mine of [[0], [1], [2], [0, 1]]) { told.mine = mine; narrate(told, { type, a: 0, b, p, q: 0, x: 0, y: 0, z: 0, power: 0 }); }
-        check('每一段都有提醒，也沒有多寫', Object.keys(TIPS).sort().join() === [...new Set(ROUTES.flatMap((r) => r.segments.map((q) => q.name)))].sort().join());
-        const missed = [...ROUTES.flatMap((r) => r.areas.map((q) => q.name)), TRIAL.name, '一半', '公里'].filter((word) => ![...titles].some((t) => t.includes(word)));
-        check(`沒出現的大字卡：${missed.join('、')}`, !missed.length);
-        if (process.env.SHOW) for (const [kind, list] of all) console.log(`【${kind}】\n  ${[...list].join('\n  ')}`);
-        return [...all].map(([kind, list]) => `${kind} ${list.size} 種`).join('、');
+        const rules = watch(new Stage(4), 5400), missed = ROUTES.flatMap((r) => r.areas.map((q) => q.name)).filter((name) => !seen.has(name));
+        check(`沒出現的礦區名稱：${missed.join('、')}`, !missed.length);
+        check('每一種機關都要有進度', ROUTES.flatMap((r) => r.tasks).every((t) => jobs.has(t.name)));
+        check('集合、斷口與追趕都要遇到', doors && gaps && chased);
+        // 隊友進出要說是誰，自己進來不用說
+        const said: string[] = [], told = { rules, names, mine: [0], lastEvent: '', say: (text: string) => { said.push(read(text)); } }, tell = (type: Fx, a: number) => narrate(told, { type, a, b: -1, p: 0, q: 0, x: 0, y: 0, z: 0, power: 0 });
+        tell(Fx.ENTER, 0); tell(Fx.ENTER, 1); tell(Fx.LEAVE, 2);
+        check(`隊友進出說得不對：${said.join('、')}`, said.join() === '小鴨 加入了,小雞 離開了');
+        if (process.env.SHOW) console.log(`【紀錄】\n  ${[...notes].join('\n  ')}`);
+        return `路上沒有說明文字；礦區名稱 ${seen.size} 個、機關 ${jobs.size} 處、選單裡的紀錄 ${notes.size} 種`;
     },
 
     快照完整還原() {

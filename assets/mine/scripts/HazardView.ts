@@ -18,6 +18,8 @@ const PRESS = 5.6, HUNG = 8.2, TIP = 2.7, FALLING = 30, DROP = 14;
 const ROPE = 9;
 /** 門打開要多少時間：線路剛通電到規則認為打開，正好滑到底 */
 const OPEN = 0.5;
+/** 踏板的光線每隔幾公尺一節 */
+const WIRE = 3.6;
 /** 整條車道的危險（蒸氣、滾輪）比這個長；兩側用光條表示能不能走 */
 const LANE = 8;
 const DEG = 180 / Math.PI;
@@ -72,7 +74,7 @@ export class HazardView extends Component {
             ...route.blasts.map((q) => at(q.s, q.long, (rig) => this.blast(rig, q))),
             ...route.sweepers.map((q, k) => at(q.s, 2, (rig) => this.sweeper(rig, k))),
             ...route.currents.filter((q) => q.kind === Flow.SPIN).map((q) => ({ s0: q.s0, s1: q.s1, make: (rig: Rig) => this.disc(rig, q) })),
-            ...route.plates.map((q, k) => at(q.s, 2, (rig) => this.plate(rig, k))),
+            ...route.plates.map((q, k) => { const end = this.wired(k); return { s0: Math.min(q.s, end) - 2, s1: Math.max(q.s, end) + 2, make: (rig: Rig) => this.plate(rig, k) }; }),
             ...route.duos.map((q, k) => at(q.s, 3, (rig) => this.sensor(rig, k))),
             ...route.giants.map((q, k) => ({ s0: q.s0, s1: q.s1, make: (rig: Rig) => this.giant(rig, k) })),
             ...route.blocks.filter((b) => b.look === Prop.FLAP || b.look === Prop.SHUTTER).map((b) => at(b.s, 2, (rig) => this.gate(rig, b))),
@@ -198,16 +200,36 @@ export class HazardView extends Component {
         return () => disc.setRotationFromEuler(0, -(this.match.mine.clock - this.late) * side * DEG % 360, 0);
     }
 
+    /** 踏板的光線要鋪到哪裡：它控制的機器裡最遠的那一台，橋的話到橋頭；沒有就是踏板自己。 */
+    private wired(k: number) {
+        const { plates, slabs, sweepers, blasts, currents } = this.match.route, { s, group, guard } = plates[k], mine = (q: { group: number }) => group >= 0 && q.group === group;
+        const bridges = slabs.filter((b) => (guard >= 0 ? b.guard === guard : group >= 0 && b.power === group)).map((b) => (b.s0 > s ? b.s0 - 1 : b.s1 + 1));
+        return [...bridges, ...[...sweepers.filter(mine), ...blasts.filter(mine)].map((q) => q.s), ...currents.filter(mine).map((q) => (q.s0 + q.s1) / 2)].reduce((far, q) => (Math.abs(q - s) > Math.abs(far - s) ? q : far), s);
+    }
+
+    /** 踏板，還有一條從它通到機器的光線：沒踩時一節一節往機器那邊亮過去，踩住就從腳邊變綠。不用文字也看得出踩下去會動到什麼。 */
     private *plate(rig: Rig, k: number): Generator<void, Step> {
-        const { s, d, guard } = this.match.route.plates[k];
-        stand(rig.node, this.match.course.path, s, d, 0, true);
-        rig.add('PlateBase');
+        const { course } = this.match, { s, d, guard } = this.match.route.plates[k], end = this.wired(k), way = Math.sign(end - s), wires: { node: Node; far: number }[] = [];
+        for (let far = TUNE.plateRadius + 1.6; far < Math.abs(end - s); far += WIRE) {
+            if (course.top(s + way * far, d) === null) continue;
+            const node = rig.add('Bar');
+            stand(node, course.path, s + way * far, d, 0.03, true);
+            wires.push({ node, far });
+            if (wires.length % 5 === 0) yield;
+        }
+        stand(rig.add('PlateBase'), course.path, s, d, 0, true);
         const cap = rig.add('PlateCap');
-        let deep = 0;
+        let deep = 0, flow = 0;
         return (dt) => {
             const { match } = this, down = guard >= 0 && match.mine.raised >> guard & 1 || match.roster.some((i) => { const c = match.carts[i], at = match.spots[i]; return c.role === Role.DRIVE && c.grounded && Math.hypot(at.s - s, at.d - d) < TUNE.plateRadius; });
             deep += ((down ? 1 : 0) - deep) * (1 - Math.exp(-14 * dt));
-            cap.setPosition(0, -0.11 * deep, 0);
+            stand(cap, course.path, s, d, -0.11 * deep, true);
+            flow = down ? flow + dt * 60 : 0; // 綠光跑到幾公尺外了
+            for (const { node, far } of wires) {
+                const lit = flow > far;
+                this.paint(node, lit ? this.good : this.waiting);
+                node.setScale(lit || ((this.clock * 16 - far) % 26 + 26) % 26 < 4 ? 0.34 : 0.15, 1, WIRE * 0.66);
+            }
         };
     }
 

@@ -5,7 +5,7 @@ import { GateView } from './GateView';
 import { HazardView } from './HazardView';
 import { HitBurst } from './HitBurst';
 import { follow, home } from './Home';
-import { Ahead, chaser, lookAhead } from './Lookout';
+import { chaser, gapAhead } from './Lookout';
 import { MineStage } from './MineStage';
 import { narrate } from './Narrator';
 import { platform } from './Platform';
@@ -82,10 +82,8 @@ export class DuoMatch extends Component {
     message = '';
     /** 最近一次互動的數據，調校用 */
     lastEvent = '尚無互動';
-    /** 每個畫面的那位玩家前面有什麼要小心的 */
-    readonly ahead: (Ahead | null)[] = [null, null];
-    /** 有什麼從後面追上來 */
-    readonly behind: ReturnType<typeof chaser>[] = [null, null];
+    /** 每個畫面的那位玩家，後面追上來的東西離多遠 */
+    readonly behind = [Infinity, Infinity];
     /** 手指推著的方向、煞車、超載與按著機關，由 TouchPad 寫入 */
     readonly pad = { x: 0, y: 0, brake: false, hold: false, turbo: false };
 
@@ -350,18 +348,18 @@ export class DuoMatch extends Component {
         });
     }
 
-    /** 看看前面有什麼，並依現在的情況把鏡頭拉遠或抬高。 */
+    /** 看看前面有沒有斷口、後面有沒有東西追上來，並依現在的情況把鏡頭拉遠或抬高。 */
     private frame() {
         const { carts, screens, stage, rules } = this, { crew, work } = rules, split = screens.mode === 0;
         stage.chases.forEach((c, pane) => {
             const i = this.who(pane), { state, node } = carts[i], { role } = state, p = node.worldPosition;
-            this.ahead[pane] = this.behind[pane] = null;
+            this.behind[pane] = Infinity;
             if (!c.node.active || !state.here) return;
             const near = crew.men.some((m, j) => m.hang > 0 && (j === i || Vec3.distance(carts[j].node.worldPosition, p) < 13)), gate = work.carrying || work.busy(i) ? 2 : work.calm(state) ? 1 : 0;
             const tall = crew.riders(role === Role.RIDE ? crew.men[i].host : i).length, doomed = rules.team.doom > 0 && !platform.steady;
-            const ahead = this.ahead[pane] = lookAhead(rules, i);
+            const gap = gapAhead(rules, i);
             this.behind[pane] = chaser(rules, i);
-            c.pit = ahead?.gap ? clamp(1 - (ahead.far - 4) / 16, 0, 1) : 0;
+            c.pit = gap ? clamp(1 - (gap - 4) / 16, 0, 1) : 0;
             c.extraDistance = (split ? 0.9 : 0) + (gate ? gate * 1.7 : rules.pair(i) ? 1.1 : role === Role.FOOT ? -1.4 : 0) + tall * TALL + (doomed ? DOOM : 0);
             c.extraFov = split ? 7 : 0;
             c.extraRise = Math.max(near ? 2.4 : gate * 1.3, tall && clamp(this.road.plan.headroom(state.at - TRAIL, TRAIL + 3 + state.speed * 0.35) - EYE - tall * EYE_MORE, 0, 0.7 + tall * TALL_RISE)); // 看得到崖下的隊友、看得到大家的工作位、從整疊人的上面看得到路
@@ -417,6 +415,5 @@ export class DuoMatch extends Component {
     setBot(on: boolean) {
         this.practice.botOn = on;
         this.assign();
-        this.say(on ? '第二台車交給電腦' : 'P2 加入：方向鍵、右 Shift、Enter、N／M 撥人', 2);
     }
 }
