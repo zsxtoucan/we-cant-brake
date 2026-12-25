@@ -1,5 +1,5 @@
 import { ServerClock } from '../../assets/mine/scripts/net/ServerClock';
-import { quantile, recover, report, revive, tug } from './measure';
+import { hooks, quantile, recover, report, revive, tug } from './measure';
 import { dice, Line, LINES } from './world';
 
 // 每台電腦的畫面同步測試，全部在虛擬時間裡跑：node build/sync.mjs [每場秒數] [場數] [只跑名稱含這個字的] [亂數起點]
@@ -30,6 +30,12 @@ run('復活', () => {
     for (const [line, most] of [['台灣一般網路', 5], ['大廳順暢時', 8], ['水豚大廳', 20]] as const) {
         const r = revive(line, LINES[line], games, seed);
         if (r.p95 > most || r.swing95 > most || r.hit95 > 35 || r.alone > 0.02 || r.kinds < 5) { failed++; console.log(`   ✗ 超過標準：95% 的時間位置差、頭上的人晃動差都在 ${most} cm 以內、時間差 35 ms 以內、只有一邊看到的不超過 2%，而且敲頭、扣上、跳回、甩開、解開都要出現過`); }
+    }
+});
+run('鬆鉤', () => {
+    for (const [line, most] of [['台灣一般網路', 0.01], ['大廳順暢時', 0.02], ['水豚大廳', 0.05]] as const) {
+        const r = hooks(line, LINES[line], games, seed);
+        if (r.all < 60 || r.alone > most || r.late > 35 || r.kinds < 3) { failed++; console.log(`   ✗ 超過標準：時間差 35 ms 以內、只有一邊看到的不超過 ${most * 100}%`); }
     }
 });
 run('斷訊', () => recover('網路斷 2 秒', LINES.台灣一般網路, (w, end) => { w.cut[1] = end; }, 2000));

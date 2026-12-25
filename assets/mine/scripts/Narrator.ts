@@ -30,7 +30,7 @@ export function narrate(game: Audience, { type, a, b, p, q }: GameEvent) {
     switch (type) {
         // ---------- 互撞 ----------
         case Fx.MISS: if (mine) say('揮空！靠近前面那台車', 0.7, 0); break;
-        case Fx.COUPLED: if (mine) say('已合車！反向拉開再撥', 0.9); break;
+        case Fx.COUPLED: if (mine) say('被磁力吸住了！開出去才分得開', 0.9); break;
         case Fx.PEACE: if (mine) say('這裡要一起合作，先別動手', 0.9); break;
         case Fx.HIT:
             note(`撥人　側向 ${kmh(q)} km/h`);
@@ -47,8 +47,9 @@ export function narrate(game: Audience, { type, a, b, p, q }: GameEvent) {
         case Fx.BOWL: if (either) say('哎唷！看路啊', 0.9); break;
         case Fx.JOIN:
             note(p ? `迎頭合車　靠近 ${kmh(q)} km/h` : '合車');
-            if (either) say(p ? '煞不住啦！撞成雙人車！' : '撞成雙人車！各往外拉就會彈開', 1.8);
+            if (either) say(p ? '煞不住啦！撞成雙人車！' : '撞成雙人車！', 1.2);
             break;
+        case Fx.PART: note(p ? `鬆鉤　${name(p - 1)} 按的` : '自動鬆鉤'); break; // 看得到鉤子張開、彈簧縮回去，不用再講
         case Fx.SNAP: note(`拉扯分離　${TUNE.tugTime} 秒`); if (either) say('啪！各走各的', 1.1); break;
         case Fx.HOOK: if (either) say(mine ? `鉤住 ${name(b)} 了！繃緊時放手會被甩出去` : `${name(a)} 從後面鉤住你了！`, 1.4); break;
         case Fx.UNHOOK: if (either) say(mine && p > 2 ? '放手！甩出去！' : '拖繩解開了', 0.9); break;

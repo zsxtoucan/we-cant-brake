@@ -63,7 +63,8 @@ export class Human {
             d.yaw += this.turn / 60;
             if (Math.abs(turnTo(facing, d.yaw)) > 1.1) this.turn = -Math.sign(turnTo(facing, d.yaw)) * Math.abs(this.turn);
         }
-        if (bond && now % 4000 > 2600) { // 合車一陣子後各往外拉，才會有分開的情況
+        if (bond && !bond.free && rnd() < 0.006) return { ...d, punch: 1 }; // 偶爾按一下鬆鉤
+        if (bond && now % 4000 > 2600) { // 合車一陣子後各往外拉，才會有彈開的情況
             const o = match.outward(this.me), c = Math.cos(d.yaw), s = Math.sin(d.yaw);
             return { ...d, x: o.x * c + o.z * s, y: o.x * s - o.z * c, brake: false, punch: 0, act: false };
         }

@@ -170,6 +170,20 @@ export function paintRing(g: Graphics, x: number, y: number, r: number, t: numbe
     g.stroke();
 }
 
+/** 一對車鉤：open 是張開、兩邊分得開；不是就扣在一起。 */
+export function paintHook(g: Graphics, x: number, y: number, size: number, color: Color, open: boolean) {
+    const r = size * 0.42, gap = open ? size * 0.62 : size * 0.2;
+    g.lineWidth = Math.max(4, size * 0.24);
+    g.strokeColor = color;
+    for (const side of [-1, 1]) { // 左邊的開口朝右、右邊的開口朝左，各帶一截車鉤桿
+        const cx = x + side * gap, tilt = open ? 0.5 : 0, from = side < 0 ? Math.PI * 0.35 + tilt : Math.PI * 1.35 + tilt, turn = Math.PI * 1.3;
+        g.arc(cx, y, r, from, from + turn, true);
+        g.moveTo(cx + side * r, y);
+        g.lineTo(cx + side * (r + size * 0.5), y);
+    }
+    g.stroke();
+}
+
 /** 往左上（side -1）或右上（side 1）的箭頭。用畫的，因為有些平板會把箭頭文字換成彩色圖示。 */
 export function paintArrow(g: Graphics, x: number, y: number, size: number, side: number) {
     g.lineWidth = Math.max(5, size * 0.3);

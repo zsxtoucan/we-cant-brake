@@ -133,6 +133,8 @@ export class CartVisual extends Component {
     private rise = 0;
     /** 往左歪幾度；最後一次轉彎時往哪一側翻 */
     private tilt = 0;
+    /** 正在和隊友擦來擦去，抖得多厲害 0～1 */
+    private rub = 0;
     outward = 1;
     private rolling = false;
     private wheelTurn = 0;
@@ -233,6 +235,12 @@ export class CartVisual extends Component {
         if (stage >= LUMPS.length + 2) this.dizzy = 1.5;
     }
 
+    /** 和隊友擦到：車身抖、人往另一邊晃。dir 是隊友在哪一側（-1 左、1 右）；擦著的時候每一幀都會呼叫。 */
+    graze(dir: number) {
+        if (this.rub < 0.35) { this.seatRoll.v += dir * 95; this.headRoll.v += dir * 120; this.hatRoll.v -= dir * 150; this.hatLift.v += 0.5; }
+        this.rub = 1;
+    }
+
     /** 全隊都掉下去時，最後一個人的帽子慢半拍才掉；false 是好好戴著。 */
     dropHat(on: boolean) {
         this.lost = on ? Math.max(0, this.lost) : -1;
@@ -285,7 +293,8 @@ export class CartVisual extends Component {
         this.rolling = flip > 0;
         const edge = tip > 0 ? 1 : math.clamp01(risk / TUNE.flipRisk), aim = Math.sign(turn) * Math.min(ROLL_MOST, Math.abs(turn) * ROLL) * (1 - edge) + this.outward * LIFT * edge;
         this.tilt += ((flip > 0 ? this.outward * LIFT : aim) - this.tilt) * (1 - Math.exp(-(edge > 0 ? 18 : 9) * dt));
-        const a = Math.abs(this.tilt) / DEG, out = Math.sign(this.tilt) * (1 - u), shake = cart.surge > 0 ? 1.5 : cart.turbo ? 0.4 + cart.heat * 0.7 : 0;
+        const a = Math.abs(this.tilt) / DEG, out = Math.sign(this.tilt) * (1 - u), shake = Math.max(cart.surge > 0 ? 1.5 : cart.turbo ? 0.4 + cart.heat * 0.7 : 0, this.rub * 1.3);
+        this.rub = Math.max(0, this.rub - dt * 5);
         const x = -out * (WHEEL_X * (1 - Math.cos(a)) + PIVOT * Math.sin(a)), up = (WHEEL_X * Math.sin(a) - PIVOT * (1 - Math.cos(a))) * (1 - u) + Math.abs(Math.sin(this.clock * 61)) * 0.022 * shake;
         // 被撞飛：先往飛出去的方向側傾；撞得夠重就原地轉一圈，被撥開只甩一下車尾
         let spin = 0, lean = 0, nose = 0;

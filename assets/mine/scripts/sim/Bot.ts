@@ -232,7 +232,7 @@ export class Bot {
         const gate = !!task && at.s > task.from - 4 && !work.tied;
         if (gate || this.queue(match, out)) {
             if (gate) this.gate(match, task!, out);
-            this.jam = !work.busy(this.me) && me.speed < 0.3 && !out.brake && Math.hypot(out.x, out.y) > 0.3 ? this.jam + dt : 0; // 被停著的車擋住：倒退一下再繞過去
+            this.jam = !work.busy(this.me) && me.speed < 0.6 && !out.brake && Math.hypot(out.x, out.y) > 0.3 ? this.jam + dt : 0; // 被停著的車擋住：倒退一下再繞過去
             if (this.jam > 1.6) { this.jam = 0; this.back = 0.8; }
         } else this.cruise(match, dt, out);
         this.punch(match, out);
@@ -541,7 +541,7 @@ export class Bot {
     /** 合車一陣子後，在寬的地方各往外拉開；前面太窄、整台車過不去時，一前一後拉開。 */
     private split(match: Match, out: Drive) {
         const bond = match.pair(this.me), at = match.spots[this.me];
-        if (!bond || bond.age < 3) return false;
+        if (!bond || bond.age < 1) return false;
         const { s, d } = match.spots[bond.left], guide = this.guide = Guide.of(match, s, this.guide), next = guide.plan(this.lane);
         let wide = true, tight = false, solid = true;
         for (let r = guide.row(s) - 7; r < guide.row(s) + 8; r++) if (r < 0 || r >= guide.rows || guide.loose[r] || !guide.clear[clamp(r, 0, guide.rows - 1) * COLS + clamp(Math.round(d) + SIDE, 0, COLS - 1)] && r < guide.row(s)) solid = false;

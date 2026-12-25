@@ -4,7 +4,7 @@ export enum Fx {
     SWING,
     /** a 揮空／a 撥中 b／並排時 a 用車身側撞 b：p 方向、q 側向速度 */
     MISS, HIT, RAM,
-    /** a 已經合車，不能撥／a 在機關的工作區，不能撥 */
+    /** a 被磁力吸著合車，鬆不開／a 在機關的工作區，不能撥 */
     COUPLED, PEACE,
     /** a 從後面／從旁邊撞上 b：p 靠近速度、q 被撞的車的速度 */
     CRASH, SWIPE,
@@ -68,6 +68,8 @@ export enum Fx {
     LEASH, FREED,
     /** 護網把 a 彈回路上，車還在 */
     NET,
+    /** 雙人車平順分開，a 在左、b 在右：p 是哪一位按的，從 1 算起；時間到自己鬆開是 0 */
+    PART,
 }
 
 export const RESET_ASKED = 0, RESET_PAIR = 1, RESET_FELL = 2, RESET_ALL = 3;

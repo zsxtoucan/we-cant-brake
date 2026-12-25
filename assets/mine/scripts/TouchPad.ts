@@ -1,7 +1,7 @@
 import { _decorator, Component, EventTouch, Graphics, input, Input, Label, screen, UITransform, Vec2 } from 'cc';
 import { DuoMatch } from './DuoMatch';
 import { offFocusLost, onFocusLost } from './FocusLost';
-import { CORAL, DIAL_R, DIAL_X, DIAL_Y, GREEN, MINT, ORANGE, paintArrow, paintRing, paintRound, paintStick, PLUM, setText } from './HudPaint';
+import { CORAL, DIAL_R, DIAL_X, DIAL_Y, GREEN, MINT, ORANGE, paintArrow, paintHook, paintRing, paintRound, paintStick, PLUM, setText, WHITE } from './HudPaint';
 import { platform } from './Platform';
 import { clamp, Role } from './sim/Cart';
 import { Job as Kind } from './sim/Layout';
@@ -174,10 +174,11 @@ export class TouchPad extends Component {
         };
         this.spots.push({ job: Job.BRAKE, x, y, r: DIAL_R * 0.86 }); // 外觀就是速度表，由 DuoHud 畫
         if (atop || cart.role === Role.DRIVE && !work.calm(cart)) { // 一起操作機關的地方不能撥人；敲頭只是好玩，隨時可以
-            const aim = !atop && ready >= 1 && !rules.pair(i) && rules.aim(i) >= 0;
-            for (const label of [this.left, this.right]) setText(label, atop ? '敲' : '撥');
+            const bond = atop ? null : rules.pair(i), aim = !atop && ready >= 1 && !bond && rules.aim(i) >= 0;
+            for (const label of [this.left, this.right]) setText(label, atop ? '敲' : bond ? '' : '撥');
             for (const [job, label, angle, side] of [[Job.LEFT, this.left, 180, -1], [Job.RIGHT, this.right, 143, 1]] as const) {
                 const s = button(job, label, angle, aim ? beat : 1, aim ? ORANGE : PLUM);
+                if (bond) { paintHook(g, s.x, s.y, s.r * 0.62, bond.free ? MINT : WHITE, !bond.magnet); continue; } // 合著的時候，兩個按鈕都是鬆鉤；被磁力吸著鬆不開
                 paintArrow(g, s.x, s.y + s.r * 0.3, s.r * 0.36, side);
                 paintRing(g, s.x, s.y, s.r + 5, ready, ready >= 1 ? MINT : ORANGE);
                 label.node.setPosition(s.x, s.y - s.r * 0.36);

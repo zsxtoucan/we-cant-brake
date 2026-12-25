@@ -5,7 +5,7 @@ import { narrate } from '../../assets/mine/scripts/Narrator';
 import { DRILLS, Practice } from '../../assets/mine/scripts/net/Practice';
 import { Bot, Guide, ROW } from '../../assets/mine/scripts/sim/Bot';
 import { Drive, IDLE, Role } from '../../assets/mine/scripts/sim/Cart';
-import { Course, Prop } from '../../assets/mine/scripts/sim/Course';
+import { Course, Look, Prop } from '../../assets/mine/scripts/sim/Course';
 import { Fx } from '../../assets/mine/scripts/sim/Events';
 import { Cruise, Match, SEATS } from '../../assets/mine/scripts/sim/Match';
 import { Refuse } from '../../assets/mine/scripts/sim/Hook';
@@ -103,6 +103,27 @@ class Stage {
         c.vz = at.fz * v;
         c.measure();
         return this;
+    }
+
+    /** 讓第 i 位馬上再多往右這麼快（負的是往左）。 */
+    nudge(i: number, v: number) {
+        const { match } = this, c = match.carts[i], at = match.spots[i];
+        c.vx += at.rx * v;
+        c.vz += at.rz * v;
+        c.measure();
+        return this;
+    }
+
+    /** 左邊的第 i 位和右邊的第 j 位並排著，用剛好會合車的速度靠過去。 */
+    couple(i: number, j: number) {
+        this.nudge(i, 1.5).nudge(j, -1.5);
+        this.until('合車', () => this.match.pair(i)?.locked && this.match.mate(i) === j, 1);
+        return this;
+    }
+
+    /** 事情發生在第幾秒；沒發生過就是 -1。 */
+    when(type: Fx) {
+        return this.log.find((e) => e.type === type)?.t ?? -1;
     }
 
     where() {
@@ -328,16 +349,16 @@ const CASES: Record<string, () => string | void> = {
 
     第三台車撞上雙人車() {
         const g = new Stage(3), { match } = g;
-        const join = () => { g.put([FLAT - 18, -1.1], [FLAT - 18, 1.1], [FLAT - 38, 0]); g.until('合車', () => match.pair(0)?.locked && match.mate(0) === 1, 3, (i) => ({ x: i === 0 ? 0.4 : i === 1 ? -0.4 : 0 })); };
-        join();
-        g.run(4, (i) => ({ y: i === 2 ? (match.carts[2].speed < 3 ? 1 : 0) : 0 }));
+        const join = (far: number) => g.put([FLAT - 18, -1.2], [FLAT - 18, 1.2], [FLAT - 18 - far, 0]).couple(0, 1);
+        join(6);
+        g.run(2, (i) => ({ y: i === 2 ? (match.carts[2].speed < 3 ? 1 : 0) : 0 }));
         check('輕輕靠上不會三台扣在一起', match.mate(0) === 1 && !match.pair(2));
-        join();
+        join(16);
         const hit = g.until('撞上', () => g.log.some((e) => (e.type === Fx.CRASH || e.type === Fx.SWIPE) && e.a === 2), 4, (i) => ({ y: i === 2 ? 1 : 0 }));
         g.run(0.1);
         const [a, b, c] = match.carts;
         check(`兩台一起被推出去（${a.speed.toFixed(1)}、${b.speed.toFixed(1)}），後車慢下來（${c.speed.toFixed(1)}）`, hit > 0 && match.mate(0) === 1 && a.speed > 4 && Math.abs(a.speed - b.speed) < 1 && c.speed < 8);
-        join();
+        join(20);
         match.put(2, FLAT - 21.6, -1.1);
         g.step((i) => ({ punch: i === 2 ? 1 : 0 }));
         g.run(0.3);
@@ -346,11 +367,108 @@ const CASES: Record<string, () => string | void> = {
 
     兩組車鉤同時存在() {
         const g = new Stage(6), { match } = g;
-        g.put([FLAT - 30, -8], [FLAT - 30, -5.8], [FLAT - 30, -1.1], [FLAT - 30, 1.1], [FLAT - 30, 6], [FLAT - 30, 8.2]);
-        g.until('三組都合起來', () => match.bonds.every((b) => b.locked), 3, (i) => ({ x: i % 2 ? -0.4 : 0.4 }));
+        g.put([FLAT - 30, -8.2], [FLAT - 30, -5.8], [FLAT - 30, -1.2], [FLAT - 30, 1.2], [FLAT - 30, 5.8], [FLAT - 30, 8.2]);
+        for (const i of range(6)) g.nudge(i, i % 2 ? -1.5 : 1.5);
+        g.until('三組都合起來', () => match.bonds.every((b) => b.locked), 1);
         check('各自的隊友', [1, 0, 3, 2, 5, 4].every((j, i) => match.mate(i) === j));
         g.until('中間那組拉開', () => !match.pair(2), 2, (i) => ({ x: i === 2 ? -1 : i === 3 ? 1 : 0 }));
         check('別組不受影響', match.mate(0) === 1 && match.mate(4) === 5 && g.count(Fx.SNAP) === 1);
+    },
+
+    輕輕擦到只會滑開() {
+        const out: string[] = [];
+        for (const v of [6, 12.5]) for (const side of [0.5, 1.2, 1.9]) {
+            const g = new Stage(2), { match } = g;
+            g.put([FLAT - 30, -1.13], [FLAT - 30, 1.13]).speed(0, v).speed(1, v).nudge(0, side);
+            let slow = 99;
+            g.run(1, () => { slow = Math.min(slow, match.carts[0].speed); return { y: 1 }; });
+            const [a, b] = match.spots, apart = b.d - a.d;
+            check(`${v} m/s 並排、用 ${side} m/s 靠過去：沒有黏住也沒有撞飛，速度剩 ${slow.toFixed(1)}，隔 ${apart.toFixed(2)} 公尺`, g.count(Fx.JOIN) + g.count(Fx.CRASH) + g.count(Fx.SWIPE) === 0 && slow > v * 0.97 && apart > 2.3);
+            out.push(apart.toFixed(1));
+        }
+        const g = new Stage(2);
+        g.put([FLAT - 30, -1.2], [FLAT - 30, 1.2]).couple(0, 1);
+        const f = new Stage(2);
+        f.put([FLAT - 30, -1.2], [FLAT - 30, 1.2]).nudge(0, 6).run(0.4);
+        check('快一點就合車，再快就撞飛', g.count(Fx.JOIN) === 1 && f.count(Fx.JOIN) === 0 && f.count(Fx.SWIPE) + f.count(Fx.CRASH) === 1);
+        return `一秒後隔 ${out.join('、')} 公尺`;
+    },
+
+    合車之後怎麼分開() {
+        const pair = (v = 0, s = FLAT - 46) => { const g = new Stage(3).put([s, -1.2], [s, 1.2], [s - 60, 0]).couple(0, 1); g.speed(0, v).speed(1, v).log.length = 0; return g; };
+        const time = (g: Stage, hands: Hands, most = 4) => g.until('分開', () => !g.match.pair(0), most, hands);
+        const said: string[] = [];
+        for (const [name, hands] of [['各按 A、D', (i: number) => ({ x: i ? 1 : -1 })], ['邊踩油門邊往外', (i: number) => ({ x: i ? 1 : -1, y: 1 })], ['一前一後', (i: number) => ({ y: i ? -1 : 1 })]] as [string, (i: number) => Partial<Drive>][]) {
+            const g = pair(), t = time(g, (i) => (i < 2 ? hands(i) : { brake: true }));
+            check(`${name}：${t.toFixed(2)} 秒彈開`, t > TUNE.tugTime - 0.05 && t < TUNE.tugTime + 0.1 && g.count(Fx.SNAP) === 1);
+        }
+        for (const [name, who] of [['左邊按', [0]], ['右邊按', [1]], ['同一瞬間都按', [0, 1]]] as [string, number[]][]) {
+            const g = pair(12), { match } = g, { fx, fz } = match.spots[0];
+            g.step((i) => ({ y: 1, punch: who.includes(i) ? 1 : 0 }));
+            check('一按鉤子就亮', match.pair(0)!.free > 0 && match.pair(0)!.by === who[0] + 1);
+            const t = time(g, () => ({ y: 1 })), [a, b] = match.carts, ahead = [a, b].map((c) => c.vx * fx + c.vz * fz);
+            check(`${name}：${t.toFixed(2)} 秒分開，前進 ${ahead.map((x) => x.toFixed(1)).join('、')}`, t < 0.45 && ahead.every((x) => x > 11.5) && a.bounced + b.bounced === 0);
+            g.run(1.2, () => ({ y: 1 }));
+            check(`只分開一次，也沒有打到人（${g.log.map((e) => Fx[e.type]).join(' ')}）`, g.count(Fx.PART) === 1 && g.count(Fx.SNAP) + g.count(Fx.SWING) + g.count(Fx.HIT) + g.count(Fx.MISS) === 0 && g.log.find((e) => e.type === Fx.PART)!.p === who[0] + 1);
+            said.push(`${name} ${t.toFixed(2)}`);
+        }
+        const idle = pair(8), t = time(idle, (i) => ({ y: 1, brake: i > 1 }));
+        check(`沒人動手 ${t.toFixed(2)} 秒自己鬆開`, Math.abs(t + 0.5 - TUNE.holdTime) < 0.5 && idle.count(Fx.PART) === 1 && idle.log.find((e) => e.type === Fx.PART)!.p === 0);
+        const busy = pair(), pulling = time(busy, (i) => ({ x: i ? 1 : -1, y: 1, punch: i === 0 && busy.match.pair(0)!.tug > 0.68 ? 1 : 0 }));
+        check(`快彈開的時候再按也只會彈開（${pulling.toFixed(2)}）`, busy.count(Fx.SNAP) === 1 && busy.count(Fx.PART) === 0);
+        return `${said.join('、')} 秒；沒人動手 ${t.toFixed(1)} 秒`;
+    },
+
+    分開之後不會馬上又黏上() {
+        const g = new Stage(3), { match } = g;
+        g.put([FLAT - 46, -1.2], [FLAT - 46, 1.2], [FLAT - 46, 9]).couple(0, 1);
+        g.step((i) => ({ punch: i === 0 ? 1 : 0 }));
+        g.until('分開', () => !match.pair(0), 1);
+        const from = g.t;
+        check('兩邊都記得剛和誰分開', match.carts[0].ex === 2 && match.carts[1].ex === 1 && match.carts[2].ex === 0);
+        while (g.t - from < TUNE.partRest - 0.1) { match.carts[0].immune = match.carts[1].immune = 0; g.step((i) => ({ x: i === 0 ? 0.35 : i === 1 ? -0.35 : 0 })); }
+        check(`${TUNE.partRest} 秒內不會又黏上`, g.count(Fx.JOIN) === 1 && !match.pair(0));
+        g.run(0.3);
+        check('時間到就忘了', match.carts[0].ex + match.carts[1].ex + match.carts[0].shy + match.carts[1].shy === 0);
+        g.put([FLAT - 46, -1.2], [FLAT - 46, 1.2], [FLAT - 46, 9]).couple(0, 1);
+        check('之後照樣合得起來', !!match.pair(0));
+        g.step((i) => ({ punch: i === 0 ? 1 : 0 }));
+        g.until('分開', () => !match.pair(0), 1);
+        match.put(2, match.spots[1].s, match.spots[1].d + 2.4);
+        const c = match.carts[2];
+        c.vx = match.carts[1].vx; c.vz = match.carts[1].vz; c.measure();
+        g.nudge(2, -3);
+        g.until('可以馬上和別人合車', () => match.mate(1) === 2, 0.6);
+    },
+
+    合車時懸在外面的人不會被丟下去() {
+        const at = ROUTE.slabs.find((q) => q.look === Look.BRIDGE && !q.left && !q.right && !q.sway && q.power < 0 && q.fall < 0 && !q.reach && q.s1 - q.s0 > 30 && q.r1 - q.l1 < 7.2)!, edge = at.r0, g = new Stage(3), { match } = g;
+        g.put([at.s0 + 3, edge - 3], [at.s0 + 3, edge - 0.6], [at.s0 - 9, 0]).couple(0, 1);
+        const out = () => !match.carts[1].grounded;
+        g.until('右邊那台懸在橋外', out, 1.5, (i) => (i < 2 ? { x: 0.5 } : { brake: true }));
+        g.step((i) => ({ punch: i === 0 ? 1 : 0 }));
+        g.run(0.5, (i) => ({ brake: i > 1 }));
+        check('懸空的時候按了也先不鬆', !out() || !!match.pair(0) && match.pair(0)!.free > 0);
+        g.until('拉回橋上才分開', () => !match.pair(0), 3, (i) => (i < 2 ? { x: -0.7 } : { brake: true }));
+        g.run(0.8, (i) => ({ brake: true }));
+        check(`兩台都還在橋上（${[0, 1].map((i) => `${match.spots[i].d.toFixed(1)} ${Role[match.carts[i].role]} ${match.carts[i].grounded}`).join('、')}；${g.log.map((e) => Fx[e.type]).join(' ')}）`, g.count(Fx.HANG) === 0 && [0, 1].every((i) => match.carts[i].grounded));
+        const narrow = new Stage(3);
+        narrow.put([at.s0 + 3, -1.2], [at.s0 + 3, 1.2], [at.s0 - 9, 0]).couple(0, 1).speed(0, 9).speed(1, 9);
+        narrow.step((i) => ({ y: 1, punch: i === 0 ? 1 : 0, brake: i > 1 }));
+        narrow.run(1.4, (i) => ({ y: 0.4, brake: i > 1 }));
+        check(`窄橋上鬆開不會把人推下去（${narrow.match.spots[0].d.toFixed(1)}、${narrow.match.spots[1].d.toFixed(1)}）`, narrow.count(Fx.PART) === 1 && narrow.count(Fx.HANG) === 0);
+    },
+
+    磁力區裡鬆不開() {
+        const q = ROUTE.currents.find((c) => c.kind === Flow.MAGNET)!, g = new Stage(3), { match } = g;
+        g.put([q.s0 + 2, 3.4], [q.s0 + 2, 6.2], [q.s0 - 60, 0]); // 靠右邊開才不會撞到路障
+        g.until('吸在一起', () => match.pair(0)?.locked, 2);
+        g.step((i) => ({ punch: i === 0 ? 1 : 0 }));
+        check('只告訴他被吸住了', g.count(Fx.COUPLED) === 1 && match.pair(0)!.free === 0);
+        g.run(TUNE.holdTime + 0.5, () => ({ brake: true }));
+        check('時間到也不會自己鬆開', !!match.pair(0));
+        g.until('開出去就分開', () => !match.pair(0), 12, (i) => (i < 2 ? { y: 0.6, x: match.spots[0].d < 3.9 ? 0.3 : 0 } : { brake: true }));
+        check('是在磁力區外面分開的', match.spots[0].s > q.s1 - 1);
     },
 
     兩個人同時掛著各自有人拉() {
@@ -804,8 +922,7 @@ const CASES: Record<string, () => string | void> = {
             return g.match.carts[0].flips === 0;
         })());
         const g = new Stage(2);
-        g.put([FLAT - 40, -1.1], [FLAT - 40, 1.1]);
-        g.until('合車', () => g.match.pair(0)?.locked, 3, (i) => ({ x: i ? -0.4 : 0.4 }));
+        g.put([FLAT - 40, -1.2], [FLAT - 40, 1.2]).couple(0, 1);
         g.run(0.6).speed(0, 18).speed(1, 18);
         g.run(0.8, (i) => (i ? { x: 1 } : { x: 1, brake: true }));
         check('雙人車一起翻', g.match.carts.slice(0, 2).every((c) => c.flips + c.thrown + +(c.role !== Role.DRIVE) > 0 || c.flip > 0));

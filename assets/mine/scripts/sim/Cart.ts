@@ -109,6 +109,9 @@ export class Cart {
     cooldown = 0;
     immune = 0;
     shield = 0;
+    /** 剛和第幾位平順分開（從 1 算起，0 是沒有）；還有幾秒不會又和他黏上 */
+    ex = 0;
+    shy = 0;
     /** 揮出去的拳：還有幾秒打到、方向、目標、揮拳時的朝向；ram 是並排時用車身側撞。坐在別人頭上時是敲正下方的人 */
     swing = 0;
     swingDir = 0;
@@ -166,7 +169,7 @@ export class Cart {
         this.still();
         this.heading = yaw;
         this.aimed = false;
-        this.swing = this.reach = 0;
+        this.swing = this.reach = this.ex = this.shy = 0;
         this.respawns++;
     }
 

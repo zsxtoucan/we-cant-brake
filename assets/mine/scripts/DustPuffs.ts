@@ -29,6 +29,7 @@ export class DustPuffs extends Component {
     private debt = 0;
     private nextSpark = 0;
     private owed = 0;
+    private rubbed = 0;
     private wasFull = false;
     private wasGrounded = true;
 
@@ -69,21 +70,30 @@ export class DustPuffs extends Component {
         }
     }
 
+    /** 兩台車擦在一起：在世界座標的這一點噴火花。擦著的時候每一幀都會呼叫。 */
+    graze(x: number, y: number, z: number, dt: number) {
+        if (this.sparks.length) for (this.rubbed += dt * 34; this.rubbed >= 1; this.rubbed--) this.fling(x, y, z);
+    }
+
+    private fling(x: number, y: number, z: number) {
+        const p = this.sparks[this.nextSpark], { vx, vz } = this.cart.state;
+        this.nextSpark = (this.nextSpark + 1) % SPARKS;
+        p.node.setWorldPosition(x, y, z);
+        p.v.set(vx * 0.45 + math.randomRange(-2.2, 2.2), math.randomRange(2, 4.4), vz * 0.45 + math.randomRange(-2.2, 2.2));
+        p.age = 0;
+        p.life = math.randomRange(0.2, 0.36);
+        p.size = math.randomRange(0.16, 0.3);
+        p.node.active = true;
+    }
+
     /** 火花：超載時斷斷續續，暴衝時一直噴，剛吸滿尾流時閃一下。 */
     private flash(dt: number) {
         const { draft, turbo, surge, role, grounded } = this.cart.state, on = role === Role.DRIVE && grounded && this.cart.node.active, full = draft >= 1;
         this.owed = on ? this.owed + dt * (surge > 0 ? 45 : turbo ? 16 : 0) + (full && !this.wasFull ? 5 : 0) : 0;
         this.wasFull = full;
         for (; this.owed >= 1; this.owed--) {
-            const p = this.sparks[this.nextSpark], { vx, vz } = this.cart.state;
-            this.nextSpark = (this.nextSpark + 1) % SPARKS;
             Vec3.copy(this.at, this.wheels[Math.random() < 0.5 ? 0 : 1].worldPosition);
-            p.node.setWorldPosition(this.at.x, this.cart.node.worldPosition.y + 0.12, this.at.z);
-            p.v.set(vx * 0.45 + math.randomRange(-2.2, 2.2), math.randomRange(2, 4.4), vz * 0.45 + math.randomRange(-2.2, 2.2));
-            p.age = 0;
-            p.life = math.randomRange(0.2, 0.36);
-            p.size = math.randomRange(0.16, 0.3);
-            p.node.active = true;
+            this.fling(this.at.x, this.cart.node.worldPosition.y + 0.12, this.at.z);
         }
         for (const p of this.sparks) {
             if (p.age >= p.life) continue;

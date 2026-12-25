@@ -31,6 +31,8 @@ const FRONT = 165, REAR = 105;
 const BLOCK = 1.5, BESIDE = 2.5, SHRINK = 0.15;
 /** 還差幾秒才能再敲的時候就按了，先記著 */
 const EAGER = 0.27;
+/** 兩台車的中心離多近算擦在一起 m：規則是 2.2，畫面上的位置會差一點點 */
+const GRAZE = 2.32;
 /** 頭上每多疊一個人：鏡頭多退幾公尺、多抬幾公尺、注視點抬高幾公尺；全隊落難時鏡頭多退幾公尺 */
 const TALL = 0.75, TALL_RISE = 0.28, TALL_LOOK = 0.62, DOOM = 1.5;
 /** 頭上有橫樑時鏡頭最多抬到樑的下面：平常的鏡頭離路面多高（含留給樑的空隙）、每多疊一個人因為退得更遠而高多少、要看車後幾公尺 */
@@ -263,6 +265,7 @@ export class DuoMatch extends Component {
         }
         for (const s of session.take()) this.show(s);
         this.couple();
+        this.rub(dt);
         this.poise();
         this.frame();
         this.unblock(dt);
@@ -311,14 +314,31 @@ export class DuoMatch extends Component {
     /** 車鉤與內側拳套跟著狀態走，不跟著事件；連線校正之後才不會對不起來。 */
     private couple() {
         const { carts, bodies } = this, sides = carts.map(() => 0);
-        this.rules.bonds.forEach(({ locked, left, right }, k) => {
+        this.rules.bonds.forEach(({ locked, left, right, free }, k) => {
             const on = locked && carts[left].node.active && carts[right].node.active, pair = on ? left * SEATS + right : -1;
             if (on) { sides[left] = 1; sides[right] = -1; }
+            const open = on && free > 0, c = this.couplers[k];
+            if (open && !c.open) this.burst.pop((carts[left].node.worldPosition.x + carts[right].node.worldPosition.x) / 2, carts[left].node.worldPosition.y + 1.7, (carts[left].node.worldPosition.z + carts[right].node.worldPosition.z) / 2, 0.5); // 按了鬆鉤：鉤子張開、亮一下
+            c.open = open;
             if (pair === this.linked[k]) return;
             this.linked[k] = pair;
             this.couplers[k].link(on ? bodies[left] : null, on ? bodies[right] : null);
         });
         sides.forEach((side, i) => { if (side !== this.tucked[i]) this.gloves[i].tuck(this.tucked[i] = side); });
+    }
+
+    /** 兩台車擦在一起：接觸的地方噴火花，兩個人一起晃。只看畫面上的位置，不影響規則。 */
+    private rub(dt: number) {
+        const { carts, rules } = this, { visuals, dust } = this.stage;
+        for (let i = 0; i < SEATS; i++) for (let j = i + 1; j < SEATS; j++) {
+            const a = carts[i], b = carts[j], p = a.node.worldPosition, q = b.node.worldPosition, dx = q.x - p.x, dz = q.z - p.z;
+            if (!a.node.active || !b.node.active || dx * dx + dz * dz > GRAZE * GRAZE || Math.abs(q.y - p.y) > 0.8) continue;
+            if (a.state.role !== Role.DRIVE || b.state.role !== Role.DRIVE || Math.min(a.state.speed, b.state.speed) < 4 || a.state.bounced > 0 || b.state.bounced > 0 || rules.pair(i) || rules.pair(j)) continue;
+            const side = Math.sign(dx * Math.cos(a.state.heading) + dz * Math.sin(a.state.heading)) || 1;
+            dust[i]?.graze((p.x + q.x) / 2, (p.y + q.y) / 2 + 0.3, (p.z + q.z) / 2, dt);
+            visuals[i].graze(side);
+            visuals[j].graze(-side);
+        }
     }
 
     /** 自己的拳套：打得到人的那一側會動，提醒現在可以出手。 */
@@ -380,7 +400,7 @@ export class DuoMatch extends Component {
         this.say([
             touch ? '撥人練習：按箭頭把前車撥開' : '撥人練習：左鍵 ↖　撥開前車　↗ 右鍵',
             '追撞練習：前車停住了，直接撞上去',
-            '合車練習：往右慢慢靠過去',
+            '合車練習：往右貼上去',
             touch ? '復活練習：車沒了，先坐在隊友頭上。按「敲」敲他的頭，8 秒後自己的車會追上來' : '復活練習：車沒了，先坐在隊友頭上。左右鍵敲他的頭，8 秒後自己的車會追上來',
             touch ? '救援練習：開到崖邊按「拉他」' : '救援練習：開到崖邊按空白鍵拉人',
             `開橋練習：每個人開進自己的光圈，一起按住${hold('拉緊')}`,

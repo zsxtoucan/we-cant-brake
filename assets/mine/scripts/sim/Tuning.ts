@@ -100,12 +100,21 @@ export const TUNE = {
     shieldTime: 0.8,
     /** 側向撥開的基本速度 m/s */
     punchForce: 7.4,
-    /** 沿接觸方向的靠近速度超過這個值就彈開，低於就合車 m/s */
+    /** 沿接觸方向的靠近速度 m/s：超過 crashSpeed 就撞飛；不到 scrapeSpeed 只是擦到，滑開就好；在兩者之間，或迎頭互撞，才會合車 */
     crashSpeed: 4.3,
+    scrapeSpeed: 2,
+    /** 擦到之後以多快的速度互相離開 m/s */
+    scrapePush: 0.9,
     /** 追撞時交換速度的比例 */
     crashImpulse: 0.93,
-    /** 反向拉扯幾秒後彈開 */
+    /** 反向拉扯幾秒後彈開；兩個人的方向鍵各往外推超過幾成就算在拉，所以邊踩油門邊往外拉也算 */
     tugTime: 0.72,
+    tugWish: 0.5,
+    /** 沒有人動手的話，合車幾秒後自動鬆開；平順鬆開時每台往外輕推多快 m/s、多遠之內要有路才推 m；之後幾秒內同一對車不會又黏上 */
+    holdTime: 2.5,
+    partPush: 3,
+    partRoom: 1.7,
+    partRest: 1.25,
     /** 被採礦機掃到時往旁邊、往前後、往上飛的速度 m/s */
     sweepSide: 8.5,
     sweepBack: 4,

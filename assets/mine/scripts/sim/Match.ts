@@ -50,6 +50,9 @@ export class Bond {
     /** 是被磁力合車區吸在一起的：開出去就自動分開 */
     magnet = false;
     age = 0;
+    /** 有人按了鬆鉤：age 到幾秒就分開、是第幾位按的（從 1 算起）；都是 0 就是還沒有人按 */
+    free = 0;
+    by = 0;
     /** 整台雙人車的車速；兩台車各自的速度還含有拉回並排的修正量 */
     speed = 0;
 
@@ -445,6 +448,7 @@ export class Match {
             c.cooldown = Math.max(0, c.cooldown - dt);
             c.immune = Math.max(0, c.immune - dt);
             c.shield = Math.max(0, c.shield - dt);
+            if (c.shy > 0 && (c.shy = Math.max(0, c.shy - dt)) === 0) c.ex = 0;
             this.under[i] = null;
             if (!free(c)) continue;
             c.sense(course.ground(c.x, c.y + 0.5, c.z, 2.5, c.at));
@@ -456,9 +460,11 @@ export class Match {
             for (const b of this.bonds) if (b.on) {
                 const { left, right } = b, stuck = b.speed < 0.6 && [left, right].some((i) => Math.hypot(carts[i].wishX, carts[i].wishZ) > 0.3);
                 b.air = Math.max(0, b.air + (!carts[left].grounded && !carts[right].grounded ? dt : stuck ? dt * 0.4 : -dt * 0.6)); // 吊橋會晃，卡在縫裡時偶爾也碰得到地，所以慢慢扣、不直接歸零
+                if (!b.magnet && this.magnetic(left) && this.magnetic(right)) { b.magnet = true; b.free = b.by = 0; } // 開進磁力區，就由磁力決定什麼時候分開
                 if (b.magnet && b.age > 1 && !this.magnetic(b.left) && !this.magnetic(b.right)) this.part(b);
                 else if (b.air > 1.6) this.part(b, 2); // 卡在兩條路中間的縫
                 else if (this.dropped(b)) this.unlink(b); // 整台掉下去就鬆開，兩個人各自抓繩
+                else if (this.due(b)) this.release(b);
                 else if (this.tow(b, dt)) this.snap(b);
             }
             crew.assist(dt);
@@ -680,7 +686,12 @@ export class Match {
         const c = this.carts[i];
         if (c.role === Role.RIDE) { this.crew.slap(i, dir); return; }
         if (c.role !== Role.DRIVE || c.flip > 0 || c.bounced > 0) return;
-        if (this.pair(i)) { this.fx(Fx.COUPLED, i); return; }
+        const bond = this.pair(i);
+        if (bond) { // 合著的時候按一下是鬆鉤，不會打到人；磁力區裡要開出去才分得開
+            if (bond.magnet) this.fx(Fx.COUPLED, i);
+            else if (!bond.free) { bond.free = bond.age + this.pace.wind; bond.by = i + 1; }
+            return;
+        }
         if (this.work.calm(c)) { this.fx(Fx.PEACE, i); return; }
         if (c.cooldown > 0) return;
         c.cooldown = TUNE.punchCooldown;
@@ -757,7 +768,7 @@ export class Match {
         const far = (i: number, j: number) => Math.hypot(carts[i].x - carts[j].x, carts[i].z - carts[j].z), closest = (i: number) => list.filter((j) => j !== i).sort((m, n) => far(i, m) - far(i, n))[0];
         for (const i of list) {
             const j = closest(i);
-            if (j === undefined || j < i || closest(j) !== i || far(i, j) > TUNE.magnetRange) continue;
+            if (j === undefined || j < i || closest(j) !== i || far(i, j) > TUNE.magnetRange || this.estranged(i, j)) continue;
             const a = carts[i], b = carts[j], d = far(i, j) || 1, nx = (b.x - a.x) / d, nz = (b.z - a.z) / d, closing = (a.vx - b.vx) * nx + (a.vz - b.vz) * nz, push = clamp(3.2 - closing, -TUNE.magnetPull * dt, TUNE.magnetPull * dt) / 2;
             a.vx += nx * push; a.vz += nz * push;
             b.vx -= nx * push; b.vz -= nz * push;
@@ -769,15 +780,22 @@ export class Match {
         if (one && one === two) return;
         const u = a.vx * nx + a.vz * nz, v = b.vx * nx + b.vz * nz, closing = u - v;
         if (h > TOUCH + Math.max(0, closing) * dt) return;
-        const headOn = u > 2.2 && v < -2.2, paired = !!(one || two);
-        if (a.immune > 0 || b.immune > 0 || work.calm(a) || work.calm(b) || this.hooks.joined(i, j) || paired && closing <= TUNE.crashSpeed) { // 剛互動完、在工作區、用車鉤接在同一列，或輕輕碰到雙人車：補到剛好能分開的速度就停，不會越推越快
-            const push = Math.max(0, closing + Math.min(5, Math.max(0, TOUCH - h) * 8)) / 2;
+        const headOn = u > 2.2 && v < -2.2, paired = !!(one || two), ex = this.estranged(i, j), still = a.immune > 0 || b.immune > 0 || work.calm(a) || work.calm(b) || this.hooks.joined(i, j);
+        const scrape = !still && !paired && closing < TUNE.scrapeSpeed && !(this.magnetic(i) && this.magnetic(j)); // 磁力區裡輕輕碰到也會吸上
+        if (still || (paired || ex || scrape) && closing <= TUNE.crashSpeed) { // 剛互動完、在工作區、用車鉤接在同一列、輕輕碰到雙人車，或只是擦到：補到剛好能分開的速度就停，不會越推越快
+            const push = Math.max(0, closing + Math.min(5, Math.max(0, TOUCH - h) * 8) + (scrape ? TUNE.scrapePush : 0)) / 2;
             a.vx -= nx * push; a.vz -= nz * push;
             b.vx += nx * push; b.vz += nz * push;
             return;
         }
-        if (closing > TUNE.crashSpeed && (paired || !headOn)) this.crash(i, j, nx, nz, closing, u > -v ? 0 : 1);
+        if (closing > TUNE.crashSpeed && (paired || ex || !headOn)) this.crash(i, j, nx, nz, closing, u > -v ? 0 : 1);
         else this.join(i, j, closing, headOn);
+    }
+
+    /** 這兩位剛剛才平順分開：這段時間碰到只會滑開或撞飛，不會又黏上。 */
+    private estranged(i: number, j: number) {
+        const { carts } = this;
+        return carts[i].ex === j + 1 || carts[j].ex === i + 1;
     }
 
     /** 車子碰到徒步的隊友：車慢就推開，車快就撞飛；人自己跑去撞停著的車、或跟車同方向跑都不算。nx、nz 從人指向車。 */
@@ -823,7 +841,7 @@ export class Match {
         return Math.hypot(vx, vz) > 1 ? wrap(road + 0.5 * Math.sin(2 * (Math.atan2(vx, -vz) - road))) : road;
     }
 
-    /** 低速接觸或迎頭互撞：兩台車變成雙人車。輕輕靠上只差幾公分，兩台電腦可能算得不同，所以先吸住，過了前搖才扣上。 */
+    /** 靠上去或迎頭互撞：兩台車變成雙人車。輕輕靠上只差幾公分，兩台電腦可能算得不同，所以先吸住，過了前搖才扣上。 */
     private join(i: number, j: number, closing: number, headOn: boolean) {
         const bond = this.bonds.find((b) => !b.on), a = this.carts[i], b = this.carts[j], vx = (a.vx + b.vx) / 2, vz = (a.vz + b.vz) / 2;
         if (!bond) return;
@@ -871,8 +889,8 @@ export class Match {
         bond.age += dt;
         if (bond.latch > 0 && (bond.latch -= dt) < 1e-6) this.lock(bond, 0, false);
         let rx = Math.cos(bond.yaw), rz = Math.sin(bond.yaw);
-        const oppose = a.wishX * b.wishX + a.wishZ * b.wishZ < -0.6, inward = a.wishX * rx + a.wishZ * rz > 0.5 && b.wishX * rx + b.wishZ * rz < -0.5;
-        bond.tug = oppose && !inward || bond.tug >= limit - pace.wind ? bond.tug + dt : Math.max(0, bond.tug - dt * 3);
+        const oppose = a.wishX * b.wishX + a.wishZ * b.wishZ < -0.6, own = a.wishX * rx + a.wishZ * rz, other = b.wishX * rx + b.wishZ * rz, most = TUNE.tugWish, apart = own < -most && other > most, inward = own > most && other < -most;
+        bond.tug = apart || oppose && !inward || bond.tug >= limit - pace.wind ? bond.tug + dt : Math.max(0, bond.tug - dt * 3);
         if (bond.tug >= limit) return true;
 
         // 合力：同向滿油門才有完整加速，只有一人踩就慢一半；任何一人煞車整台都煞
@@ -945,6 +963,33 @@ export class Match {
         }
         this.unlink(bond);
         this.fx(Fx.SNAP, left, right, 0, 0, (a.x + b.x) / 2, (a.y + b.y) / 2 + 1.3, (a.z + b.z) / 2, 0.5);
+    }
+
+    /** 可以平順分開了：有人按了鬆鉤，或時間到了。兩台都要著地，懸空的那台才不會被丟進坑裡；正在互相拉扯就先讓他們拉完。 */
+    private due({ left, right, magnet, locked, age, free, tug }: Bond) {
+        const { carts, pace } = this;
+        return !magnet && locked && carts[left].grounded && carts[right].grounded && (free > 0 ? age >= free && tug < TUNE.tugTime - pace.wind : age >= TUNE.holdTime && tug === 0);
+    }
+
+    /** 第 i 位往外側被輕推一下，還會在路上。已經在往外滑的，要留更多空間。 */
+    private roomy(i: number) {
+        const { s, d, fx, fz, rx, rz } = this.spots[i], c = this.carts[i], out = this.outward(i), far = TUNE.partRoom + Math.max(0, c.vx * out.x + c.vz * out.z) * 0.35, side = (out.x * rx + out.z * rz) * far, along = (out.x * fx + out.z * fz) * far, ahead = c.speed * 0.35;
+        return this.course.top(s + along, d + side) !== null && this.course.top(s + along + ahead, d + side) !== null;
+    }
+
+    /** 平順分開：車速照舊，各往外輕輕推開，人不會失控；外側沒有路的那台不推。幾秒內同一對不會又黏上，但還是撞得到別人。 */
+    private release(bond: Bond) {
+        const { left, right, by } = bond, a = this.carts[left], b = this.carts[right], vx = (a.vx + b.vx) / 2, vz = (a.vz + b.vz) / 2, both = [left, right], push = both.map((i) => (this.roomy(i) ? TUNE.partPush : 0));
+        both.forEach((i, k) => {
+            const c = this.carts[i], out = this.outward(i);
+            c.vx = vx + out.x * push[k];
+            c.vz = vz + out.z * push[k];
+            c.ex = both[1 - k] + 1;
+            c.shy = TUNE.partRest;
+            c.measure();
+        });
+        this.unlink(bond);
+        this.fx(Fx.PART, left, right, by, 0, (a.x + b.x) / 2, (a.y + b.y) / 2 + 1.2, (a.z + b.z) / 2, 0);
     }
 
     /** 出了磁力合車區，或整台卡住：兩台車各往外推開一點，不會彈飛；幾秒內不會又黏回去。 */

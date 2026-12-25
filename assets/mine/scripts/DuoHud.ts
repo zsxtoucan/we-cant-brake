@@ -3,7 +3,7 @@ import { DuoMatch } from './DuoMatch';
 import { AutoQuality } from './AutoQuality';
 import { Duty, GateNote, gateNote, WAYS, Words } from './GateNote';
 import { Cards, km } from './Guide';
-import { AREAS, CHIPS, CORAL, CREAM, DIAL_X, DIAL_Y, DIM, GREEN, MINT, ORANGE, paintBox, paintDial, paintDread, paintHeat, paintRing, paintSpeedLines, PANEL, setSize, setText, WHITE } from './HudPaint';
+import { AREAS, CHIPS, CORAL, CREAM, DIAL_X, DIAL_Y, DIM, GREEN, MINT, ORANGE, paintBox, paintDial, paintDread, paintHeat, paintHook, paintRing, paintSpeedLines, PANEL, setSize, setText, WHITE } from './HudPaint';
 import { areaAt, gathering, leashNote, plateNote, segmentAt } from './Lookout';
 import type { RoomLink } from './net/RoomLink';
 import { platform } from './Platform';
@@ -502,6 +502,12 @@ export class DuoHud extends Component {
             g.rect(x - BAR + TIGHT * BAR * 2 - 1.5, y - 13, 3, 26);
             g.fill();
             return;
+        }
+        if (bond && bond.tug <= 0.05) { // 合著：畫一對車鉤，有人按了就張開變亮
+            g.fillColor = PANEL;
+            g.roundRect(x - 44, y - 20, 88, 40, 20);
+            g.fill();
+            paintHook(g, x, y, 26, bond.free ? MINT : CREAM, bond.free > 0);
         }
         const pull = bond ? bond.tug / TUNE.tugTime : held >= 0 ? crew.men[held].pull : cart.role === Role.HANG ? crew.men[i].pull : rope.on ? rope.strain : 0;
         if (pull <= 0.05) return;
