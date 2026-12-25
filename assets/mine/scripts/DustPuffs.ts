@@ -7,6 +7,8 @@ const { ccclass, property } = _decorator;
 const COUNT = 26, SPARKS = 8;
 /** 火花往下掉多快 m/s² */
 const FALL = 14;
+/** 轉向的側向加速度超過幾 m/s² 算在甩尾：後輪冒煙 */
+const SLIDE = 7;
 
 interface Bit { node: Node; age: number; life: number; size: number; v: Vec3 }
 
@@ -51,7 +53,7 @@ export class DustPuffs extends Component {
         dt = math.clamp(dt, 0.001, 0.05);
         const cart = this.cart.state;
         if (cart.role !== Role.DRIVE || !this.cart.node.active) this.debt = 0;
-        else if (cart.grounded && cart.speed > (cart.braced ? 0.4 : 2.5)) this.debt += dt * (cart.braced || cart.hold > TUNE.tapTime || cart.flip > 0 ? 40 : cart.braking || cart.turbo || cart.surge > 0 ? 22 : 5 + cart.speed * 0.8);
+        else if (cart.grounded && cart.speed > (cart.braced ? 0.4 : 2.5)) this.debt += dt * (cart.braced || cart.hold > TUNE.tapTime || cart.flip > 0 ? 40 : cart.braking || cart.turbo || cart.surge > 0 || Math.abs(cart.lean) > SLIDE && cart.speed > TUNE.nimble ? 22 : 5 + cart.speed * 0.8);
         if (cart.role === Role.DRIVE && cart.grounded && !this.wasGrounded && cart.speed > 1) this.debt += 8;
         this.wasGrounded = cart.grounded;
         for (; this.debt >= 1; this.debt--) this.emit();

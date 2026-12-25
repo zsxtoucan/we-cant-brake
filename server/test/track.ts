@@ -14,8 +14,8 @@ const LIMIT = 300, TRACE = Number(process.env.TRACE ?? 0), HARD = [Fx.HANG, Fx.W
 const range = (n: number) => Array.from({ length: n }, (_, i) => i), name = (f: Fx) => Fx[f];
 
 /** 從第 k 段開頭跑到 end：回傳花了幾秒、每種事各幾次、有沒有到。 */
-function run(k: number, n: number, rash: boolean, end: number) {
-    const match = new Match(WAY), bots = range(SEATS).map((i) => new Bot(i, [0, -0.6, 0.6, -0.3, 0.3, 0.85][i], 12.6 - i * 0.25, rash)), count = new Map<Fx, number>(), s0 = WAY.segments[k].s, stop = k ? WAY.stops.findIndex((q) => q.s > s0 - 20 && q.s < s0) : 0;
+function run(k: number, n: number, rash: boolean, end: number, first = 0) {
+    const match = new Match(WAY), bots = range(SEATS).map((i) => new Bot(i, [0, -0.6, 0.6, -0.3, 0.3, 0.85][(i + first) % SEATS], 12.6 - i * 0.25, rash)), count = new Map<Fx, number>(), s0 = WAY.segments[k].s, stop = k ? WAY.stops.findIndex((q) => q.s > s0 - 20 && q.s < s0) : 0;
     match.begin(range(n), stop);
     const spots: string[] = [];
     const brakes: { at: number; v: number }[] = [];
@@ -39,9 +39,10 @@ let total = 0;
 console.log('段　　　　　　　　　　　會開的：秒／出事　　　　　　　　　　　　　只踩油門：每台出事、平均時速');
 for (let k = (from || 1) - 1; k < Math.min(to || WAY.segments.length, WAY.segments.length); k++) {
     const { s, name: title } = WAY.segments[k], task = WAY.tasks.find((q) => q.from > s && q.from < s + 300), end = Math.min(s + 292, WAY.stops[WAY.stops.length - 1].s - 2), list = (c: Map<Fx, number>) => HARD.filter((f) => c.get(f)).map((f) => `${name(f)} ${c.get(f)}`).join('、') || '沒有';
-    const good = run(k, players, false, end), open = Math.min(end, task?.from ?? Infinity), wild = run(k, 2, true, open), solo = run(k, 1, false, open - 14), hits = HARD.reduce((n, f) => n + (wild.count.get(f) ?? 0), 0) / 2;
+    const good = run(k, players, false, end), open = Math.min(end, task?.from ?? Infinity), wilds = [0, 2, 4].map((first) => run(k, 2, true, open, first)), solo = run(k, 1, false, open - 14), each = (f: Fx) => wilds.reduce((n, w) => n + (w.count.get(f) ?? 0), 0) / 6, hits = HARD.reduce((n, f) => n + each(f), 0); // 踩到底的跑三組、各靠不同的邊，平均起來才準
+        const pace = wilds.reduce((n, w) => n + w.far / w.t * 3.6, 0) / 3, stuck = wilds.filter((w) => !w.ok).map((w) => w.far.toFixed(0));
     total += good.t;
-    if (process.env.AT) console.log(`   會開的：${good.spots.join(' ')}\n   油門：${wild.spots.slice(0, 40).join(' ')}`);
-    console.log(`${String(k + 1).padStart(2)} ${title.padEnd(9, '　')} ${good.ok ? `${good.t.toFixed(0).padStart(4)} 秒` : `  沒走完（${good.where}）`}　${list(good.count)}\n${' '.repeat(26)}油門 ${hits.toFixed(1)} 次　${(wild.far / wild.t * 3.6).toFixed(0)} km/h　${list(wild.count)}${wild.ok ? '' : `　卡在 ${wild.far.toFixed(0)} m`}\n${' '.repeat(26)}要慢下來 ${solo.brakes.length} 次：${solo.brakes.map((q) => `${q.at.toFixed(0)}m/${(q.v * 3.6).toFixed(0)}`).join('、')}${solo.ok ? '' : `（一個人走不完：${solo.where}）`}`);
+    if (process.env.AT) console.log(`   會開的：${good.spots.join(' ')}\n   油門：${wilds.map((w) => w.spots.slice(0, 14).join(' ')).join('｜')}`);
+    console.log(`${String(k + 1).padStart(2)} ${title.padEnd(9, '　')} ${good.ok ? `${good.t.toFixed(0).padStart(4)} 秒` : `  沒走完（${good.where}）`}　${list(good.count)}\n${' '.repeat(26)}油門 ${hits.toFixed(1)} 次　${pace.toFixed(0)} km/h　${HARD.filter(each).map((f) => `${name(f)} ${each(f).toFixed(1)}`).join('、') || '沒有'}${stuck.length ? `　三組有 ${stuck.length} 組卡在 ${stuck.join('、')} m` : ''}\n${' '.repeat(26)}要慢下來 ${solo.brakes.length} 次：${solo.brakes.map((q) => `${q.at.toFixed(0)}m/${(q.v * 3.6).toFixed(0)}`).join('、')}${solo.ok ? '' : `（一個人走不完：${solo.where}）`}`);
 }
 console.log(`一共 ${(total / 60).toFixed(1)} 分鐘`);

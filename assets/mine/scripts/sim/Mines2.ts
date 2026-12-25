@@ -76,15 +76,15 @@ export function iceCave(b: Builder) {
     b.run(25, { wide: 12 });
     b.sign(16, -5, Mark.SLOW);
     b.net(25, 75);
-    b.bridge(50, 7, { ice: 1, sway: 0.05 });
+    b.bridge(50, 7.6, { ice: 1, sway: 0.05 });
     b.wide = 14;
     b.run(16); // 橋和橋中間是不滑的平台，先過的人可以停在這裡拉人
     b.net(91, 131);
-    b.bridge(40, 6.6, { ice: 1, turn: 22 });
+    b.bridge(40, 7.2, { ice: 1, turn: 22 });
     b.pile(112, 2.2, 1);
     b.run(16);
     b.net(147, 187);
-    b.bridge(40, 6.6, { ice: 1, turn: -24, sway: 0.06 });
+    b.bridge(40, 7.2, { ice: 1, turn: -24, sway: 0.06 });
     b.run(20, { wide: 18 });
     b.run(43, { turn: 48, wide: 16 });
     b.slalom(214, 3, 13, 9, 7);
@@ -96,12 +96,12 @@ export function iceCave(b: Builder) {
     b.run(30, { wide: 14 });
     b.sign(20, 6, Mark.SLOW);
     b.net(30, 105);
-    b.floes(6, 12, 9, 3, 5.6, { ice: 0.6 });
+    b.floes(6, 12, 9.8, 3, 5.6, { ice: 0.6 });
     b.run(19.9);
     b.stop(107);
     b.pillar(115, 0, 1.3);
     b.net(124, 186);
-    b.floes(5, 12, 8, 3.4, 4.8, { ice: 0.6 });
+    b.floes(5, 12, 9, 3.4, 5.2, { ice: 0.6 });
     b.run(24.25, { wide: 18 });
     ice(40, { turn: -55, wide: 16 });
     b.barrier(222, -9, 0.5);
@@ -199,7 +199,7 @@ export function lavaPit(b: Builder) {
     b.close();
 
     b.segment('熔岩河彎道');
-    b.run(25, { wide: 10 });
+    b.run(25, { wide: 10.8 });
     b.sign(12, -4.2, Mark.SLOW);
     b.rails(NONE);
     b.run(17, { turn: 100 }); // 連續急彎，兩邊都是岩漿：不減速就會滑出去；彎道內側都有木箱，不能切過去

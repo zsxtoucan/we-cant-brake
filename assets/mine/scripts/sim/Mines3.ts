@@ -35,14 +35,14 @@ export function waterway(b: Builder) {
     b.run(30, { wide: 14 });
     b.sign(22, -5, Mark.SLOW);
     b.net(30, 124);
-    b.floes(7, 13, 8, 2.8, 5, { sway: 0.05 });
+    b.floes(7, 13, 9.8, 2.8, 5, { sway: 0.05 });
     b.run(16.55);
     b.stop(125);
     b.pillar(133, 0, 1.4);
     b.net(140, 198);
     for (let i = 0; i < 4; i++) { // 左右兩排各漂各的
         const phase = i * 0.31 % 1, floe = { look: Look.FLOE, left: NONE, right: NONE, reach: 1.4, time: 4.4 };
-        b.lanes(14, {}, { from: [-8.4, -1.6], to: [-8.4, -1.6], phase, ...floe }, { from: [1.6, 8.4], to: [1.6, 8.4], phase: (phase + 0.5) % 1, ...floe });
+        b.lanes(14, {}, { from: [-9, -1.5], to: [-9, -1.5], phase, ...floe }, { from: [1.5, 9], to: [1.5, 9], phase: (phase + 0.5) % 1, ...floe });
         b.gap(0.35);
     }
     b.pile(162, 5, 1);

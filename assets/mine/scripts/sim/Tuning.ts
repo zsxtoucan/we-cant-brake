@@ -15,8 +15,10 @@ export const TUNE = {
     /** 開到極速的幾成之前都是全力加速；接近極速時只剩幾成力氣，所以撞到、煞車、急轉之後要好幾秒才回得到滿速 */
     quick: 0.7,
     lastGas: 0.11,
-    /** 鬆手的減速度；煞車剛踩下的 tapTime 秒內抓得住，之後輪子鎖死、變成拖滑 m/s²。點放煞車比一直踩著短得多 */
-    coastDeceleration: 5.6,
+    /** 鬆手時慢慢滑行的減速度 m/s²；超過極速的部分（尾流、超載、下坡剩下的）用 overDeceleration 掉回極速，踩不踩油門都一樣 */
+    coastDeceleration: 3.2,
+    overDeceleration: 5.6,
+    /** 煞車剛踩下的 tapTime 秒內抓得住，之後輪子鎖死、變成拖滑 m/s²。點放煞車比一直踩著短得多 */
     tapTime: 0.2,
     tapBrake: 10,
     slideBrake: 6,
@@ -24,6 +26,11 @@ export const TUNE = {
     sideGrip: 2.65,
     /** 輪子最多能給多少側向力 m/s²。全速時轉不進急彎、閃不過連續的路障，要先減速；越慢轉得越小 */
     cornering: 13,
+    /** 高速轉向最多磨掉多少速度 m/s²：斜斜往前轉時只有 steerLoss，方向打得越偏越多，快要往回拉時和拖滑的煞車一樣。真的要減速只能踩煞車。
+     *  車速 m/s 低於 nimble 時照樣聽話，想往哪邊就往哪邊；到 heavy 就完全是這種煞不住的手感 */
+    steerLoss: 2,
+    nimble: 5.5,
+    heavy: 8.5,
     /** 騰空時的操控比例 */
     airControl: 0.16,
     /** 側翻要三件事同時發生：車速超過 flipSpeed m/s、轉向的側向加速度超過 flipTurn m/s²（取 turnSmooth 秒的平均）、煞車踩著超過 tapTime 秒。

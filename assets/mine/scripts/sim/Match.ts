@@ -518,11 +518,11 @@ export class Match {
         team.still = 0;
     }
 
-    /** 腳下的地面往哪裡動（世界座標的速度）：輸送帶、水流、轉盤，還有左右漂的台子。 */
+    /** 腳下的地面往哪裡動（世界座標的速度）：輸送帶、水流、轉盤，還有左右漂的台子。正在拉人的車勾住地面，只有台子帶得動，才不會拉到一半自己也被送下去。 */
     carried(i: number) {
         const at = this.spots[i], slab = this.under[i];
         let along = 0, side = slab ? this.course.glide(slab) : 0;
-        if (slab) for (const q of this.zone(at.s).currents) {
+        if (slab && !this.carts[i].braced) for (const q of this.zone(at.s).currents) {
             if (q.kind === Flow.BOOST || at.s < q.s0 || at.s > q.s1 || at.d < q.l || at.d > q.r) continue;
             const on = q.group < 0 ? 1 : 1 - this.gangs[q.group].stop;
             if (q.kind === Flow.SPIN) {

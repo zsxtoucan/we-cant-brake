@@ -48,7 +48,7 @@ export function trial(b: Builder) {
         b.net(20, 112, TUNE.netBack);
         b.bridge(14, WIDE);
         b.bridge(26, WIDE, { turn: -54, rise: -0.5 });
-        b.bridge(20, WIDE);
+        b.bridge(20, 9); // 擺錘那一段寬一點，閃得過去
         b.bridge(24, WIDE, { turn: 50, rise: -0.5 });
         b.bridge(8, WIDE);
     });

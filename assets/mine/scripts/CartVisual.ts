@@ -6,7 +6,9 @@ const { ccclass, property } = _decorator;
 
 const WHEEL_X = 0.88, WHEEL_Z = 0.74, WHEEL_RADIUS = 0.38, STAND = 0.25, WAIST = 0.45, DEG = 180 / Math.PI;
 /** 翻滾軸心離地多高；轉彎時車身往外側歪幾度（每 m/s² 的側向加速度、最多）；快側翻時內側輪抬到幾度 */
-const PIVOT = 0.8, ROLL = 0.22, ROLL_MOST = 2.6, LIFT = 21;
+const PIVOT = 0.8, ROLL = 0.34, ROLL_MOST = 4.2, LIFT = 21;
+/** 高速轉向時車頭往轉的那邊多甩幾度，看起來在漂移；側向加速度超過 SKID_FROM m/s² 才開始 */
+const SKID = 15, SKID_FROM = 3.5;
 /** 身體底部離地高度：坐在車裡或車尾、沒有車而被繩子吊著 */
 export const SEAT_Y = 0.8, HANG_Y = 0.45;
 
@@ -133,7 +135,8 @@ export class CartVisual extends Component {
     private rise = 0;
     /** 往左歪幾度；最後一次轉彎時往哪一側翻 */
     private tilt = 0;
-    /** 正在和隊友擦來擦去，抖得多厲害 0～1 */
+    /** 車頭往右甩幾度；正在和隊友擦來擦去，抖得多厲害 0～1 */
+    private skid = 0;
     private rub = 0;
     outward = 1;
     private rolling = false;
@@ -295,6 +298,8 @@ export class CartVisual extends Component {
         this.tilt += ((flip > 0 ? this.outward * LIFT : aim) - this.tilt) * (1 - Math.exp(-(edge > 0 ? 18 : 9) * dt));
         const a = Math.abs(this.tilt) / DEG, out = Math.sign(this.tilt) * (1 - u), shake = Math.max(cart.surge > 0 ? 1.5 : cart.turbo ? 0.4 + cart.heat * 0.7 : 0, this.rub * 1.3);
         this.rub = Math.max(0, this.rub - dt * 5);
+        const drift = flip > 0 || !cart.grounded || cart.bounced > 0 ? 0 : Math.sign(turn) * SKID * math.clamp01((Math.abs(turn) - SKID_FROM) / (TUNE.cornering - SKID_FROM)) * math.clamp01((cart.speed - TUNE.nimble) / (TUNE.heavy - TUNE.nimble));
+        this.skid += (drift - this.skid) * (1 - Math.exp(-11 * dt));
         const x = -out * (WHEEL_X * (1 - Math.cos(a)) + PIVOT * Math.sin(a)), up = (WHEEL_X * Math.sin(a) - PIVOT * (1 - Math.cos(a))) * (1 - u) + Math.abs(Math.sin(this.clock * 61)) * 0.022 * shake;
         // 被撞飛：先往飛出去的方向側傾；撞得夠重就原地轉一圈，被撥開只甩一下車尾
         let spin = 0, lean = 0, nose = 0;
@@ -308,7 +313,7 @@ export class CartVisual extends Component {
         this.drag += ((cart.braced ? math.clamp(cart.vx * c + cart.vz * s, -3, 3) * -4 : 0) - this.drag) * (1 - Math.exp(-14 * dt));
         lean += this.drag;
         this.tumble.setPosition(x, PIVOT + up + 1.78 * Math.sin(Math.PI * u) + Math.abs(lean) * 0.008, 0);
-        this.tumble.setRotationFromEuler(nose, spin, lean + this.tilt + this.outward * (360 - LIFT) * u + Math.sin(this.clock * 47) * 0.8 * shake);
+        this.tumble.setRotationFromEuler(nose, spin - this.skid, lean + this.tilt + this.outward * (360 - LIFT) * u + Math.sin(this.clock * 47) * 0.8 * shake);
     }
 
     /** 徒步：小短腿一步一跳；剛被甩出去時在空中翻一圈。 */

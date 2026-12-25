@@ -471,6 +471,16 @@ const CASES: Record<string, () => string | void> = {
         check('是在磁力區外面分開的', match.spots[0].s > q.s1 - 1);
     },
 
+    拉人的時候輸送帶帶不動() {
+        const q = ROUTE.currents.find((c) => c.kind === Flow.BELT && Math.abs(c.side) > 4 && !c.along)!, side = Math.sign(q.side), edge = q.side < 0 ? q.l : q.r, g = new Stage(2), { match } = g, mid = (q.s0 + q.s1) / 2;
+        g.put([mid, edge - side * 0.4], [mid - 3, edge - side * 2.6]);
+        g.until('一個掛在輸送帶旁邊', () => match.carts[0].role === Role.HANG, 2, (i) => (i ? { x: -side } : { x: side }));
+        g.until('拉得到', () => match.crew.option(1)?.kind === 'rescue', 2, (i) => ({ x: i ? -side * 0.6 : 0 }));
+        g.step((i) => ({ act: i === 1, brake: i === 1 }));
+        g.until('拉上來了', () => g.count(Fx.SAVED) === 1, 3, (i) => ({ brake: i === 1 }));
+        check(`自己沒有被送下去（離邊 ${Math.abs(edge - match.spots[1].d).toFixed(1)} 公尺）`, match.carts[1].role === Role.DRIVE && match.carts[1].grounded && g.count(Fx.HANG) === 1);
+    },
+
     兩個人同時掛著各自有人拉() {
         const g = new Stage(4), { match } = g, s = spot('短木橋與護網', 65);
         g.put([s, -2.5], [s + 6, 2.5], [s - 1, 0], [s + 8, 0]);
@@ -926,6 +936,24 @@ const CASES: Record<string, () => string | void> = {
         g.run(0.6).speed(0, 18).speed(1, 18);
         g.run(0.8, (i) => (i ? { x: 1 } : { x: 1, brake: true }));
         check('雙人車一起翻', g.match.carts.slice(0, 2).every((c) => c.flips + c.thrown + +(c.role !== Role.DRIVE) > 0 || c.flip > 0));
+    },
+
+    左右急切不能當煞車用() {
+        const after = (v: number, hands: (t: number) => Partial<Drive>, long = 1) => {
+            const g = new Stage(2), { match } = g; // 又直又寬的平地
+            g.put([FLAT - 48, 0], [FLAT - 140, 0]).speed(0, v);
+            const from = g.t;
+            g.run(long, (i, t) => (i ? {} : hands(t - from)));
+            return { v: match.carts[0].speed * 3.6, flips: match.carts[0].flips };
+        }, swap = (t: number) => (t % 0.5 < 0.25 ? -1 : 1), top = TUNE.maxSpeed, turbo = top * (1 + TUNE.turboBoost), told: string[] = [];
+        for (const [name, v, on] of [['極速', top, {}], ['超載', turbo, { turbo: true }]] as [string, number, Partial<Drive>][]) {
+            const gas = after(v, (t) => ({ ...on, x: swap(t), y: 1 })), roll = after(v, (t) => ({ ...on, x: swap(t) })), free = after(v, () => ({})), brake = after(v, () => ({ brake: true })), straight = after(v, () => ({ ...on, y: 1 }));
+            check(`${name}：直走 ${straight.v.toFixed(0)}、踩著左右切 ${gas.v.toFixed(0)}、放開滑行 ${free.v.toFixed(0)}、不踩左右切 ${roll.v.toFixed(0)}、煞車 ${brake.v.toFixed(0)}`, gas.v > straight.v * 0.87 && gas.v < straight.v && brake.v < roll.v - 6 && brake.v < free.v - 3 && free.v > v * 3.6 * 0.7 && gas.flips + roll.flips === 0);
+            told.push(`${name}踩著切 ${gas.v.toFixed(0)}、不踩切 ${roll.v.toFixed(0)}、滑行 ${free.v.toFixed(0)}、煞車 ${brake.v.toFixed(0)}`);
+        }
+        const still = after(3, (t) => ({ x: swap(t) }), 0.6);
+        check(`慢慢開的時候還是很聽話（${still.v.toFixed(0)}）`, still.v < 16);
+        return told.join('；') + ' km/h';
     },
 
     自動滑行只在一般路段() {

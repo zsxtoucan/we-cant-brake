@@ -306,7 +306,8 @@ export class Cart {
         const grip = this.grounded ? 1 : TUNE.airControl, extra = boost - 1 + this.draft * TUNE.draftBoost + (this.surge > 0 ? TUNE.surgeBoost : this.turbo ? TUNE.turboBoost : 0);
         const top = Math.min(TUNE.powerLimit, TUNE.maxSpeed * (1 + extra) + Math.max(0, down) * TUNE.slopeSpeed), rolling = road.cruise && this.rest <= 0;
         const most = grip * dt * TUNE.cornering * less(TUNE.iceGrip) * (this.turbo || this.surge > 0 ? TUNE.turboTurn : 1);
-        let coast = down <= 0 ? TUNE.coastDeceleration : Math.max(0.4, TUNE.coastDeceleration - down * TUNE.slopeRoll) + Math.max(0, speed - TUNE.maxSpeed) * TUNE.airDrag; // 下坡放開也會越滑越快
+        const free = TUNE.coastDeceleration + (TUNE.overDeceleration - TUNE.coastDeceleration) * clamp((speed - top) / 1.5, 0, 1);
+        let coast = down <= 0 ? free : Math.max(0.4, free - down * TUNE.slopeRoll) + Math.max(0, speed - TUNE.maxSpeed) * TUNE.airDrag; // 下坡放開也會越滑越快
         if (rolling) coast = Math.min(coast, TUNE.cruiseEase);
         if (road.towed) coast = Math.min(coast, TUNE.hookRoll);
         if (this.braking || thrust < 0.05 || dead) {
@@ -322,8 +323,8 @@ export class Cart {
         const gas = 1 + (TUNE.lastGas - 1) * clamp((along / top - TUNE.quick) / (1 - TUNE.quick), 0, 1); // 看的是往想去的方向有多快，所以高速時轉向還是一樣有力
         const push = grip * dt * (along < 0 ? TUNE.reverseAcceleration : TUNE.acceleration * gas) * thrust * boost * less(TUNE.iceGas), slip = 1 - Math.exp(-grip * dt * TUNE.sideGrip * hold);
         let x = nx * push - (this.vx - along * nx) * slip, z = nz * push - (this.vz - along * nz) * slip, turn = 0;
-        if (speed > 0.5) { // 換成車子自己的前後與左右：側向力與急停的力道都有上限，越快越有慣性
-            const fx = this.vx / speed, fz = this.vz / speed, on = Math.max(x * fx + z * fz, -most);
+        if (speed > 0.5) { // 換成車子自己的前後與左右：側向力有上限，前後最多磨掉 scrub 這麼多，越快越有慣性
+            const fx = this.vx / speed, fz = this.vz / speed, on = Math.max(x * fx + z * fz, -Math.min(most, this.scrub(along / speed) * dt));
             turn = clamp(z * fx - x * fz, -most, most);
             x = fx * on - fz * turn;
             z = fz * on + fx * turn;
@@ -332,8 +333,14 @@ export class Cart {
         this.vz += z;
         this.settle(turn / dt, dt);
         // 自己踩油門不能超過上限；外力造成的超速只會慢慢掉回來
-        const now = Math.hypot(this.vx, this.vz), limit = Math.max(top, speed - TUNE.coastDeceleration * dt);
+        const now = Math.hypot(this.vx, this.vz), limit = Math.max(top, speed - TUNE.overDeceleration * dt);
         if (now > limit) { this.vx *= limit / now; this.vz *= limit / now; }
+    }
+
+    /** 轉向時最多磨掉多少速度 m/s²。facing 是想去的方向和現在的方向差多少（餘弦）：斜斜往前 0.7、正側面 0、往回拉 -0.5。 */
+    private scrub(facing: number) {
+        const heavy = TUNE.steerLoss + (TUNE.slideBrake - TUNE.steerLoss) * clamp((0.7 - facing) / 1.2, 0, 1);
+        return heavy + (TUNE.cornering - heavy) * (1 - clamp((this.speed - TUNE.nimble) / (TUNE.heavy - TUNE.nimble), 0, 1));
     }
 
     /** 記下這一步轉向用了多大的側向加速度，稍微平滑。被撞開、鏡頭轉動都不算。 */
