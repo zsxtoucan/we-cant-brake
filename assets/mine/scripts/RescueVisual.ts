@@ -13,7 +13,7 @@ const { ccclass, property } = _decorator;
 const ABOVE = 9, HOIST = 0.8, HIGH = 8;
 /** 全隊落難幾秒後，最後一頂帽子才掉下去 */
 const HAT = 0.55;
-/** 共用安全繩剛扯到人的時候多抖幾秒；照現在的速度幾秒內會被拖出橋外就變紅，變紅之後至少維持幾秒，顏色才不會閃 */
+/** 安全繩剛扯到人的時候多抖幾秒；照現在的速度幾秒內會被拖出橋外就變紅，變紅之後至少維持幾秒，顏色才不會閃 */
 const TWANG = 0.5, SOON = 1.1, HOLD = 0.3;
 
 /** 是不是由安全繩吊著飛。 */
@@ -26,21 +26,21 @@ export class RescueVisual extends Component {
     safety: RopeLine[] = [];
     @property({ type: [RopeLine], tooltip: '救援者拉人的繩子；最多一半的人在拉另一半' })
     tows: RopeLine[] = [];
-    @property({ type: [RopeLine], tooltip: '連著兩台車的繩子：全隊共用的安全繩、後車鉤住前車的拖繩' })
+    @property({ type: [RopeLine], tooltip: '連著兩台車的繩子：安全繩、後車鉤住前車的拖繩' })
     links: RopeLine[] = [];
     @property({ type: [WreckDebris], tooltip: '每位玩家一組解體碎片' })
     debris: WreckDebris[] = [];
-    @property({ type: Material, tooltip: '共用安全繩繃緊時的顏色' })
+    @property({ type: Material, tooltip: '安全繩繃緊時的顏色' })
     taut: Material | null = null;
     @property({ type: Material, tooltip: '拉著的人快被拖下去時的顏色' })
     danger: Material | null = null;
-    /** 每個人是不是快被共用安全繩拖下去了 */
+    /** 每個人是不是快被安全繩拖下去了 */
     readonly slipping: boolean[] = [];
 
     private readonly a = new Vec3();
     private readonly b = new Vec3();
     private readonly edge = new Vec3();
-    /** 每一段共用安全繩：剛被扯了多大力、還要抖幾秒、紅色還要維持幾秒 */
+    /** 每一段安全繩，記在後面那個人的座位上：剛被扯了多大力、還要抖幾秒、紅色還要維持幾秒 */
     private readonly strands = Array.from({ length: 6 }, () => ({ jolt: 0, twang: 0, red: 0 }));
     private readonly tower = new TowerVisual();
     private clock = 0;
@@ -58,7 +58,7 @@ export class RescueVisual extends Component {
             shadow.target = me.away ? me.shell! : me.node; // 空車自己在路上跑的時候，影子跟著車
             shadow.node.active = node.active && (state.role === Role.DRIVE || state.role === Role.FOOT || me.away);
             if (!node.active) { this.safety[i].hide(); return; }
-            if (m.hang > 0 && !(rules.work.tied && rules.tie.holders(i).length)) { // 有人在共用安全繩上拉著，繩子就從隊友那邊畫過來
+            if (m.hang > 0 && !rules.tie.holders(i).length) { // 有人在安全繩上拉著，繩子就從隊友那邊畫過來
                 const hook = this.a.set(m.edgeX - m.outX * 0.45 - home.x, m.edgeY + 0.16, m.edgeZ - m.outZ * 0.45 - home.z), low = m.hang < 1.4 && m.puller < 0;
                 this.safety[i].stretch(hook, this.grip(match, i), 0.02, low ? 0.09 : 0.02);
             } else if (state.role === Role.FLY && hoisted(m)) {
@@ -68,7 +68,7 @@ export class RescueVisual extends Component {
         });
         let k = 0;
         for (const by of rules.roster) {
-            const { state, node } = carts[by], held = rules.work.tied ? -1 : crew.pulling(by), aim = held < 0 && state.reach > 0 && KINDS[state.reachFor] === 'rescue' ? crew.option(by, true) : null, target = aim?.kind === 'rescue' ? aim.target : held;
+            const { state, node } = carts[by], pulled = crew.pulling(by), held = rules.tie.line(by).indexOf(pulled) >= 0 ? -1 : pulled, aim = held < 0 && state.reach > 0 && KINDS[state.reachFor] === 'rescue' ? crew.option(by, true) : null, target = aim?.kind === 'rescue' ? aim.target : held;
             if (target < 0 || k >= this.tows.length || !node.active || !carts[target].node.active) continue;
             const hands = this.a.set(stage.visuals[by].tumble.worldPosition), end = this.grip(match, target);
             hands.y += 0.55;
@@ -91,49 +91,49 @@ export class RescueVisual extends Component {
         return away ? Vec3.transformMat4(out, out.set(0, 0.5, rear ? 1.05 : -1.1), shell!.worldMatrix) : this.grip(match, i, rear, out);
     }
 
-    /** 後車鉤住前車的拖繩：越鬆垂得越低，快繃斷時抖動。全隊串著的時候改畫共用安全繩。 */
+    /** 車與車之間的每一條繩子，一前一後兩台一條：先畫拖繩與復活時扣上的車鉤，再畫每一組安全繩。 */
     private tie(match: DuoMatch) {
-        const { carts, rules } = match, { work, hooks, roster } = rules, now = performance.now() / 1000, dt = Math.min(0.1, now - this.clock);
+        const { carts, rules } = match, { hooks, roster, tie } = rules, now = performance.now() / 1000, dt = Math.min(0.1, now - this.clock);
+        let k = 0;
         this.clock = now;
         for (const s of this.strands) { s.twang = Math.max(0, s.twang - dt); s.red = Math.max(0, s.red - dt); }
-        if (work.tied) { this.chain(match); return; }
-        const front = (i: number) => (hooks.ropes[i].on ? hooks.ropes[i].to : this.tower.clasped(match, i) ? rules.crew.men[i].base : -1);
-        const pairs = roster.filter((i) => front(i) >= 0 && carts[i].node.active && carts[front(i)].node.active);
-        this.links.forEach((rope, k) => {
-            if (k >= pairs.length) { rope.hide(); return; }
-            const i = pairs[k], strain = hooks.ropes[i].on ? hooks.ropes[i].strain : 0, a = this.coupler(match, front(i), true, this.a), b = this.coupler(match, i, false, this.b);
-            rope.dye(null);
-            rope.stretch(a, b, sag(TUNE.hookLength - Vec3.distance(a, b)), strain > 0.55 ? (strain - 0.55) * 0.16 : 0);
-        });
-    }
-
-    /** 共用安全繩扯到人的那一下：b 被掉下去的 a 扯了 p m/s。 */
-    twang(match: DuoMatch, a: number, b: number, p: number) {
-        const { knots } = match.rules.tie, s = this.strands[Math.min(knots[a].order, knots[b].order) - 1];
-        if (s) Object.assign(s, { jolt: p, twang: TWANG });
-    }
-
-    /** 共用安全繩：照扣上時的順序一段一段畫。鬆的躺在地上；繃緊拉直變黃；有人快被拖下去就變紅、抖得更兇。 */
-    private chain(match: DuoMatch) {
-        const { carts, rules } = match, { tie, crew, course } = rules, line = tie.line;
         carts.forEach((_, i) => { this.slipping[i] = false; });
-        this.links.forEach((rope, k) => {
-            const front = line[k], back = line[k + 1], strand = this.strands[k];
-            if (back === undefined || !carts[front].node.active || !carts[back].node.active) { rope.hide(); return; }
-            const p = carts[front].state, q = carts[back].state, a = this.grip(match, front, true, this.a), b = this.grip(match, back), up = p.role === Role.HANG;
-            let level = 0, loose = TUNE.tieLength - Math.hypot(p.x - q.x, p.y - q.y, p.z - q.z), over: Vec3 | null = null;
-            if (up !== (q.role === Role.HANG)) { // 一個在路上、一個掛在外面：繩子跨過橋邊
-                const hung = up ? front : back, i = up ? back : front, by = up ? q : p, m = crew.men[hung], slack = tie.slack(hung, i);
-                over = this.edge.set(m.edgeX - m.outX * 0.2 - home.x, m.edgeY + 0.1, m.edgeZ - m.outZ * 0.2 - home.z);
-                loose = slack ? TUNE.tieLength - Vec3.distance(a, over) - Vec3.distance(over, b) : 0;
-                this.slipping[i] = !slack && by.speed > 0.4 && course.ground(by.x + by.vx * SOON, by.y + 0.5, by.z + by.vz * SOON, 2.5, by.at) === null;
-                level = slack ? 0 : this.slipping[i] ? 2 : 1;
-            } else if (!up) level = loose > 0 ? 0 : loose > -1.2 ? 1 : 2;
-            if (level === 2) strand.red = HOLD;
-            else if (strand.red > 0) level = 2;
-            rope.dye(level === 2 ? this.danger : level ? this.taut : null, 1 + level * 0.3);
-            rope.stretch(a, b, sag(loose), level * 0.035 + strand.jolt * 0.06 * (strand.twang / TWANG) ** 2, over);
-        });
+        for (const i of roster) {
+            const front = tie.on(i) ? -1 : hooks.ropes[i].on ? hooks.ropes[i].to : this.tower.clasped(match, i) ? rules.crew.men[i].base : -1;
+            if (front >= 0 && k < this.links.length && carts[i].node.active && carts[front].node.active) this.tow(match, this.links[k++], front, i);
+        }
+        for (const line of tie.lines) for (let n = 1; n < line.length && k < this.links.length; n++) if (carts[line[n - 1]].node.active && carts[line[n]].node.active) this.strand(match, this.links[k++], line[n - 1], line[n]);
+        for (; k < this.links.length; k++) this.links[k].hide();
+    }
+
+    /** 後車鉤住前車的拖繩：越鬆垂得越低，快繃斷時抖動。 */
+    private tow(match: DuoMatch, rope: RopeLine, front: number, i: number) {
+        const { on, strain } = match.rules.hooks.ropes[i], a = this.coupler(match, front, true, this.a), b = this.coupler(match, i, false, this.b);
+        rope.dye(null);
+        rope.stretch(a, b, sag(TUNE.hookLength - Vec3.distance(a, b)), on && strain > 0.55 ? (strain - 0.55) * 0.16 : 0);
+    }
+
+    /** 安全繩扯到人的那一下：b 被掉下去的 a 扯了 p m/s。 */
+    twang(match: DuoMatch, a: number, b: number, p: number) {
+        const { knots } = match.rules.tie;
+        Object.assign(this.strands[knots[a].order > knots[b].order ? a : b], { jolt: p, twang: TWANG });
+    }
+
+    /** 安全繩的一段：鬆的躺在地上；繃緊拉直變黃；有人快被拖下去就變紅、抖得更兇。 */
+    private strand(match: DuoMatch, rope: RopeLine, front: number, back: number) {
+        const { carts, rules: { tie, crew, course } } = match, strand = this.strands[back], long = tie.long(back), p = carts[front].state, q = carts[back].state, a = this.grip(match, front, true, this.a), b = this.grip(match, back), up = p.role === Role.HANG;
+        let level = 0, loose = long - Math.hypot(p.x - q.x, p.y - q.y, p.z - q.z), over: Vec3 | null = null;
+        if (up !== (q.role === Role.HANG)) { // 一個在路上、一個掛在外面：繩子跨過橋邊
+            const hung = up ? front : back, i = up ? back : front, by = up ? q : p, m = crew.men[hung], slack = tie.slack(hung, i), slipping = !slack && by.speed > 0.4 && course.ground(by.x + by.vx * SOON, by.y + 0.5, by.z + by.vz * SOON, 2.5, by.at) === null;
+            over = this.edge.set(m.edgeX - m.outX * 0.2 - home.x, m.edgeY + 0.1, m.edgeZ - m.outZ * 0.2 - home.z);
+            loose = slack ? long - Vec3.distance(a, over) - Vec3.distance(over, b) : 0;
+            this.slipping[i] ||= slipping; // 兩邊都掛著人的，只要一邊快把他拖下去就算
+            level = slack ? 0 : slipping ? 2 : 1;
+        } else if (!up) level = loose > 0 ? 0 : loose > -1.2 ? 1 : 2;
+        if (level === 2) strand.red = HOLD;
+        else if (strand.red > 0) level = 2;
+        rope.dye(level === 2 ? this.danger : level ? this.taut : null, 1 + level * 0.3);
+        rope.stretch(a, b, sag(loose), level * 0.035 + strand.jolt * 0.06 * (strand.twang / TWANG) ** 2, over);
     }
 }
 

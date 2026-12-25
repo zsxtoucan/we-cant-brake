@@ -5,7 +5,6 @@ import { home } from './Home';
 import { erect, Stock } from './MeshKit';
 import { CHUNK, Motion, Moving, RoadPlan } from './RoadPlan';
 import type { Match } from './sim/Match';
-import { ROUTE } from './sim/Route';
 const { ccclass, property } = _decorator;
 
 /** 前後各搭多遠 m；再遠的都在霧裡 */
@@ -60,10 +59,13 @@ export class RoadView extends Component {
         this.stock = new Stock(this.templates);
     }
 
-    /** 換一場：路是同一條，會動的部分改看新的一場。 */
+    /** 換一場：同一條路線只要讓會動的部分改看新的一場；換了路線就全部拆掉重搭。 */
     open(match: Match) {
         this.match = match;
-        this.plan ??= new RoadPlan(match.course, ROUTE);
+        if (this.plan?.route === match.route) return;
+        this.sections.forEach((_, k) => this.clear(k));
+        this.plan = new RoadPlan(match.course, match.route);
+        this.missing = 0;
     }
 
     /** viewers 是每個畫面看著的里程，focus 是主要那台車的位置（規則的座標）；late 是畫面比規則晚幾秒。 */

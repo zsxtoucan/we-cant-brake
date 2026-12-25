@@ -17,7 +17,7 @@ import { RoadView } from './RoadView';
 import { Scenery } from './Scenery';
 import { clamp, Drive, IDLE, Role } from './sim/Cart';
 import { Fx, GameEvent } from './sim/Events';
-import { SEATS } from './sim/Match';
+import { Match, SEATS } from './sim/Match';
 import { SplitView } from './SplitView';
 const { ccclass, property } = _decorator;
 
@@ -87,6 +87,8 @@ export class DuoMatch extends Component {
     /** 手指推著的方向、煞車、超載與按著機關，由 TouchPad 寫入 */
     readonly pad = { x: 0, y: 0, brake: false, hold: false, turbo: false };
 
+    /** 路、機關與天空現在接著哪一場；換了路線就要重接 */
+    private bound: Match | null = null;
     private menu = false;
     private messageLeft = 0;
     private messageWeight = 0;
@@ -148,20 +150,27 @@ export class DuoMatch extends Component {
 
     /** 換一場。me 是連線時這台電腦的座位，單機傳 -1（人數與出發點先寫在 practice 裡）。 */
     open(session: Session, me: number, names: readonly string[] = NICKS) {
-        const { course } = session.match;
         this.session = session;
         this.me = me;
         this.names = [...names];
+        if (!this.online) this.practice.start();
         session.take();
-        this.carts.forEach((c, i) => { c.state = session.view.carts[i]; });
-        this.road.open(session.match);
-        this.hazards.open(session.match);
-        this.gates.open(session.match);
-        for (const c of this.stage.chases) c.trail = { course, outer: (s) => this.road.plan.outer(s) };
+        this.bind();
         this.assign();
         this.lastEvent = '尚無互動';
         this.say('', 0);
-        if (!this.online) this.practice.start();
+    }
+
+    /** 把車、路、機關與天空接到現在這一場。 */
+    private bind() {
+        const { match, view } = this.session, { course } = match;
+        this.bound = match;
+        this.carts.forEach((c, i) => { c.state = view.carts[i]; });
+        this.road.open(match);
+        this.hazards.open(match);
+        this.gates.open(match);
+        this.scenery.open(match.route);
+        for (const c of this.stage.chases) c.trail = { course, outer: (s) => this.road.plan.outer(s) };
     }
 
     /** 誰用哪一組按鍵、每個畫面跟著誰。 */
@@ -244,6 +253,7 @@ export class DuoMatch extends Component {
         if (this.messageLeft <= 0) this.message = '';
         const { session, screens } = this;
         session.frame(performance.now(), dt, this.hand);
+        if (session.match !== this.bound) this.bind(); // 練習項目都在完整路線上，從試玩路線點進去就會換
         const { view, match } = session, panes = this.panes.filter((_, pane) => screens.mode === 0 || screens.mode === pane + 1), viewers = panes.map((i) => view.carts[i].at);
         const main = view.carts[panes[0]];
         this.settle(main.x, main.z);

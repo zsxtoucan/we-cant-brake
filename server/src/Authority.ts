@@ -1,6 +1,6 @@
 import { Drive, IDLE } from '../../assets/mine/scripts/sim/Cart';
 import { Match } from '../../assets/mine/scripts/sim/Match';
-import { ROUTE } from '../../assets/mine/scripts/sim/Route';
+import { ROUTES } from '../../assets/mine/scripts/sim/Route';
 import { DT, TUNE } from '../../assets/mine/scripts/sim/Tuning';
 import { addPresses, ClockInfo, holdDrive, Lead, leadAt, packState, RELEASE, STEP, TimedEvent, unpackInputs, urgent, Wire } from '../../assets/mine/scripts/net/Protocol';
 
@@ -87,7 +87,9 @@ class Inbox {
 
 /** 房間裡唯一的判定者：收每位玩家的操作，每秒推進 60 步，再把結果發給大家。不碰網路套件，測試時可以直接驅動。 */
 export class Authority {
-    readonly match = new Match(ROUTE);
+    match = new Match(ROUTES[0]);
+    /** 哪一條路線，ROUTES 的編號 */
+    private route = 0;
     tick = 0;
     private epoch = 0;
     private running = false;
@@ -98,20 +100,32 @@ export class Authority {
     private quick = 0;
     private nextTune = 0;
     private readonly inboxes = this.match.carts.map(() => new Inbox());
-    private readonly buffer = new Float32Array(this.match.size);
+    private buffer = new Float32Array(this.match.size);
     private events: TimedEvent[] = [];
 
     constructor(private readonly port: Port) {}
 
+    /** 換一條路線；接著一定要 begin 或 gather，大家才會知道。 */
+    private use(route: number) {
+        if (route === this.route) return;
+        const { pace } = this.match;
+        this.route = route;
+        this.match = new Match(ROUTES[route]);
+        Object.assign(this.match.pace, pace);
+        this.buffer = new Float32Array(this.match.size);
+    }
+
     /** 開始新的一輪：seats 是哪幾位要玩，從第 stop 個存點出發，delay 毫秒後起跑。 */
-    begin(now: number, delay: number, seats: readonly number[], stop = 0) {
+    begin(now: number, delay: number, seats: readonly number[], stop = 0, route = 0) {
+        this.use(route);
         this.match.begin(seats, stop);
         this.tick = 0;
         this.resume(now, delay);
     }
 
     /** 準備畫面：照在場的人把車排好，還不開始。 */
-    gather(seats: readonly number[], stop = 0) {
+    gather(seats: readonly number[], stop = 0, route = 0) {
+        this.use(route);
         this.match.begin(seats, stop);
         this.tick = 0;
         this.epoch++;
@@ -176,7 +190,7 @@ export class Authority {
     }
 
     private get info(): ClockInfo {
-        return { epoch: this.epoch, running: this.running, zero: this.zero, tick: this.tick, lead: this.lead };
+        return { route: this.route, epoch: this.epoch, running: this.running, zero: this.zero, tick: this.tick, lead: this.lead };
     }
 
     /** 收到一位玩家的操作：檢查、存起來，並立刻轉給其他人，他們才能提早推算。 */

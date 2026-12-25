@@ -81,7 +81,7 @@ const SLOTS = [[TUNE.trainGap, 0], [TUNE.trainGap, -2.9], [TUNE.trainGap, 2.9], 
 
 /**
  * 救援、頭頂復活與回到自己的車的裁判，由 Match 每一步推進。
- * 掉出邊緣 → 抓繩 4 秒 → 隊友拉回來（車還在），或手滑、車掉下去。車沒了或嚴重翻車解體 → 彈到隊友的頭上，好幾個人就一直往上疊。
+ * 掉出邊緣 → 抓繩 4 秒 → 隊友拉回來（車還在），或手滑、車掉下去；底下有護網的話，時間到了會被彈回路上，車還在。車沒了或嚴重翻車解體 → 彈到隊友的頭上，好幾個人就一直往上疊。
  * 坐在頭上，命就綁在一起：駕駛翻車整疊跟著翻，駕駛掛在崖邊整疊一起等救援；他的車也沒了，才換到別人頭上，等的時間不重算。
  * 滿 8 秒：自己的空車從後面追上來、扣在車隊的尾巴，人跳進去。沒有地方放就先等，資格不會不見。
  * 沒有人能載就徒步，到存點圈、維修站或滿 8 秒領新車；全員都沒有車、也沒有人能救，才共同重生。
@@ -135,7 +135,7 @@ export class Rescue {
         return -1;
     }
 
-    /** 第 i 位正在拉誰，包含共用安全繩上幫忙撐住的；沒有是 -1。 */
+    /** 第 i 位正在拉誰，包含安全繩上幫忙撐住的；沒有是 -1。 */
     holding(i: number) {
         const { roster, carts, tie } = this.match, own = this.pulling(i);
         return own >= 0 ? own : roster.find((j) => carts[j].role === Role.HANG && tie.holders(j).indexOf(i) >= 0) ?? -1;
@@ -433,7 +433,7 @@ export class Rescue {
         const { match, men } = this, { carts, roster, team, work } = match;
         for (const i of roster) {
             const c = carts[i], m = men[i];
-            c.braced = work.tied && this.holding(i) >= 0; // 串在共用安全繩上的，兩邊的人都算在拉
+            c.braced = match.tie.on(i) && this.holding(i) >= 0; // 串在安全繩上的，兩邊的人都算在拉
             m.hop = Math.max(0, m.hop - dt);
             m.reborn = Math.max(0, m.reborn - dt);
             if (m.lump && (m.ache = Math.max(0, m.ache - dt)) === 0) m.lump = 0;
@@ -557,7 +557,7 @@ export class Rescue {
         const l = Math.hypot(ox, oz);
         m.outX = ox / l;
         m.outZ = oz / l;
-        m.hang = match.route.nets.some((n) => c.at > n.from - 2 && c.at < n.to + 2) ? TUNE.netTime : TUNE.hangTime;
+        m.hang = this.net(i)?.time ?? TUNE.hangTime;
         m.rope = m.fresh = m.pull = m.stuck = 0;
         m.puller = -1;
         this.release(i);
@@ -572,34 +572,53 @@ export class Rescue {
         const far = (j: number) => Math.hypot(carts[j].x - c.x, carts[j].z - c.z), near = [hooks.front(i), hooks.rear(i)].filter((j) => j >= 0 && carts[j].grounded && this.pulling(j) < 0 && far(j) < TUNE.rescueRange + 1.5).sort((a, b) => far(a) - far(b))[0];
         hooks.drop(i);
         if (near !== undefined) this.hold(near, i); // 正好用車鉤連著：離得近的那一台直接變成拉人
-        if (match.work.tied) match.tie.drop(i, vx, vy, vz);
+        if (match.tie.on(i)) match.tie.drop(i, vx, vy, vz);
     }
 
-    /** 串著共用安全繩時，繩子上相鄰的人自動拉住掉下去的人，不必按鍵。兩邊都有人就由近的那個主拉，另一個幫忙撐。 */
+    /** 串著安全繩時，繩子上相鄰的人自動拉住掉下去的人，不必按鍵。兩邊都有人就由近的那個主拉，另一個幫忙撐。 */
     private belay(i: number) {
         const { match, men } = this, { carts } = match, m = men[i], far = (j: number) => Math.hypot(carts[j].x - carts[i].x, carts[j].z - carts[i].z);
-        if (!match.work.tied || m.puller >= 0 || m.hang <= 0) return;
+        if (!match.tie.on(i) || m.puller >= 0 || m.hang <= 0) return;
         const list = match.tie.holders(i).filter((j) => this.pulling(j) < 0).sort((a, b) => far(a) - far(b) || a - b);
         if (list.length) this.hold(list[0], i);
     }
 
     /** 第 i 位開始拉掛在崖邊的第 j 位。 */
     private hold(i: number, j: number) {
+        const { team, carts } = this.match;
         this.men[j].puller = i;
         this.men[j].pull = 0;
+        team.helped ||= carts[j].at;
         this.match.fx(Fx.GRAB, i, j);
     }
 
+    /** 第 i 位底下的護網；沒有就是 undefined。 */
+    net(i: number) {
+        const { route, carts } = this.match, { at } = carts[i];
+        return route.nets.find((n) => at > n.from - 2 && at < n.to + 2);
+    }
+
+    /** 護網把人彈回路上，車還在，頭上的人也跟著。 */
+    private bounce(i: number) {
+        const { match } = this, c = match.carts[i], { x, y, z } = c, to = this.ashore(i);
+        this.fly(i, SHORE, 0.8, 3.2, c.hasCart, this.clearing(i, { ...to, at: c.at }, to, true) ?? to);
+        c.face(match.spots[i].yaw);
+        match.fx(Fx.NET, i, -1, 0, 0, x, y, z, 0.2);
+    }
+
     private dangle(i: number, dt: number) {
-        const c = this.match.carts[i], m = this.men[i], t = m.hang, k = 1 - Math.exp(-12 * dt);
-        if (this.match.work.tied && this.match.tie.knots[i].loose) { this.match.tie.fall(c, m.outX, m.outZ, dt); return; }
+        const { carts, roster, tie } = this.match, c = carts[i], m = this.men[i], t = m.hang, k = 1 - Math.exp(-12 * dt), net = this.net(i);
+        if (tie.knots[i].loose) { tie.fall(c, m.outX, m.outZ, dt); return; }
         c.x += (m.edgeX + m.outX * OUTWARD + Math.sin(t * 4.3) * 0.1 - c.x) * k;
         c.y += (m.edgeY - DROP + m.pull * 0.5 + Math.sin(t * 9) * 0.05 - c.y) * k;
         c.z += (m.edgeZ + m.outZ * OUTWARD - c.z) * k;
         c.speed = 0;
         if (m.puller >= 0) return; // 有人在拉就不倒數
+        if (net && !roster.some((j) => carts[j].role === Role.DRIVE || carts[j].role === Role.FOOT)) m.hang = Math.min(m.hang, TUNE.netBack); // 沒有人能來拉，網子就早一點彈
         m.hang = Math.max(0, m.hang - dt);
-        if (m.hang === 0) this.slip(i);
+        if (m.hang > 0) return;
+        if (net) this.bounce(i);
+        else this.slip(i);
     }
 
     /**
@@ -644,9 +663,9 @@ export class Rescue {
         return found;
     }
 
-    /** 拉起第 i 位：救援者會被往崖邊拖，踩煞車頂住；往反方向開會拉得更快。串著共用安全繩時怎麼拖在 Tie，而且不會脫手。 */
+    /** 拉起第 i 位：救援者會被往崖邊拖，踩煞車頂住；往反方向開會拉得更快。兩個人在同一條安全繩上時怎麼拖在 Tie，而且不會脫手。 */
     private haul(i: number, dt: number) {
-        const { match } = this, { tied } = match.work, m = this.men[i], j = m.puller, by = match.carts[j], target = match.carts[i], dx = target.x - by.x, dz = target.z - by.z, d = Math.max(0.01, Math.hypot(dx, dz)), x = dx / d, z = dz / d, upset = by.bounced > 0 || by.flip > 0;
+        const { match } = this, m = this.men[i], j = m.puller, tied = match.tie.line(i).indexOf(j) >= 0, by = match.carts[j], target = match.carts[i], dx = target.x - by.x, dz = target.z - by.z, d = Math.max(0.01, Math.hypot(dx, dz)), x = dx / d, z = dz / d, upset = by.bounced > 0 || by.flip > 0;
         if (target.role !== Role.HANG || !by.here || by.role !== Role.DRIVE && by.role !== Role.FOOT || !tied && (upset || d > TUNE.rescueRange + 2.2)) {
             m.puller = -1;
             m.pull = 0;
@@ -855,10 +874,10 @@ export class Rescue {
         return false;
     }
 
-    /** 路上的 (s, d) 在 ahead 秒後放得下第 i 位的車：有路、夠平、旁邊沒有別台車，不在還沒過關的通道裡，路也沒有正在崩。 */
+    /** 路上的 (s, d) 在 ahead 秒後放得下第 i 位的車：有路、夠平、旁邊沒有別台車，不在還沒過關的通道裡、也不在短繩的門口，路也沒有正在崩。 */
     private roomy(i: number, s: number, d: number, ahead: number) {
         const { match } = this, { course, route, work, slides, roster, spots, carts } = match, { task } = work, top = course.top(s, d);
-        if (top === null || task && task.job !== Job.WINCH && task.job !== Job.RAM && s > task.start - 2 && s < task.end + 2) return false;
+        if (top === null || task && task.job !== Job.WINCH && task.job !== Job.RAM && s > task.start - 2 && s < task.end + 2 || route.leashes.some((q) => s > q.start - 3 && s < q.start + 2)) return false;
         if (route.falls.some((f, k) => slides[k].t > 0 && s > f.s0 - 2 && s < Math.min(f.s1, course.fronts[k] + 6 + ahead * 10))) return false;
         for (const j of roster) {
             const c = carts[j], near = j === i ? null : this.returning(j) ? this.berthing(j, ahead) : c.role === Role.DRIVE || c.role === Role.FOOT ? { s: spots[j].s + (c.vx * spots[j].fx + c.vz * spots[j].fz) * ahead, d: spots[j].d } : null;
@@ -881,14 +900,14 @@ export class Rescue {
 
     /**
      * 快滿時間了：空車從後面追上來，扣在車隊的尾巴，人再跳進去。
-     * 正後方有人擋著或是缺口，就停在旁邊或再後面一點；都放不下、串著共用安全繩、還沒過的通道就先等，資格不會不見。
+     * 正後方有人擋著或是缺口，就停在旁邊或再後面一點；都放不下、駕駛扣著安全繩、還沒過的通道就先等，資格不會不見。
      * 駕駛落難就取消，之後重來，所以不會有兩台自己的車。
      */
     private comeback(i: number, dt: number) {
-        const { match, men } = this, { carts, team, work, hooks } = match, m = men[i], { host } = m, h = carts[host];
+        const { match, men } = this, { carts, team, work, hooks, tie } = match, m = men[i], { host } = m, h = carts[host];
         if (h.role !== Role.DRIVE) { m.berth = 0; return; }
         if (m.berth === 0 && team.gap > 0) return; // 同時到期的一台一台來
-        const busy = work.tied || work.busy(host) && (work.task?.job === Job.WINCH || work.holds(i) === work.holds(host)); // 和駕駛一起按住機關的先留在車上；要去另一邊的人不能被綁在這裡
+        const busy = tie.on(host) || work.busy(host) && (work.task?.job === Job.WINCH || work.holds(i) === work.holds(host)); // 和駕駛一起按住機關的先留在車上；要去另一邊的人不能被綁在這裡
         if (m.berth === 0 || m.base !== i && !this.returning(m.base) && hooks.tail(host) !== m.base) { // 還沒選，或車隊的尾巴換人了
             m.base = this.last(i);
             m.slot = 0;
@@ -988,7 +1007,7 @@ export class Rescue {
     }
 
     /** 在 p 旁邊約 2.9 m 找一塊放得下車、也沒有別台車的地面，越靠近 near 越好；here 為 true 時先試原地。 */
-    private clearing(i: number, p: Cart, near: Point, here = false): Point | null {
+    private clearing(i: number, p: Point & { at: number }, near: Point, here = false): Point | null {
         const { course } = this.match, solid = (x: number, z: number) => course.ground(x, p.y + 1.4, z, 2.6, p.at), middle = here && this.vacant(i, p.x, p.z, 2.6) ? solid(p.x, p.z) : null;
         if (middle !== null && this.level(p.x, middle, p.z, p.at)) return { x: p.x, y: middle, z: p.z };
         let best = Infinity, spot: Point | null = null;
@@ -1020,9 +1039,9 @@ export class Rescue {
         return y === null ? { x: m.safeX, y: m.safeY, z: m.safeZ } : { x, y, z };
     }
 
-    /** 還有車能開，或還有人能把掛著的車拉回來，就繼續；否則全隊回共同存點。 */
+    /** 還有車能開、等著被護網彈回去，或還有人能把掛著的車拉回來，就繼續；否則全隊回共同存點。 */
     private judge(dt: number) {
-        const { match, men } = this, { carts, team, roster } = match, drivable = roster.some((i) => carts[i].role === Role.DRIVE || men[i].flight !== NONE && men[i].keepsCart);
+        const { match, men } = this, { carts, team, roster } = match, drivable = roster.some((i) => carts[i].role === Role.DRIVE || men[i].flight !== NONE && men[i].keepsCart || carts[i].hasCart && men[i].hang > 0 && this.net(i));
         const savable = roster.some((i) => carts[i].hasCart && men[i].hang > 0) && roster.some((i) => carts[i].role === Role.FOOT || carts[i].role === Role.FLY);
         if (!roster.length || drivable || savable) { team.doom = 0; return; }
         if (team.doom === 0) match.fx(Fx.STRANDED);

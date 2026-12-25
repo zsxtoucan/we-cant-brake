@@ -1,17 +1,17 @@
 import { gateNote, Words } from '../../assets/mine/scripts/GateNote';
 import { Cards, TIPS } from '../../assets/mine/scripts/Guide';
-import { areaAt, chaser, gathering, lookAhead, plateNote, segmentAt } from '../../assets/mine/scripts/Lookout';
+import { areaAt, chaser, gathering, leashNote, lookAhead, plateNote, segmentAt } from '../../assets/mine/scripts/Lookout';
 import { narrate } from '../../assets/mine/scripts/Narrator';
 import { DRILLS, Practice } from '../../assets/mine/scripts/net/Practice';
 import { Bot } from '../../assets/mine/scripts/sim/Bot';
 import { Drive, IDLE, Role } from '../../assets/mine/scripts/sim/Cart';
-import { Prop } from '../../assets/mine/scripts/sim/Course';
+import { Course, Prop } from '../../assets/mine/scripts/sim/Course';
 import { Fx } from '../../assets/mine/scripts/sim/Events';
 import { Cruise, Match, SEATS } from '../../assets/mine/scripts/sim/Match';
 import { Refuse } from '../../assets/mine/scripts/sim/Hook';
 import { Flow, Harm, Job } from '../../assets/mine/scripts/sim/Layout';
 import { OWN } from '../../assets/mine/scripts/sim/Rescue';
-import { ROUTE } from '../../assets/mine/scripts/sim/Route';
+import { ROUTE, ROUTES, TRIAL } from '../../assets/mine/scripts/sim/Route';
 import { DT, TUNE } from '../../assets/mine/scripts/sim/Tuning';
 import { Phase } from '../../assets/mine/scripts/sim/Work';
 import { dice } from './world';
@@ -35,20 +35,21 @@ type Hands = (i: number, t: number) => Partial<Drive>;
 
 /** 一場 n 個人的遊戲，操作由測試決定。 */
 class Stage {
-    readonly match = new Match(ROUTE);
+    readonly match: Match;
     /** 發生過的事，照順序 */
     readonly log: { type: Fx; a: number; b: number; p: number; q: number; t: number }[] = [];
     readonly bots = range(SEATS).map((i) => new Bot(i, [0, -0.6, 0.6, -0.3, 0.3, 0.85][i], 12.6 - i * 0.25));
     t = 0;
 
-    constructor(n: number, from = 0) {
+    constructor(n: number, from = 0, route = ROUTE) {
+        this.match = new Match(route);
         this.match.begin(range(n), from);
     }
 
     /** 把大家擺到指定的地方，之前的機關都當作完成。 */
     put(...list: [number, number][]) {
-        const s = Math.max(...list.map(([at]) => at));
-        this.match.place(list.map(([at, d]) => ({ s: at, d })), Math.max(0, ROUTE.stops.filter((c) => c.s <= s).length - 1), ROUTE.tasks.filter((k) => k.to < s).length);
+        const s = Math.max(...list.map(([at]) => at)), { stops, tasks } = this.match.route;
+        this.match.place(list.map(([at, d]) => ({ s: at, d })), Math.max(0, stops.filter((c) => c.s <= s).length - 1), tasks.filter((k) => k.to < s).length);
         this.run(0.3);
         return this;
     }
@@ -130,10 +131,17 @@ function onFerry(n: number, k = AT_FERRY) {
 function onRope(...list: [number, number][]) {
     const k = job('生命繩'), task = ROUTE.tasks[k], g = new Stage(list.length), { match } = g;
     match.place(list.map(([at, edge]) => ({ s: task.start + at, d: 3.4 - edge })), ROUTE.stops.filter((c) => c.s <= task.start).length - 1, k);
-    Object.assign(match.work.state, { phase: Phase.DROP, t: 9 });
+    match.work.state.phase = Phase.DROP;
     match.tie.fasten();
+    for (const i of match.roster) match.tie.knots[i].age = 9; // 早就收緊了
     return g;
 }
+
+const [LEASH, BALL] = TRIAL.leashes;
+/** 試玩路線的第一座彎橋：n 個人，還在停車區外面。 */
+const onTrial = (...list: [number, number][]) => new Stage(list.length, 0, TRIAL).put(...list);
+/** 每條繩子上是誰，由前到後 */
+const ropes = (g: Stage) => g.match.tie.lines.map((line) => line.join('')).sort().join(' ');
 
 /** 把第 i 位以 v m/s 往右邊的橋外撞飛，等到他掛在外面。 */
 function fling(g: Stage, i: number, v: number, hands: Hands = () => ({ brake: true })) {
@@ -143,6 +151,32 @@ function fling(g: Stage, i: number, v: number, hands: Hands = () => ({ brake: tr
     c.measure();
     g.until('掉出橋外', () => c.role === Role.HANG, 3, hands);
     return g;
+}
+
+/** 有時候亂開，中間隨機有人離開或加入（每一步的機率是 swap）：從第 from 個存點玩到大家都過了里程 last。存點不能倒退，也不能卡死。回傳花了幾秒。 */
+function stress(seed: number, players: number, from: number, last: number, swap: number, route = ROUTE) {
+    const rnd = dice(seed), g = new Stage(players, from, route), { match } = g, { tie } = match, mood = range(SEATS).map(() => ({ until: 0, wild: false, d: { ...IDLE } }));
+    let mark = 0, best = 0;
+    while (match.shared < match.last && Math.min(...match.roster.map((i) => match.carts[i].at)) < last) {
+        g.step((i, t) => {
+            const m = mood[i];
+            if (!match.carts[i].here) return IDLE;
+            if (t > m.until) Object.assign(m, { wild: rnd() < 0.35 && t - mark < 120 && !match.work.calm(match.carts[i]), until: t + 0.3 + rnd() * 3, d: { ...IDLE, x: rnd() < 0.5 ? 0 : rnd() * 2 - 1, y: rnd() < 0.7 ? 1 : -1, yaw: match.spots[i].yaw + rnd() * 2 - 1, brake: rnd() < 0.2, hold: rnd() < 0.2 } });
+            const road = g.think(i);
+            return m.wild ? { ...m.d, punch: rnd() < 0.05 ? (rnd() < 0.5 ? -1 : 1) : 0, act: rnd() < 0.05 } : road;
+        });
+        check(`繩子上只剩一個人（${g.where()}）`, tie.lines.every((line) => line.length > 1));
+        if (rnd() < swap) {
+            const { roster } = match, out = roster.length > 2 && rnd() < 0.5, i = out ? roster[Math.floor(rnd() * roster.length)] : range(SEATS).find((k) => !match.carts[k].here);
+            if (out) match.leave(i!);
+            else if (i !== undefined) match.enter(i);
+            check('進出之後人數正確', match.roster.includes(i!) !== out || i === undefined);
+        }
+        check('共同存點不會倒退', match.shared >= best);
+        if (match.shared > best) { best = match.shared; mark = g.t; }
+        check(`第 ${seed} 場卡住 4 分鐘（${g.where()}）`, g.t - mark < 240); // 亂開兩分鐘還過不去就改成好好開，再兩分鐘還過不去才是真的卡死
+    }
+    return g.t;
 }
 
 const CASES: Record<string, () => string | void> = {
@@ -156,31 +190,16 @@ const CASES: Record<string, () => string | void> = {
     ...Object.fromEntries(range(3).map((part) => [`亂開加上隨機進出（${part + 1}）`, () => {
         let minutes = 0;
         for (let seed = part * 100 + 1 + EXTRA; seed <= part * 100 + 5 + EXTRA; seed++) {
-            const rnd = dice(seed), area = seed * 5 % ROUTE.areas.length, last = ROUTE.areas[area + 2]?.s ?? ROUTE.stops[ROUTE.stops.length - 1].s - 1, from = Math.max(0, ROUTE.stops.findIndex((q) => q.s > ROUTE.areas[area].s - 20)); // 每場玩兩個礦區
-            const g = new Stage(2 + seed % 5, area ? from : 0), { match } = g, mood = range(SEATS).map(() => ({ until: 0, wild: false, d: { ...IDLE } }));
-            let mark = 0, best = 0;
-            while (match.shared < match.last && Math.min(...match.roster.map((i) => match.carts[i].at)) < last) {
-                g.step((i, t) => {
-                    const m = mood[i];
-                    if (!match.carts[i].here) return IDLE;
-                    if (t > m.until) Object.assign(m, { wild: rnd() < 0.35 && t - mark < 120 && !match.work.calm(match.carts[i]), until: t + 0.3 + rnd() * 3, d: { ...IDLE, x: rnd() < 0.5 ? 0 : rnd() * 2 - 1, y: rnd() < 0.7 ? 1 : -1, yaw: match.spots[i].yaw + rnd() * 2 - 1, brake: rnd() < 0.2, hold: rnd() < 0.2 } });
-                    const road = g.think(i);
-                    return m.wild ? { ...m.d, punch: rnd() < 0.05 ? (rnd() < 0.5 ? -1 : 1) : 0, act: rnd() < 0.05 } : road;
-                });
-                if (rnd() < 0.0003) { // 平均不到一分鐘就有人離開或加入
-                    const { roster } = match, out = roster.length > 2 && rnd() < 0.5, i = out ? roster[Math.floor(rnd() * roster.length)] : range(SEATS).find((k) => !match.carts[k].here);
-                    if (out) match.leave(i!);
-                    else if (i !== undefined) match.enter(i);
-                    check('進出之後人數正確', match.roster.includes(i!) !== out || i === undefined);
-                }
-                check('共同存點不會倒退', match.shared >= best);
-                if (match.shared > best) { best = match.shared; mark = g.t; }
-                check(`第 ${seed} 場卡住 4 分鐘（${g.where()}）`, g.t - mark < 240); // 亂開兩分鐘還過不去就改成好好開，再兩分鐘還過不去才是真的卡死
-            }
-            minutes += g.t / 60;
+            const area = seed * 5 % ROUTE.areas.length, last = ROUTE.areas[area + 2]?.s ?? ROUTE.stops[ROUTE.stops.length - 1].s - 1, from = ROUTE.stops.findIndex((q) => q.s > ROUTE.areas[area].s - 20); // 每場玩兩個礦區
+            minutes += stress(seed, 2 + seed % 5, area ? from : 0, last, 0.0003) / 60; // 平均不到一分鐘就有人離開或加入
         }
         return `5 場都走完，共 ${minutes.toFixed(0)} 分鐘`;
     }])),
+
+    試玩路線亂開加上隨機進出() {
+        const games = 24, took = range(games).map((k) => stress(500 + k + EXTRA, 2 + k % 5, 0, Infinity, 0.002, TRIAL)); // 平均八秒就有人離開或加入
+        return `${games} 場都走完，共 ${(took.reduce((a, b) => a + b) / 60).toFixed(0)} 分鐘`;
+    },
 
     絞盤要每個人都拉緊() {
         for (let n = 2; n <= SEATS; n++) for (const lazy of range(n)) {
@@ -538,7 +557,7 @@ const CASES: Record<string, () => string | void> = {
     },
 
     駕駛掛在崖邊時整疊一起等救援() {
-        const s = spot('短木橋與護網', 65), hang = (n: number) => {
+        const s = spot('雙線下坡與窄橋', 156), hang = (n: number) => { // 沒有護網的窄橋：有網子的話不會手滑，會被彈回來
             const g = new Stage(n), { match } = g, { carts, crew } = match;
             g.put([s, -2.5], ...([[s - 4, 0], [s + 6, 2], [s + 9, -2], [s - 8, 1], [s - 11, -1]] as [number, number][]).slice(0, n - 1));
             for (const i of [1, 2].slice(0, n - 1)) { match.crew.wreck(i, 20); }
@@ -1012,15 +1031,114 @@ const CASES: Record<string, () => string | void> = {
 
     安全繩的順序超車也不變() {
         const g = onRope([24, 3.4], [18, 3.4], [12, 3.4]), { match } = g, { tie } = match;
-        check('照扣上時的前後', tie.line.join() === '0,1,2');
+        check('照扣上時的前後', tie.line(0).join() === '0,1,2');
         match.put(2, ROUTE.tasks[match.mine.done].start + 28, -1.6);
         g.run(0.2, () => ({ brake: true }));
-        check('超車之後還是一樣', tie.line.join() === '0,1,2' && match.spots[2].s > match.spots[0].s);
+        check('超車之後還是一樣', tie.line(0).join() === '0,1,2' && match.spots[2].s > match.spots[0].s);
         fling(g, 2, 8);
         g.run(0.2, () => ({ brake: true }));
         check('最後一位掉下去，扯的是繩子上相鄰的人', g.log.some((e) => e.type === Fx.YANK && e.b === 1) && !g.log.some((e) => e.type === Fx.YANK && e.b === 0));
         match.leave(1);
         check('有人離開就全部解開', !match.work.tied && tie.knots.every((k) => !Object.values(k).some(Boolean)));
+    },
+
+    短繩兩台一組不用停() {
+        const at = LEASH.from - 14, g = onTrial([at, 0], [at - 5, -2], [at - 14, 2], [at - 19, -1]), { match } = g, slow = range(4).map(() => 99);
+        g.until('四個人都過完彎橋', () => match.roster.every((i) => match.spots[i].s > LEASH.end + 20), 30, (i) => {
+            const { s } = match.spots[i];
+            if (s > LEASH.from && s < LEASH.end) slow[i] = Math.min(slow[i], match.carts[i].speed);
+            return g.think(i);
+        });
+        const tied = g.log.filter((e) => e.type === Fx.LEASH);
+        check(`前兩台一組、後兩台一組（${tied.map((e) => `${e.a}→${e.b}`)}）`, tied.length === 2 && tied.every((e) => e.p === 2) && [tied[0].a, tied[0].b].sort().join() === '0,1' && [tied[1].a, tied[1].b].sort().join() === '2,3');
+        check(`不用停下來（最慢 ${Math.min(...slow).toFixed(1)} m/s）`, slow.every((v) => v > 4));
+        check('過了終點自動解開', g.count(Fx.FREED) === 2 && match.tie.knots.every((k) => !Object.values(k).some(Boolean)));
+        return `最慢 ${Math.min(...slow).toFixed(1)} m/s`;
+    },
+
+    短繩剩三個人就三台一組() {
+        const at = LEASH.from + 14, three = onTrial([at, 0], [at - 6, 2], [LEASH.from - 60, 0]), still = () => ({ brake: true });
+        three.run(1.5, still);
+        check('第三個人還沒來，先等他', !three.match.tie.lines.length);
+        three.until('三個人扣在一起', () => ropes(three) === '012', 12, (i) => (i === 2 ? three.think(2) : still()));
+        const five = onTrial([at, 0], [at - 4, 3], [at - 5, -3], [at - 9, 0], [at - 12, 3]).run(1, still);
+        check(`五個人是兩台加三台（${ropes(five)}）`, ropes(five) === '01 234');
+        const six = onTrial([at, 0], [at - 4, 3], [at - 5, -3], [at - 9, 0], [at - 12, 3], [at - 13, -3]).run(1, still);
+        check(`六個人是三組（${ropes(six)}）`, ropes(six) === '01 23 45');
+        const late = onTrial([at, 0], [at - 6, 2], [LEASH.from - 60, 0]).run(TUNE.leashWait + 1, still);
+        check('等太久就兩個人先走', ropes(late) === '01');
+        late.until('最後那個人自己過橋', () => late.match.roster.every((i) => late.match.spots[i].s > LEASH.end + 4), 30, (i) => late.think(i));
+    },
+
+    短繩的門只讓扣上的人過() {
+        const at = LEASH.start - 12, go = { y: 1 }, g = onTrial([at, 0], [LEASH.from - 60, 0]), { match } = g;
+        g.run(3, (i) => (i ? { brake: true } : go));
+        check(`隊友還沒來，開不過去（${g.where()}）`, match.spots[0].s < LEASH.start && match.carts[0].hasCart);
+        g.run(TUNE.leashWait, (i) => (i ? { brake: true } : go));
+        check('等不到隊友，可以自己先走', match.spots[0].s > LEASH.start && !match.tie.lines.length);
+        const pair = onTrial([at, 0], [at - 5, 0]);
+        pair.run(2.5, () => go);
+        check('扣上就直接過去', pair.match.spots[0].s > LEASH.start + 4 && ropes(pair) === '01');
+        const alone = onTrial([at, 0]);
+        alone.run(2.5, () => go);
+        check('只有一個人就不用等', alone.match.spots[0].s > LEASH.start + 4);
+        const host = onTrial([at, 0], [at - 3, 0]);
+        host.match.crew.wreck(1, 20);
+        host.until('隊友坐到頭上', () => host.match.carts[1].role === Role.RIDE, 3, () => ({ brake: true })); 
+        host.run(2.5, (i) => (i ? {} : go));
+        check('隊友坐在頭上也不用等', host.match.spots[0].s > LEASH.start + 4 && !host.match.tie.lines.length);
+    },
+
+    短繩只扯同一組的人() {
+        const at = LEASH.start - 4, g = onTrial([at, 0], [at - 4, 0], [at - 9, 0], [at - 13, 0]), { match } = g;
+        g.run(0.6, () => ({ brake: true }));
+        check(`兩組（${ropes(g)}）`, ropes(g) === '01 23');
+        match.put(0, LEASH.start + 5, 3.65);
+        match.put(1, LEASH.start + 1, 0);
+        match.put(2, LEASH.start - 4, 0);
+        match.put(3, LEASH.start - 8, 0);
+        fling(g, 0, 6).run(0.1, () => ({ brake: true }));
+        check('後面那一台自動拉住', match.crew.men[0].puller === 1 && match.crew.holding(1) === 0 && match.crew.holding(2) < 0);
+        g.until('拉上來', () => match.carts[0].role === Role.DRIVE, 4, () => ({ brake: true }));
+        const yanks = g.log.filter((e) => e.type === Fx.YANK);
+        check(`只扯到自己那一組（${yanks.map((e) => e.b)}）`, yanks.length === 1 && yanks[0].b === 1 && ropes(g) === '01 23' && match.carts[0].hasCart);
+        match.crew.wreck(0, 20);
+        g.until('車沒了就不再綁著', () => ropes(g) === '23', 3, () => ({ brake: true }));
+        match.leave(3);
+        g.run(0.1, () => ({ brake: true }));
+        check('隊友離開，自己一個人就解開', !match.tie.lines.length && !match.tie.on(2));
+    },
+
+    護網把車彈回路上() {
+        const net = TRIAL.nets.find((n) => n.from >= LEASH.start)!, still = () => ({ brake: true }), back = (list: [number, number][], who: number[]) => {
+            const g = onTrial(...list), { match } = g;
+            g.until('都掉下去', () => who.every((i) => match.carts[i].role === Role.HANG), 4, still);
+            const took = g.until('都彈回來', () => who.every((i) => match.carts[i].role === Role.DRIVE), 14, still);
+            check(`車都還在，沒有全隊重來（${g.where()}）`, match.roster.every((i) => match.carts[i].hasCart) && !match.team.resets && g.count(Fx.NET) === who.length && g.count(Fx.DROP) === 0);
+            g.run(1.5, still);
+            check('彈回來就站得住', match.roster.every((i) => match.carts[i].grounded && match.carts[i].role === Role.DRIVE));
+            return took;
+        }, mid = (net.from + net.to) / 2;
+        const one = back([[mid, 4.6]], [0]), both = back([[mid, 4.6], [mid + 6, -4.6]], [0, 1]), far = back([[mid, 4.6], [mid + 40, 0]], [0]);
+        const old = new Stage(2), { match } = old, q = ROUTE.nets[0];
+        old.put([q.from + 20, 9], [q.to + 60, 0]);
+        old.until('掉在練習拉人的網子上', () => match.carts[0].role === Role.HANG, 4, still);
+        const wait = old.until('隊友一直沒來拉', () => match.carts[0].role === Role.DRIVE, TUNE.netTime + 2, still);
+        check(`原本的網子先留時間給隊友練習拉人（${wait.toFixed(1)} 秒），之後也彈回來`, wait > TUNE.netTime - 0.5 && match.carts[0].hasCart);
+        return `等 ${one.toFixed(1)}、${both.toFixed(1)}、${far.toFixed(1)} 秒`;
+    },
+
+    試玩路線大家都走得完() {
+        const said: string[] = [];
+        for (const n of range(SEATS - 1).map((k) => k + 2)) {
+            const g = new Stage(n, 0, TRIAL), { match } = g, { team } = match;
+            const t = g.until(`${n} 個人走完`, () => match.shared === match.last, 400, (i) => g.think(i)), pairs = g.log.filter((e) => e.type === Fx.LEASH);
+            check(`${n} 個人：每座彎橋都有人綁在一起`, [0, 1].every((k) => pairs.some((e) => e.q === k)));
+            check(`${n} 個人：繩子都解開了`, !match.tie.lines.length);
+            check(`${n} 個人：綁著 ${(team.roped / t * 100).toFixed(0)}%、合作 ${(team.joint / t * 100).toFixed(0)}%`, team.roped / t > 0.08 && team.roped / t < 0.35 && team.joint / t < 0.2);
+            said.push(`${t.toFixed(0)} 秒（綁 ${(team.roped / t * 100).toFixed(0)}%）`);
+        }
+        return `2～6 人 ${said.join('、')}`;
     },
 
     重新連線不會再扯一次() {
@@ -1072,11 +1190,16 @@ const CASES: Record<string, () => string | void> = {
     },
 
     路線沒有疊在一起() {
-        const { path } = new Stage(2).match.course, list = range(Math.floor(path.length / 10)).map((k) => ({ ...path.place(k * 10, 0, 0) }));
+        const apart = (path: Course['path']) => {
+            const list = range(Math.floor(path.length / 10)).map((k) => ({ ...path.place(k * 10, 0, 0) }));
+            let near = Infinity;
+            for (let i = 0; i < list.length; i++) for (let j = i + 28; j < list.length; j++) near = Math.min(near, Math.hypot(list[i].x - list[j].x, list[i].z - list[j].z));
+            return { near, list };
+        };
+        const { path } = new Stage(2).match.course, { near, list } = apart(path), short = new Stage(2, 0, TRIAL).match.course.path;
+        check(`試玩路線 ${short.length.toFixed(0)} 公尺，不同路段最近 ${apart(short).near.toFixed(0)} 公尺`, TRIAL.stops[TRIAL.stops.length - 1].s === 1000 && apart(short).near > 60);
         check(`整條 ${path.length.toFixed(0)} 公尺`, Math.abs(path.length - 14400) < 1 && ROUTE.segments.length === 48 && ROUTE.areas.length === 8);
         check('沒有離原點太遠', list.every((p) => Math.abs(p.x) < 9000 && Math.abs(p.z) < 9000 && Math.abs(p.y) < 160));
-        let near = Infinity;
-        for (let i = 0; i < list.length; i++) for (let j = i + 28; j < list.length; j++) near = Math.min(near, Math.hypot(list[i].x - list[j].x, list[i].z - list[j].z));
         check(`不同路段最近 ${near.toFixed(0)} 公尺`, near > 60);
         check('存點、機關、牌子都在路上', ROUTE.stops.every((s, k) => !k || s.s > ROUTE.stops[k - 1].s) && ROUTE.tasks.every((t, k) => t.to > t.from && (!k || t.from >= ROUTE.tasks[k - 1].to)));
         check('加速地板和磁力區都有', [Flow.BOOST, Flow.MAGNET, Flow.SPIN, Flow.STREAM, Flow.BELT].every((f) => ROUTE.currents.some((q) => q.kind === f)) && [Harm.LAVA, Harm.STEAM, Harm.CRUSHER, Harm.ICICLE, Harm.ROCK, Harm.ROLLER].every((h) => ROUTE.blasts.some((q) => q.kind === h)));
@@ -1136,37 +1259,44 @@ const CASES: Record<string, () => string | void> = {
     }])),
 
     介面文字全程都對() {
-        const words: Words = { act: '按住空白鍵', sides: ' A／D ', point: '按住空白鍵加 A W D ' }, names = ['小倉鼠', '小鴨', '小雞', '青蛙', '企鵝', '水豚'], all = new Map<string, Set<string>>(), cards = new Cards();
+        const words: Words = { act: '按住空白鍵', sides: ' A／D ', point: '按住空白鍵加 A W D ' }, names = ['小倉鼠', '小鴨', '小雞', '青蛙', '企鵝', '水豚'], all = new Map<string, Set<string>>(), titles = new Set<string>();
         const add = (kind: string, text: string | undefined, most: number) => {
             if (text === undefined) return;
             check(`${kind}的文字不對：「${text}」`, text.trim() && !/undefined|NaN|null|\[object|Infinity|  |， |還要 0/.test(text));
             check(`${kind}太長（${text.length} 個字）：「${text}」`, text.length <= most);
             all.set(kind, (all.get(kind) ?? new Set()).add(text.replace(/\d+/g, '0')));
         };
-        const h = new Stage(4), { match: m } = h, titles = new Set<string>(), told = { rules: m, names, mine: [0], online: true, lastEvent: '', say: (text: string) => { if (text) add('事件', text, 26); } };
-        let tick = 0;
-        // 每 0.1 秒把每個人看到的每一句話都檢查一遍
-        h.until('走到終點', () => {
-            for (const e of m.events) for (const me of m.roster) { told.mine = [me]; narrate(told, e); }
-            const s = m.carts[0].at, card = cards.step(m, s, DT, false);
-            if (card) { titles.add(card.title); add('大字卡', card.title, 16); add('大字卡說明', card.text || '－', 32); }
-            if (tick++ % 6 === 0) for (const i of m.roster) {
-                const note = gateNote(m, i, names, words);
-                if (note) { add('機關', note.text, 30); check('進度與人數對不上', note.duties.length === m.roster.length && note.progress >= -1 && note.progress <= 1.001); }
-                add('前方', lookAhead(m, i)?.text, 28);
-                add('追趕', chaser(m, i)?.name, 8);
-                add('踏板', plateNote(m, i) || undefined, 28);
-                const door = gathering(m, i);
-                check('集合的人不對', !door || door.away.every((j) => m.roster.includes(j)) && door.left >= 0 && door.left <= TUNE.dashCount);
-                check('段落或礦區不對', segmentAt(m, m.carts[i].at).name && ROUTE.areas[areaAt(m, m.carts[i].at)]);
-            }
-            return m.shared === m.last;
-        }, 5400, (i) => h.think(i));
+        // 照著路線走完，每 0.1 秒把每個人看到的每一句話都檢查一遍
+        const watch = (h: Stage, limit: number) => {
+            const { match: m } = h, cards = new Cards(), told = { rules: m, names, mine: [0], online: true, lastEvent: '', say: (text: string) => { if (text) add('事件', text, 26); } };
+            let tick = 0;
+            h.until('走到終點', () => {
+                for (const e of m.events) for (const me of m.roster) { told.mine = [me]; narrate(told, e); }
+                add('紀錄', told.lastEvent || undefined, 40);
+                const s = m.carts[0].at, card = cards.step(m, s, DT, false);
+                if (card) { titles.add(card.title); add('大字卡', card.title, 16); add('大字卡說明', card.text || '－', 32); }
+                if (tick++ % 6 === 0) for (const i of m.roster) {
+                    const note = gateNote(m, i, names, words);
+                    if (note) { add('機關', note.text, 30); check('進度與人數對不上', note.duties.length === m.roster.length && note.progress >= -1 && note.progress <= 1.001); }
+                    add('前方', lookAhead(m, i)?.text, 28);
+                    add('短繩', leashNote(m, i, names)?.text, 28);
+                    add('追趕', chaser(m, i)?.name, 8);
+                    add('踏板', plateNote(m, i) || undefined, 28);
+                    const door = gathering(m, i);
+                    check('集合的人不對', !door || door.away.every((j) => m.roster.includes(j)) && door.left >= 0 && door.left <= TUNE.dashCount);
+                    check('段落或礦區不對', segmentAt(m, m.carts[i].at).name && m.route.areas[areaAt(m, m.carts[i].at)]);
+                }
+                return m.shared === m.last;
+            }, limit, (i) => h.think(i));
+            return told;
+        };
+        for (const n of [2, 3, 4]) watch(new Stage(n, 0, TRIAL), 300);
+        const told = watch(new Stage(4), 5400);
         // 電腦隊友不會做、或很少遇到的事，也要說得對
         const rare: [Fx, number, number?][] = [[Fx.KNOCK, 1, 1], [Fx.CLASP, 1], [Fx.CLASP, -1], [Fx.FLUNG, 1, -1], [Fx.NOFLING, -1, Refuse.TAIL], [Fx.NOFLING, 1, Refuse.SAFE], [Fx.NOFLING, 1, Refuse.REST], [Fx.ROPED, 1], [Fx.BOARD, 1], [Fx.SCOOP, 1], [Fx.JUMP, -1], [Fx.HOOK, 1], [Fx.UNHOOK, 1, 3], [Fx.SNAPPED, 1], [Fx.SLIP, 1], [Fx.SLIP, -1], [Fx.WRECK, 1], [Fx.WRECK, -1], [Fx.REJOIN, 1], [Fx.REJOIN, -1], [Fx.ENTER, -1], [Fx.LEAVE, -1]];
         for (const [type, b, p = 0] of rare) for (const mine of [[0], [1], [2], [0, 1]]) { told.mine = mine; narrate(told, { type, a: 0, b, p, q: 0, x: 0, y: 0, z: 0, power: 0 }); }
-        check('每一段都有提醒，也沒有多寫', ROUTE.segments.every((q) => TIPS[q.name]) && Object.keys(TIPS).length === ROUTE.segments.length);
-        const missed = [...ROUTE.areas.map((q) => q.name), '一半', '公里'].filter((word) => ![...titles].some((t) => t.includes(word)));
+        check('每一段都有提醒，也沒有多寫', Object.keys(TIPS).sort().join() === [...new Set(ROUTES.flatMap((r) => r.segments.map((q) => q.name)))].sort().join());
+        const missed = [...ROUTES.flatMap((r) => r.areas.map((q) => q.name)), TRIAL.name, '一半', '公里'].filter((word) => ![...titles].some((t) => t.includes(word)));
         check(`沒出現的大字卡：${missed.join('、')}`, !missed.length);
         if (process.env.SHOW) for (const [kind, list] of all) console.log(`【${kind}】\n  ${[...list].join('\n  ')}`);
         return [...all].map(([kind, list]) => `${kind} ${list.size} 種`).join('、');

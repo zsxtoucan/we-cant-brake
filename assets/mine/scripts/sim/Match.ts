@@ -29,6 +29,8 @@ const SHALLOW = 3;
 const SMASH = 0.22;
 /** 互撞之後幾秒內又有人撞上，算同一串連環撞 */
 const CHAIN = 2;
+/** 後面的人落後幾公尺，帶頭的人停下來才算在等人 */
+const WAITING = 8;
 
 /**
  * 車鉤：兩台車並排扣成雙人車。兩台仍各自受重力與碰撞，用同一組合力推動，
@@ -82,6 +84,13 @@ export class Team {
     /** 大家都沒有車之後過了幾秒；剛有人的空車出發，幾秒後才輪到下一台 */
     doom = 0;
     gap = 0;
+    /** 試玩要看的：平均每個人被安全繩綁著幾秒、在合作機關裡幾秒，其他時間都是自由開車 */
+    roped = 0;
+    joint = 0;
+    /** 帶頭的人第一次停下來等後面、第一次有人拉住朋友，各在哪個里程；0 是還沒有。帶頭的人已經停了幾秒 */
+    waited = 0;
+    helped = 0;
+    still = 0;
 }
 
 /** 礦坑裡會動的東西。 */
@@ -212,6 +221,7 @@ export class Match {
         for (const q of route.blasts) if (q.kind !== Harm.ROLLER) calm(q.s - q.long - 16, q.s + q.long + 2);
         for (const q of route.falls) calm(q.s0 - Math.max(26, q.gather + 8), q.s0);
         for (const q of route.duos) calm(q.s - 40, q.s + 30);
+        for (const q of route.leashes) calm(q.from - 16, q.start + 4);
         for (const q of route.slabs) if (q.reach > 0 || q.power >= 0 || q.lean >= 0) calm(q.s0 - 16, q.s1);
     }
 
@@ -222,8 +232,8 @@ export class Match {
 
     /** 第 i 位現在會自動往前滑：開在一般道路上，附近沒有人等著救。 */
     rolls(i: number) {
-        const { spots, carts, crew, roster, pace, route, work } = this, { s } = spots[i];
-        return pace.cruise > Cruise.OFF && (pace.cruise === Cruise.ALL || s < route.trial) && !this.parking(s) && !work.tied && !work.calm(carts[i]) && crew.pulling(i) < 0 && !roster.some((j) => carts[j].role === Role.HANG && Math.abs(spots[j].s - s) < 30);
+        const { spots, carts, crew, roster, pace, route, work, tie } = this, { s } = spots[i];
+        return pace.cruise > Cruise.OFF && (pace.cruise === Cruise.ALL || s < route.trial) && !this.parking(s) && !tie.on(i) && !work.calm(carts[i]) && crew.pulling(i) < 0 && !roster.some((j) => carts[j].role === Role.HANG && Math.abs(spots[j].s - s) < 30);
     }
 
     /** 第 i 位腳下的路。回傳的是同一個物件，下一次呼叫就會被蓋掉。 */
@@ -332,6 +342,7 @@ export class Match {
         });
         this.crew.reset();
         this.work.reset();
+        this.tie.loosen(true);
         this.team.resets++;
         this.fx(Fx.RESET, -1, -1, reason);
         this.muster();
@@ -356,6 +367,7 @@ export class Match {
         });
         this.crew.reset();
         this.work.reset();
+        this.tie.loosen(true);
     }
 
     /** 中途加入：由安全繩送到隊友的頭上，和復活一樣等一下就有自己的車。 */
@@ -382,6 +394,7 @@ export class Match {
         if (bond) this.unlink(bond);
         this.hooks.drop(i);
         wipe(this.hooks.ropes[i]);
+        wipe(this.tie.knots[i]);
         this.crew.forget(i);
         for (const q of this.carts) if (q.swing > 0 && q.swingAt === i) q.swing = 0;
         wipe(c);
@@ -475,13 +488,28 @@ export class Match {
             const c = carts[i];
             if (c.role !== Role.RIDE) c.steer(dt);
             if (free(c)) {
+                course.pass = this.tie.passes(i);
                 course.move(c, dt);
+                course.pass = -1;
                 if (course.sprung) this.spring(i);
                 else if (c.role === Role.DRIVE && c.flip <= 0 && (course.impact > TUNE.bonkSpeed || course.impact > 1.5 && course.struck?.look === Prop.FLAP || course.impact > TUNE.ramSpeed && course.struck?.look === Prop.BRICK)) this.bonk(i);
             } else if (c.role === Role.HANG) course.track(c);
         }
         crew.settleRiders();
         this.tower.step(dt);
+        this.watch(dt);
+    }
+
+    /** 記下試玩要看的事：綁了多久、合作了多久、帶頭的人第一次在哪裡停下來等。 */
+    private watch(dt: number) {
+        const { roster, carts, spots, team, tie, work } = this, share = dt / Math.max(1, roster.length);
+        for (const i of roster) if (tie.on(i)) team.roped += share; else if (work.within(carts[i])) team.joint += share;
+        if (team.waited || !roster.length) return;
+        const lead = roster.reduce((a, b) => (spots[b].s > spots[a].s ? b : a)), c = carts[lead], { s } = spots[lead];
+        team.still = c.role === Role.DRIVE && c.speed < 2.5 && c.bounced <= 0 && c.flip <= 0 && !work.calm(c) && s > this.route.stops[0].s + 20 && roster.some((j) => carts[j].role !== Role.RIDE && spots[j].s < s - WAITING) ? team.still + dt : 0;
+        if (team.still < 1) return;
+        team.waited = s;
+        team.still = 0;
     }
 
     /** 腳下的地面往哪裡動（世界座標的速度）：輸送帶、水流、轉盤，還有左右漂的台子。 */

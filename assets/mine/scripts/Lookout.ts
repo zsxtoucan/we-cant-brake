@@ -75,7 +75,8 @@ export function lookAhead(match: Match, i: number): Ahead | null {
         if (b.look === Look.FLOE) return tell('▲ 會漂的台子！看準了再上');
         if (b.look !== Look.BRIDGE) continue;
         if (b.sway) return tell('▲ 會搖的橋！開慢一點');
-        if (b.r0 - b.l0 < 10 && b.left === Rail.NONE && b.right === Rail.NONE && !(b.guard >= 0 && course.raised >> b.guard & 1)) return tell('▲ 窄橋沒有護欄！對準中間');
+        if (b.r0 - b.l0 >= 10 || b.left !== Rail.NONE || b.right !== Rail.NONE || b.guard >= 0 && course.raised >> b.guard & 1) continue;
+        return route.nets.some((q) => b.s0 > q.from - 1 && b.s0 < q.to) ? { ...tell('窄橋沒有護欄！掉下去會被網子彈回來'), calm: true } : tell('▲ 窄橋沒有護欄！對準中間');
     }
     return null;
 }
@@ -98,6 +99,18 @@ export function gathering(match: Match, i: number) {
     if (k < 0) return null;
     const { s0, s1, gather } = route.falls[k], { ready } = slides[k];
     return { away: roster.filter((j) => spots[j].s < s1 && (spots[j].s <= s0 - gather || spots[j].s >= s0 || carts[j].role === Role.HANG || carts[j].role === Role.FLY)), left: ready > 0 ? TUNE.dashCount - ready : 0 };
+}
+
+/** 短繩的停車區：要和誰扣上、還要等多久；扣上了 tied 是 true。不在停車區就是 null。坐在別人頭上的看駕駛的。 */
+export function leashNote(match: Match, i: number, names: readonly string[]) {
+    const { route, tie, spots, carts, crew } = match, own = carts[i].role === Role.RIDE ? crew.men[i].host : i, { s } = spots[own], k = route.leashes.findIndex((q) => s > q.from - 18 && s < q.start);
+    if (k < 0 || carts[own].role !== Role.DRIVE) return null;
+    const mates = tie.line(own).filter((j) => j !== own).map((j) => (j === i ? '你' : names[j]));
+    if (mates.length) return { text: `和${mates.join('、')}扣在一起了！過橋別拉太開`, tied: true };
+    if (tie.rest(k).length < 2) return null;
+    if (s < route.leashes[k].from) return { text: '前後兩台會自動扣上短繩，直接開進去，不用停', tied: false };
+    const left = Math.ceil(TUNE.leashWait - tie.knots[own].age);
+    return { text: left > 0 ? `等隊友開進來扣上短繩　${left} 秒後可以先走` : '門開了，可以自己先走', tied: false };
 }
 
 /** 第 group 組線路接著什麼：沒踩時的說明、踩住之後的說明、最遠的一台在哪裡。 */

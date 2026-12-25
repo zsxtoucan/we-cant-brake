@@ -2,19 +2,20 @@ import { Bot } from '../../assets/mine/scripts/sim/Bot';
 import { IDLE, Role } from '../../assets/mine/scripts/sim/Cart';
 import { Fx } from '../../assets/mine/scripts/sim/Events';
 import { Match, SEATS } from '../../assets/mine/scripts/sim/Match';
-import { ROUTE } from '../../assets/mine/scripts/sim/Route';
+import { ROUTE, TRIAL } from '../../assets/mine/scripts/sim/Route';
 import { DT } from '../../assets/mine/scripts/sim/Tuning';
 
 // 量每一段路有多難：node build/track.mjs [第幾段～第幾段] [人數]
-// 環境變數 AT=1 會多列出每件事在這一段的第幾公尺、離中心線多遠；TRACE=秒 會每隔幾秒列出大家在哪裡、多快。「會開的」是一般電腦駕駛一起走完這一段要幾秒、出幾次事；「只踩油門」是照著路線轉向、但從不煞車也不等時機的車，平均每台出幾次事。後面那個太少，就是還能一路踩到底。「要慢下來」是會開的車自己一個人走，在第幾公尺慢到時速多少。
+// 環境變數 TRIAL=1 改量 1 公里試玩路線；AT=1 會多列出每件事在這一段的第幾公尺、離中心線多遠；TRACE=秒 會每隔幾秒列出大家在哪裡、多快。「會開的」是一般電腦駕駛一起走完這一段要幾秒、出幾次事；「只踩油門」是照著路線轉向、但從不煞車也不等時機的車，平均每台出幾次事。後面那個太少，就是還能一路踩到底。「要慢下來」是會開的車自己一個人走，在第幾公尺慢到時速多少。
 
-const [from, to = from] = (process.argv[2] ?? `1~${ROUTE.segments.length}`).split(/[~-]/).map(Number), players = Number(process.argv[3] ?? 4);
+const WAY = process.env.TRIAL ? TRIAL : ROUTE;
+const [from, to = from] = (process.argv[2] ?? `1~${WAY.segments.length}`).split(/[~-]/).map(Number), players = Number(process.argv[3] ?? 4);
 const LIMIT = 300, TRACE = Number(process.env.TRACE ?? 0), HARD = [Fx.HANG, Fx.WRECK, Fx.BONK, Fx.BLAST, Fx.SWEPT, Fx.SPRING, Fx.ROLLED, Fx.WRONG, Fx.SHUT, Fx.SUNK, Fx.RESET];
 const range = (n: number) => Array.from({ length: n }, (_, i) => i), name = (f: Fx) => Fx[f];
 
 /** 從第 k 段開頭跑到 end：回傳花了幾秒、每種事各幾次、有沒有到。 */
 function run(k: number, n: number, rash: boolean, end: number) {
-    const match = new Match(ROUTE), bots = range(SEATS).map((i) => new Bot(i, [0, -0.6, 0.6, -0.3, 0.3, 0.85][i], 12.6 - i * 0.25, rash)), count = new Map<Fx, number>(), s0 = ROUTE.segments[k].s, stop = k ? ROUTE.stops.findIndex((q) => q.s > s0 - 20 && q.s < s0) : 0;
+    const match = new Match(WAY), bots = range(SEATS).map((i) => new Bot(i, [0, -0.6, 0.6, -0.3, 0.3, 0.85][i], 12.6 - i * 0.25, rash)), count = new Map<Fx, number>(), s0 = WAY.segments[k].s, stop = k ? WAY.stops.findIndex((q) => q.s > s0 - 20 && q.s < s0) : 0;
     match.begin(range(n), stop);
     const spots: string[] = [];
     const brakes: { at: number; v: number }[] = [];
@@ -36,8 +37,8 @@ function run(k: number, n: number, rash: boolean, end: number) {
 
 let total = 0;
 console.log('段　　　　　　　　　　　會開的：秒／出事　　　　　　　　　　　　　只踩油門：每台出事、平均時速');
-for (let k = (from || 1) - 1; k < Math.min(to || ROUTE.segments.length, ROUTE.segments.length); k++) {
-    const { s, name: title } = ROUTE.segments[k], task = ROUTE.tasks.find((q) => q.from > s && q.from < s + 300), end = s + 300 - (k === ROUTE.segments.length - 1 ? 12 : 8), list = (c: Map<Fx, number>) => HARD.filter((f) => c.get(f)).map((f) => `${name(f)} ${c.get(f)}`).join('、') || '沒有';
+for (let k = (from || 1) - 1; k < Math.min(to || WAY.segments.length, WAY.segments.length); k++) {
+    const { s, name: title } = WAY.segments[k], task = WAY.tasks.find((q) => q.from > s && q.from < s + 300), end = Math.min(s + 292, WAY.stops[WAY.stops.length - 1].s - 2), list = (c: Map<Fx, number>) => HARD.filter((f) => c.get(f)).map((f) => `${name(f)} ${c.get(f)}`).join('、') || '沒有';
     const good = run(k, players, false, end), open = Math.min(end, task?.from ?? Infinity), wild = run(k, 2, true, open), solo = run(k, 1, false, open - 14), hits = HARD.reduce((n, f) => n + (wild.count.get(f) ?? 0), 0) / 2;
     total += good.t;
     if (process.env.AT) console.log(`   會開的：${good.spots.join(' ')}\n   油門：${wild.spots.slice(0, 40).join(' ')}`);

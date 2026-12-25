@@ -1,5 +1,5 @@
 import { Cruise, SEATS } from '../../assets/mine/scripts/sim/Match';
-import { ROUTE, STARTS } from '../../assets/mine/scripts/sim/Route';
+import { MAPS, ROUTES, startsOf } from '../../assets/mine/scripts/sim/Route';
 import { ASLEEP, CODE, HERE, IDLE_MINUTES, JoinOptions, packPing, Phase, PROTOCOL, RoomInfo, SeatInfo, SeatNote, TAKEN, tally, unpackPing, Wire } from '../../assets/mine/scripts/net/Protocol';
 import { Authority } from './Authority';
 
@@ -33,7 +33,7 @@ export function newCode() {
 /** 規則或地圖不同的電腦算出來的結果會不一樣，不能同房。 */
 export function fits(options: unknown): options is JoinOptions {
     const { protocol, map, pass, turn } = (options ?? {}) as Partial<Record<keyof JoinOptions, unknown>>;
-    return protocol === PROTOCOL && map === ROUTE.version && typeof pass === 'string' && pass.length >= 16 && pass.length <= 64 && typeof turn === 'number';
+    return protocol === PROTOCOL && map === MAPS && typeof pass === 'string' && pass.length >= 16 && pass.length <= 64 && typeof turn === 'number';
 }
 
 /** 暱稱：去掉看不見的字元，最多 12 個字。可以和別人一樣，伺服器只認座位。 */
@@ -54,7 +54,8 @@ export class RoomCore {
     private readonly seats: (Seat | null)[] = Array(SEATS).fill(null);
     private phase = Phase.LOBBY;
     private host = 0;
-    /** 從第幾個存點出發、要不要自動滑行，房主選的 */
+    /** 哪一條路線、從第幾個存點出發、要不要自動滑行，房主選的 */
+    private route = 0;
     private start = 0;
     private cruise = Cruise.TRIAL;
     /** 線上的人等斷線的人（剛建好時是等房主）到什麼時候；0 是不用等 */
@@ -103,7 +104,7 @@ export class RoomCore {
             this.spare = false;
         }
         if (old?.online) old.line.leave(TAKEN);
-        line.send('seat', { seat: i } satisfies SeatNote);
+        line.send('seat', { seat: i, route: this.route } satisfies SeatNote);
         if (!this.together) this.hold ||= now + RoomCore.times.hold;
         if (this.phase === Phase.LOBBY) { if (!old) this.gather(); }
         else if (!old && this.playing) this.authority.enter(i); // 中途加入，先搭隊友的車
@@ -127,7 +128,7 @@ export class RoomCore {
 
     /** 準備畫面：來了幾個人就排幾台車。 */
     private gather() {
-        this.authority.gather(this.taken, this.start);
+        this.authority.gather(this.taken, this.start, this.route);
     }
 
     /** 大家都在線上了就不用再等；遊戲停著的話倒數後繼續，並回傳 true。 */
@@ -180,7 +181,7 @@ export class RoomCore {
             if (this.carryOn(performance.now())) return;
         } else {
             const { shared } = this.authority.match;
-            if (this.playing) this.start = STARTS.filter((k) => k <= shared).pop()!; // 朋友回來可以從走到的地方接著玩
+            if (this.playing) this.start = startsOf(ROUTES[this.route]).filter((k) => k <= shared).pop()!; // 朋友回來可以從走到的地方接著玩
             this.phase = Phase.LOBBY;
             this.result = null;
             this.gather();
@@ -212,11 +213,11 @@ export class RoomCore {
 
     /** 一般訊息：準備、要不要繼續等、切到別的分頁、還有人在操作。 */
     message(line: Line, type: string, message: unknown) {
-        const i = this.seatOf(line), seat = this.seats[i], m = message as { on?: unknown; wait?: unknown; stop?: unknown; cruise?: unknown } | null | undefined;
+        const i = this.seatOf(line), seat = this.seats[i], m = message as { on?: unknown; wait?: unknown; stop?: unknown; route?: unknown; cruise?: unknown } | null | undefined;
         if (!seat) return;
         if (type === 'ready') this.ready(i, m?.on === true);
         else if (type === 'verdict') this.verdict(i, m?.wait === true);
-        else if (type === 'start') this.choose(i, m?.stop);
+        else if (type === 'start') this.choose(i, m?.route, m?.stop);
         else if (type === 'cruise') this.steer(i, m?.cruise);
         else if (type === 'away') {
             seat.away = m?.on === true;
@@ -245,14 +246,15 @@ export class RoomCore {
             this.result = null;
             this.gone = '';
             this.authority.match.pace.cruise = this.cruise;
-            this.authority.begin(performance.now(), RoomCore.times.countdown, taken, this.start);
+            this.authority.begin(performance.now(), RoomCore.times.countdown, taken, this.start, this.route);
         }
         this.tell();
     }
 
-    /** 房主選從哪一段開始；只能選有名字的存點，不能選終點。 */
-    private choose(i: number, stop: unknown) {
-        if (i !== this.host || this.phase !== Phase.LOBBY || !STARTS.some((k) => k === stop)) return;
+    /** 房主選哪一條路線、從哪一段開始；只能選有名字的存點，不能選終點。 */
+    private choose(i: number, route: unknown, stop: unknown) {
+        if (i !== this.host || this.phase !== Phase.LOBBY || !ROUTES.some((r, k) => k === route && startsOf(r).some((n) => n === stop))) return;
+        this.route = route as number;
         this.start = stop as number;
         this.gather();
         this.tell();
@@ -337,7 +339,7 @@ export class RoomCore {
     private tell() {
         this.nextTell = performance.now() + PINGS;
         const seats = this.seats.map((s) => s && { name: s.name, ready: s.ready, online: s.online, away: s.away, ping: s.ping });
-        const info: RoomInfo = { code: this.code, phase: this.phase, host: this.host, judge: this.judge, seats, start: this.start, cruise: this.cruise, hold: this.hold, asking: this.asking, result: this.result, gone: this.gone };
+        const info: RoomInfo = { code: this.code, phase: this.phase, host: this.host, judge: this.judge, seats, route: this.route, start: this.start, cruise: this.cruise, hold: this.hold, asking: this.asking, result: this.result, gone: this.gone };
         this.each((s) => s.line.send('room', info));
     }
 }

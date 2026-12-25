@@ -40,8 +40,8 @@ export interface Slab {
     look: Look;
 }
 
-/** 路上的障礙：里程、往右、底部離路面多高，以及半寬、高度、半長、轉幾度。gate 是接力機關的門，通道開著時就不在。power 是第幾組線路通電時就打開、fall 是第幾段崩落的路開始時就打開（-1 是不會）。spring 是碰到時彈開的速度 m/s。 */
-export interface Block { s: number; d: number; h: number; wide: number; tall: number; long: number; turn: number; after: number; until: number; gate: boolean; power: number; fall: number; spring: number; look: Prop }
+/** 路上的障礙：里程、往右、底部離路面多高，以及半寬、高度、半長、轉幾度。gate 是接力機關的門，通道開著時就不在。leash 是第幾段短繩的門，扣上繩子的人才過得去（-1 是不是）。power 是第幾組線路通電時就打開、fall 是第幾段崩落的路開始時就打開（-1 是不會）。spring 是碰到時彈開的速度 m/s。 */
+export interface Block { s: number; d: number; h: number; wide: number; tall: number; long: number; turn: number; after: number; until: number; gate: boolean; leash: number; power: number; fall: number; spring: number; look: Prop }
 
 /** 一張地圖的碰撞。畫面也照這一份搭，看到的牆就是規則裡的牆。 */
 export interface RoadData {
@@ -114,6 +114,8 @@ export class Course {
     clock = 0;
     /** 接力機關的通道現在開著 */
     open = false;
+    /** 現在移動的這台車過得了哪幾段短繩的門（位元）。平常全部算開著；由 Match 在推每一台車之前填入 */
+    pass = -1;
     /** 每組線路有沒有通電、每段崩落的路開始了沒有、已經崩到哪個里程、每座天秤橋往右歪多少（弧度） */
     readonly live: boolean[] = [];
     readonly begun: boolean[] = [];
@@ -165,8 +167,8 @@ export class Course {
     }
 
     /** 這個障礙現在在不在。 */
-    blocks({ after, until, gate, power, fall }: Block) {
-        return after < this.done && (until < 0 || until >= this.done) && !(gate && this.open && until === this.done) && (this.still || !(power >= 0 && this.live[power]) && !(fall >= 0 && this.begun[fall]));
+    blocks({ after, until, gate, leash, power, fall }: Block) {
+        return after < this.done && (until < 0 || until >= this.done) && !(gate && this.open && until === this.done) && !(leash >= 0 && this.pass >> leash & 1) && (this.still || !(power >= 0 && this.live[power]) && !(fall >= 0 && this.begun[fall]));
     }
 
     /** 這塊路面現在從哪個里程開始；前面的已經崩掉了。 */

@@ -4,10 +4,15 @@ import type { Match } from './Match';
 import { wipe } from './State';
 import { TUNE } from './Tuning';
 
-/** 第 i 位在共用安全繩上的狀態。欄位只放數字與布林，才能存成快照；沒有扣上的時候全部是 0。 */
+/** 第 i 位在安全繩上的狀態。欄位只放數字與布林，才能存成快照；沒有扣上的時候全部是 0。 */
 export class Knot {
     /** 扣上時從前面數來第幾個（1 開始）；0 是沒有扣 */
     order = 0;
+    /** 扣在第幾條繩子上（1 開始）；那是第幾段短繩的（1 開始），0 是全隊共用的那一條 */
+    band = 0;
+    zone = 0;
+    /** 扣上幾秒了；還沒扣的，是開進短繩的停車區幾秒了 */
+    age = 0;
     /** 掉出去幾秒了；還在往下掉，兩邊的繩子都還沒拉直 */
     since = 0;
     loose = false;
@@ -22,9 +27,12 @@ export class Knot {
 const LATEST = 0.5, NEXT = 0.15, LEAST = 0.02;
 /** 剛扣上時，隔太遠的人在幾秒內慢慢收緊 */
 const SNUG = 1.5;
+/** 離短繩的門幾公尺內，才要看過不過得了 */
+const DOORWAY = 6;
 
 /**
- * 共用安全繩：扣上時記住前後順序，之後超車也不換人。相鄰兩台隔太遠會互相拉。
+ * 安全繩有兩種：全隊共用的一條，由機關扣上；兩人短繩，開進停車區就照前後順序兩台一組自動扣上（剩三個人就三台一組），整組過了終點自動解開。
+ * 扣上時記住前後順序，之後超車也不換人。相鄰兩台隔太遠會互相拉。
  * 有人飛出去時，等繩子拉直的那一刻，把他飛出去的衝力扯到相鄰的隊友身上，接著往橋邊拖，越拉上來越輕。
  * 兩邊都有隊友就各分一半；踩煞車能抵消大部分。隊友跟著掉下去，才會再扯到下一個人。
  */
@@ -35,34 +43,105 @@ export class Tie {
         this.knots = match.carts.map(() => new Knot());
     }
 
-    /** 扣在繩子上的人，照扣上時的順序由前到後。 */
-    get line() {
-        const { knots } = this;
-        return this.match.roster.filter((i) => knots[i].order).sort((a, b) => knots[a].order - knots[b].order);
+    /** 第 i 位扣在繩子上。 */
+    on(i: number) {
+        return this.knots[i].order > 0;
     }
 
-    /** 全員到齊，照現在的前後順序扣上。 */
+    /** 和第 i 位同一條繩子的人，照扣上時的順序由前到後，包含他自己；他沒有扣就是空的。 */
+    line(i: number) {
+        const { knots } = this, { band } = knots[i];
+        return band ? this.match.roster.filter((j) => knots[j].band === band).sort((a, b) => knots[a].order - knots[b].order) : [];
+    }
+
+    /** 現在的每一條繩子，各由前到後。 */
+    get lines() {
+        const { knots } = this, { roster } = this.match;
+        return roster.filter((i, k) => knots[i].band && !roster.slice(0, k).some((j) => knots[j].band === knots[i].band)).map((i) => this.line(i));
+    }
+
+    /** 第 i 位那條繩子，相鄰兩台之間有多長 m。 */
+    long(i: number) {
+        return this.knots[i].zone ? TUNE.leashLength : TUNE.tieLength;
+    }
+
+    /** 這些人照現在的前後順序扣在一條新的繩子上。回傳由前到後是誰。 */
+    private bind(list: readonly number[], zone: number) {
+        const { knots } = this, { spots } = this.match, line = [...list].sort((a, b) => spots[b].s - spots[a].s || a - b);
+        for (const i of line) wipe(knots[i]);
+        let band = 1;
+        while (knots.some((k) => k.band === band)) band++;
+        line.forEach((i, k) => { Object.assign(knots[i], { order: k + 1, band, zone }); });
+        return line;
+    }
+
+    /** 全員到齊，照現在的前後順序扣在同一條繩子上。 */
     fasten() {
-        const { roster, spots } = this.match;
-        this.loosen();
-        [...roster].sort((a, b) => spots[b].s - spots[a].s || a - b).forEach((i, k) => { this.knots[i].order = k + 1; });
+        this.loosen(true);
+        this.bind(this.match.roster, 0);
     }
 
-    /** 全隊解開：過關、重生、有人進出時。 */
-    loosen() {
-        for (const k of this.knots) wipe(k);
+    /** 全隊共用的那一條解開；all 是連短繩也解開：重生的時候。 */
+    loosen(all = false) {
+        for (const k of this.knots) if (all || !k.zone) wipe(k);
     }
 
     /** 第 i 位站穩了：清掉這一次掉下去的狀態，還扣在原來的位置。 */
     clear(i: number) {
-        const { order } = this.knots[i];
+        const { order, band, zone, age } = this.knots[i];
         wipe(this.knots[i]);
-        this.knots[i].order = order;
+        Object.assign(this.knots[i], { order, band, zone, age });
     }
+
+    // ---------- 兩人短繩 ----------
+
+    /** 還沒過第 k 段短繩的門、也還沒在那裡扣上的人，由前到後。坐在別人頭上的不算，他跟著車走。 */
+    rest(k: number) {
+        const { route, roster, carts, spots } = this.match, { start } = route.leashes[k];
+        return roster.filter((i) => this.knots[i].zone !== k + 1 && carts[i].role !== Role.RIDE && spots[i].s < start - 0.5).sort((a, b) => spots[b].s - spots[a].s || a - b);
+    }
+
+    /** 第 i 位過得了第 k 段短繩的門：扣上了、沒有別人可以搭檔，或在停車區等太久了。已經在門後面的也算。 */
+    through(i: number, k: number) {
+        const { zone, order, age } = this.knots[i], { from } = this.match.route.leashes[k], rest = this.rest(k);
+        return zone === k + 1 || rest.indexOf(i) < 0 || rest.length === 1 || !order && age > TUNE.leashWait && this.match.spots[i].s > from;
+    }
+
+    /** 第 i 位過得了哪幾段短繩的門（位元）；離門還遠的不用算。 */
+    passes(i: number) {
+        const { route, spots } = this.match;
+        return route.leashes.reduce((mask, q, k) => (Math.abs(spots[i].s - q.start) > DOORWAY || this.through(i, k) ? mask | 1 << k : mask), 0);
+    }
+
+    /** 停車區裡的人照前後順序扣上；整組都過了終點，或只剩自己一個人，就解開。 */
+    private leash(dt: number) {
+        const { match, knots } = this, { route, roster, carts, spots } = match, { leashes } = route, free = (i: number) => carts[i].role === Role.DRIVE || carts[i].role === Role.FOOT;
+        for (const i of roster) {
+            const k = knots[i];
+            if (k.zone && carts[i].role === Role.RIDE) wipe(k); // 車沒了，坐到別人頭上：不再扣著
+            k.age = k.order || free(i) && leashes.some((q) => spots[i].s > q.from && spots[i].s < q.start) ? k.age + dt : 0;
+        }
+        for (const line of this.lines) {
+            const { zone } = knots[line[0]];
+            if (!zone || line.length > 1 && !line.every((i) => free(i) && spots[i].s > leashes[zone - 1].end + 1)) continue;
+            if (line.length > 1) match.fx(Fx.FREED, line[0], line[line.length - 1], line.length > 2 ? line[1] + 1 : 0);
+            for (const i of line) wipe(knots[i]);
+        }
+        leashes.forEach((q, k) => {
+            const ready = (i: number) => !knots[i].order && knots[i].age > TUNE.leashSettle && spots[i].s > q.from && spots[i].s < q.start;
+            if (roster.filter(ready).length < 2) return;
+            const rest = this.rest(k), list = rest.filter(ready), n = rest.length === 3 && !list.some((i) => knots[i].age > TUNE.leashWait) ? 3 : 2; // 剩三個人就三台一組，才不會有人落單
+            if (list.length < n) return;
+            const line = this.bind(list.slice(0, n), k + 1);
+            match.fx(Fx.LEASH, line[0], line[n - 1], n, k);
+        });
+    }
+
+    // ---------- 拉扯 ----------
 
     /** 第 i 位前面（-1）或後面（1）最近的隊友，和中間有幾段繩子。搭在別人車上、正在飛的人先跳過；沒有人是 null。 */
     private beside(i: number, dir: number) {
-        const { line } = this, { carts } = this.match, from = line.indexOf(i);
+        const line = this.line(i), { carts } = this.match, from = line.indexOf(i);
         if (from >= 0) for (let k = from + dir; k >= 0 && k < line.length; k += dir) if (roped(carts[line[k]])) return { j: line[k], spans: Math.abs(k - from) };
         return null;
     }
@@ -116,8 +195,13 @@ export class Tie {
     }
 
     step(dt: number) {
-        const { match, knots, line } = this, { carts, work } = match;
-        if (!work.tied) return;
+        this.leash(dt);
+        for (const line of this.lines) this.strain(line, dt);
+    }
+
+    /** 一條繩子的一步。 */
+    private strain(line: readonly number[], dt: number) {
+        const { match, knots } = this, { carts } = match, each = this.long(line[0]), snug = Math.min(1, knots[line[0]].age / SNUG);
         for (const i of line) {
             const { role, wantBrake } = carts[i], knot = knots[i];
             if (role === Role.HANG) knot.since += dt;
@@ -126,9 +210,9 @@ export class Tie {
         for (let k = 1, a = 0; k < line.length; k++) {
             if (!roped(carts[line[a]])) { a = k; continue; }
             if (!roped(carts[line[k]])) continue;
-            const front = line[a], back = line[k], long = TUNE.tieLength * (k - a), up = carts[front].role === Role.HANG, down = carts[back].role === Role.HANG;
+            const front = line[a], back = line[k], long = each * (k - a), up = carts[front].role === Role.HANG, down = carts[back].role === Role.HANG;
             if (up !== down) this.brace(up ? back : front, up ? front : back, down, long, dt);
-            else if (!up) this.stretch(carts[front], carts[back], long, dt);
+            else if (!up) this.stretch(carts[front], carts[back], long, snug * dt);
             a = k;
         }
         for (const i of line) if (carts[i].role === Role.HANG && knots[i].since >= LATEST) { // 本來該被扯的隊友自己也掉下去、或搭上別人的車了：不等他
@@ -148,7 +232,7 @@ export class Tie {
     private stretch(a: Cart, b: Cart, long: number, dt: number) {
         const dx = a.x - b.x, dy = a.y - b.y, dz = a.z - b.z, d = Math.hypot(dx, dy, dz), over = d - long;
         if (over <= 0) return;
-        const x = dx / d, z = dz / d, apart = (a.vx - b.vx) * x + (a.vz - b.vz) * z, pull = clamp(over * TUNE.tiePull + apart * Math.sqrt(2 * TUNE.tiePull), 0, TUNE.tieMost) * Math.min(1, this.match.work.state.t / SNUG) * dt;
+        const x = dx / d, z = dz / d, apart = (a.vx - b.vx) * x + (a.vz - b.vz) * z, pull = clamp(over * TUNE.tiePull + apart * Math.sqrt(2 * TUNE.tiePull), 0, TUNE.tieMost) * dt;
         a.vx -= x * pull; a.vz -= z * pull;
         b.vx += x * pull; b.vz += z * pull;
     }

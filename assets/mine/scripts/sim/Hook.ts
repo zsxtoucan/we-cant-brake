@@ -72,8 +72,8 @@ export class Hooks {
     }
 
     private driving(i: number) {
-        const { carts, work } = this.match, c = carts[i];
-        return c.here && c.role === Role.DRIVE && !this.match.pair(i) && !work.calm(c) && !work.tied;
+        const { carts, work, tie } = this.match, c = carts[i];
+        return c.here && c.role === Role.DRIVE && !this.match.pair(i) && !work.calm(c) && !tie.on(i);
     }
 
     private able(i: number) {

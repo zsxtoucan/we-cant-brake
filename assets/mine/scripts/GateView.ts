@@ -1,13 +1,13 @@
 import { _decorator, Component, Material, MeshRenderer, Node, Vec3 } from 'cc';
 import { BOARDS, Carpenter, Coat, Dice, Floor, Line, ROPE, spot, Vec } from './Carpenter';
-import { door, frameOff, gantry, ribbon } from './Mason';
+import { door, frameOff, gantry, pairSign, ribbon } from './Mason';
 import { Stock } from './MeshKit';
 import { Actor, Nearby, Rig, stand, Step } from './Nearby';
 import { lineAt } from './RoadPlan';
 import { RopeLine } from './RopeLine';
 import { Role } from './sim/Cart';
 import { FENCE, Look } from './sim/Course';
-import { Job, Pass, Task } from './sim/Layout';
+import { Job, Leash, Pass, Task } from './sim/Layout';
 import type { Match } from './sim/Match';
 import { Spot } from './sim/Path';
 import { TUNE } from './sim/Tuning';
@@ -29,6 +29,8 @@ const LEAN = 0.12;
 const RISE = 0.5;
 /** 報路：外側車道的中心離中心線多遠、壓碎機平常掛多高、壓下去之後幾秒收回 */
 const LANE = 5.7, PRESS = 5.2, SLAM = 1.1;
+/** 短繩的門：誰離門這麼近、又過得去，門就打開 m；終點的綠條多寬 */
+const NEARBY = 8, RELEASE = 7;
 /** 磚塊的寬、高；牆垮掉之後碎塊飛幾秒 */
 const BRICK = [1.94, 0.94], FLYING = 1.8;
 const DEG = 180 / Math.PI;
@@ -61,7 +63,7 @@ function flat(work: Carpenter, near: number, far: number, half: number, soft: bo
 }
 
 /**
- * 全員合作的機關：絞盤與吊橋、渡台、接力通道、報路壓碎機、共用安全繩、要合力撞垮的牆，以及指著自己工作位的箭頭。
+ * 全員合作的機關：絞盤與吊橋、渡台、接力通道、報路壓碎機、共用安全繩、要合力撞垮的牆，兩人短繩的停車區，以及指著自己工作位的箭頭。
  * 全部照規則的狀態擺，不判定任何事。
  */
 @ccclass('GateView')
@@ -81,6 +83,7 @@ export class GateView extends Component {
 
     private match: Match = null!;
     private near: Nearby | null = null;
+    private stock: Stock | null = null;
     private arrows: Node[] = [];
     private scene: GateScene = null!;
     private clock = 0;
@@ -94,12 +97,16 @@ export class GateView extends Component {
 
     /** 換一場。 */
     open(match: Match) {
+        const { route } = match, same = this.match?.route === route;
         this.match = match;
         this.near?.clear(); // 機關做到哪裡，每一場都不一樣
-        if (this.near) return;
-        const stock = new Stock(this.templates), makers = { [Job.WINCH]: this.bridge, [Job.FERRY]: this.ferry, [Job.RELAY]: this.relay, [Job.SCOUT]: this.scout, [Job.ROPE]: this.rope, [Job.RAM]: this.wall };
-        this.near = new Nearby(match.route.tasks.map((task, k): Actor => ({ s0: task.from, s1: Math.max(task.to, task.end, task.far) + 20, make: (rig) => makers[task.job].call(this, rig, task, k) })), stock, this.materials, this.node);
-        this.arrows = [0, 1].map(() => stock.take('PostArrow', this.node));
+        if (same) return;
+        const stock = this.stock ??= new Stock(this.templates), makers = { [Job.WINCH]: this.bridge, [Job.FERRY]: this.ferry, [Job.RELAY]: this.relay, [Job.SCOUT]: this.scout, [Job.ROPE]: this.rope, [Job.RAM]: this.wall };
+        this.near = new Nearby([
+            ...route.tasks.map((task, k): Actor => ({ s0: task.from, s1: Math.max(task.to, task.end, task.far) + 20, make: (rig) => makers[task.job].call(this, rig, task, k) })),
+            ...route.leashes.map((q, k): Actor => ({ s0: q.from, s1: q.end + 8, make: (rig) => this.leash(rig, q, k) })),
+        ], stock, this.materials, this.node);
+        if (!this.arrows.length) this.arrows = [0, 1].map(() => stock.take('PostArrow', this.node));
     }
 
     /** 由 DuoMatch 在擺好車子之後、更新車身之前呼叫。 */
@@ -427,6 +434,38 @@ export class GateView extends Component {
                 this.paint(bulb, goal || live && w.ready(i) ? this.good : this.waiting);
             });
             for (const strip of strips) this.paint(strip, goal ? this.good : this.waiting);
+        };
+    }
+
+    // ---------- 兩人短繩 ----------
+
+    /**
+     * 短繩的停車區：開進去就和隊友扣上，不用停。門只為過得去的人打開，所以每台電腦看到的是自己的門；
+     * 門上的燈是自己這一組：到了幾個人就亮幾盞，扣上就全綠。終點地上的綠條，開過去繩子就解開。
+     */
+    private *leash(rig: Rig, q: Leash, k: number): Generator<void, Step> {
+        const { path } = this.match.course, half = q.wide / 2, theme = THEMES[themeAt(this.match.route.areas.map((a) => a.s), q.from)], o = path.place(q.start, 0, 0), origin: Vec = [o.x, o.y, o.z], frame = rig.group(rig.node, ...origin), work = new Carpenter(9800 + k, theme.wood), at = lineAt(path, q.start, 0, 0, origin);
+        gantry(work, at, -half - 0.8, half + 0.8, 4, theme.stone, 6);
+        pairSign(work, at, 8);
+        yield* rig.build(work, frame);
+        const move = yield* this.doors(rig, q.start + 0.5, half, 2.4, false), bulbs = [0, 1, 2].map(() => rig.add('Bulb')), strip = (s: number, wide: number) => { const bar = rig.add('Bar'); stand(bar, path, s, 0, 0.03, true); bar.setScale(wide, 1, 0.5); return bar; };
+        const strips = [strip(q.from + 0.6, q.wide - 1), strip(q.start - 1.2, q.wide - 1)];
+        this.paint(strip(q.end + 1, RELEASE), this.good);
+        for (const d of [-half + 1, half - 1]) stand(rig.add('RopePost'), path, q.start - 2.4, d);
+        let open = -1;
+        return (dt) => {
+            const { match: { tie, crew, carts, spots, roster }, scene: { mine } } = this, driver = (i: number) => (carts[i].role === Role.RIDE ? crew.men[i].host : i), pass = (i: number) => tie.through(i, k);
+            const own = mine.map(driver).filter((i) => carts[i].here), goal = own.some(pass) || roster.some((i) => Math.abs(spots[i].s - q.start) < NEARBY && carts[i].role !== Role.RIDE && pass(i)) ? 1 : 0;
+            open = open < 0 ? goal : Math.max(0, Math.min(1, open + Math.sign(goal - open) * dt / 0.35));
+            move(open);
+            const [me] = own, tied = me !== undefined && tie.knots[me].zone === k + 1, rest = tie.rest(k), n = me === undefined ? 0 : tied ? tie.line(me).length : Math.min(rest.length, rest.length === 3 ? 3 : 2), inside = rest.filter((i) => spots[i].s > q.from).length, passed = me !== undefined && spots[me].s > q.start - 0.5;
+            bulbs.forEach((bulb, i) => {
+                bulb.active = i < n && !passed;
+                if (!bulb.active) return;
+                stand(bulb, path, q.start - 0.8, (i - (n - 1) / 2) * 1.7, 5.6);
+                this.paint(bulb, tied || i < inside ? this.good : this.waiting);
+            });
+            for (const bar of strips) this.paint(bar, tied || goal ? this.good : this.waiting);
         };
     }
 

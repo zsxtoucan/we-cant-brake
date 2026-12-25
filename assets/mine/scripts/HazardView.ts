@@ -42,13 +42,17 @@ export class HazardView extends Component {
 
     private match: Match = null!;
     private near: Nearby | null = null;
+    private stock: Stock | null = null;
     private clock = 0;
     private late = 0;
 
     /** 換一場。 */
     open(match: Match) {
+        const same = this.match?.route === match.route;
         this.match = match;
-        this.near ??= new Nearby(this.list(), new Stock(this.templates), this.materials, this.node);
+        if (same) return;
+        this.near?.clear();
+        this.near = new Nearby(this.list(), this.stock ??= new Stock(this.templates), this.materials, this.node);
     }
 
     /** viewers 是每個畫面看著的里程；late 是畫面比規則晚幾秒，會動的東西才能和補間過的車對齊。 */

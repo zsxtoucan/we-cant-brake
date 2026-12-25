@@ -1,8 +1,8 @@
-import { Brush, Carpenter, Coat, CORAL, DARK, Line, mix, rgb, spot, STEEL, Vec } from './Carpenter';
+import { Brush, Carpenter, Coat, CORAL, CREAM, DARK, Line, mix, rgb, spot, STEEL, Vec } from './Carpenter';
 
 // 木架以外的大東西：石拱、鋼架、燈柱、磚牆，以及沿路鋪的水面、水流與輸送帶。和 Carpenter 一樣只產生頂點資料。
 
-const WHITE: Vec = [1, 1, 1], ORANGE = rgb(0xffa23c);
+const WHITE: Vec = [1, 1, 1], ORANGE = rgb(0xffa23c), BLUE = rgb(0x3f7fe0);
 const shade = (c: Vec, k: number): Vec => [Math.min(1, c[0] * k), Math.min(1, c[1] * k), Math.min(1, c[2] * k)];
 const along = ({ f }: Line, p: Vec, k: number): Vec => [p[0] + f[0] * k, p[1] + f[1] * k, p[2] + f[2] * k];
 
@@ -33,6 +33,18 @@ export function gantry(work: Carpenter, at: Line, l: number, r: number, deep: nu
     for (const h of [0, 0.95]) for (const k of [-0.42, 0.42]) work.bar(g, along(at, spot(at, l - 0.5, tall + h), k), along(at, spot(at, r + 0.5, tall + h), k), 0.24, 0.24, { ...o, up: at.u, caps: true });
     for (let i = 0; i < n; i++) { const a = l + (r - l) * i / n, b = l + (r - l) * (i + 1) / n; for (const k of [-0.42, 0.42]) work.bar(g, along(at, spot(at, a, tall + (i % 2 ? 0.95 : 0)), k), along(at, spot(at, b, tall + (i % 2 ? 0 : 0.95)), k), 0.14, 0.14, { ...thin, up: at.u }); }
     return hang;
+}
+
+/** 「兩台一組」的牌子：兩台小礦車用繩子連著，面向開過來的人。high 是牌子中心離路面多高。 */
+export function pairSign(work: Carpenter, at: Line, high: number) {
+    const g = work.frame.paint, put = (d0: number, d1: number, h: number, tall: number, out: number, col: Vec, round = 0.05) => work.bar(g, along(at, spot(at, d0, high + h), -out), along(at, spot(at, d1, high + h), -out), 0.12, tall, { up: at.u, col, round });
+    put(-2.15, 2.15, 0, 1.7, 0, CREAM, 0.1);
+    put(-2.02, 2.02, 0, 1.44, 0.05, BLUE, 0.08);
+    put(-0.75, 0.75, 0.06, 0.13, 0.1, ORANGE, 0.03);
+    for (const d of [-1.2, 1.2]) {
+        put(d - 0.52, d + 0.52, 0.12, 0.5, 0.12, CREAM);
+        for (const k of [-0.27, 0.27]) put(d + k - 0.13, d + k + 0.13, -0.29, 0.26, 0.12, DARK, 0.06);
+    }
 }
 
 /** 路邊的燈柱，side 是路的哪一側；回傳燈籠掛的位置。 */

@@ -3,7 +3,7 @@ import { matchMaker } from '@colyseus/core';
 import * as sdk from '@colyseus/sdk';
 import { IDLE, Role } from '../../assets/mine/scripts/sim/Cart';
 import { Cruise } from '../../assets/mine/scripts/sim/Match';
-import { ROUTE } from '../../assets/mine/scripts/sim/Route';
+import { MAPS, ROUTE, startsOf, TRIAL } from '../../assets/mine/scripts/sim/Route';
 import { HERE, packInputs, Phase, PROTOCOL, RoomInfo, Wire } from '../../assets/mine/scripts/net/Protocol';
 import { HubSdk } from '../../assets/mine/scripts/net/HubSdk';
 import { readCode, RoomLink, RoomSdk, SeatKey } from '../../assets/mine/scripts/net/RoomLink';
@@ -129,7 +129,7 @@ const CASES: Record<string, () => Promise<string | void>> = {
         const c = new Pc('第三人');
         check('打錯房號', !await c.link.join('QQQQQQ', 'x') && c.link.trouble === 'missing');
         const pass = 'x'.repeat(32), turn = 1;
-        for (const options of [{ protocol: PROTOCOL + 1, map: ROUTE.version, pass, turn }, { protocol: PROTOCOL, map: 'old', pass, turn }, { protocol: PROTOCOL, map: ROUTE.version }, {}]) {
+        for (const options of [{ protocol: PROTOCOL + 1, map: MAPS, pass, turn }, { protocol: PROTOCOL, map: 'old', pass, turn }, { protocol: PROTOCOL, map: MAPS }, {}]) {
             const error = await new client.Client(url).create('mine', options).then(() => null, (e: Error) => e);
             check('版本不同不能進房', error?.message === 'VERSION');
         }
@@ -245,7 +245,7 @@ const CASES: Record<string, () => Promise<string | void>> = {
     async 從後面的段落開始() {
         const { a, b, done } = await pair(false), fourth = ROUTE.stops.findIndex((s) => s.name === '第 4 段');
         b.link.start(fourth);
-        for (const stop of [4, 99, -1, ROUTE.stops.length - 1, 'x']) a.raw.send('start', { stop });
+        for (const stop of [4, 99, -1, ROUTE.stops.length - 1, 'x']) a.raw.send('start', { route: 0, stop });
         a.raw.send('start');
         await wait(100);
         check('只有房主能選，而且只能選有名字的段落', a.info.start === 0);
@@ -256,6 +256,34 @@ const CASES: Record<string, () => Promise<string | void>> = {
         b.link.leave();
         await until('回到準備，還記得走到哪裡', () => a.info.phase === Phase.LOBBY && a.info.start === fourth);
         done();
+    },
+
+    async 房主換路線() {
+        const { a, b, done } = await pair(false), rules = (pc: Pc) => pc.link.predictor!.match, [, second] = startsOf(TRIAL), size = rules(a).size, on = (pc: Pc, route: number) => pc.info.route === route && rules(pc).route === [ROUTE, TRIAL][route];
+        b.link.start(second, 1);
+        for (const choice of [{ route: 2, stop: 0 }, { route: -1, stop: 0 }, { route: '1', stop: 0 }, { route: 1, stop: second + 1 }, { route: 1, stop: 40 }, { route: 1 }, { stop: second }]) a.raw.send('start', choice);
+        await wait(100);
+        check('只有房主能換，而且只能選有的路線與段落', [a, b].every((pc) => on(pc, 0) && pc.info.start === 0));
+        a.link.start(second, 1);
+        await until('兩邊都換到試玩路線', () => [a, b].every((pc) => on(pc, 1) && pc.info.start === second && Math.abs(rules(pc).carts[1].at - TRIAL.stops[second].s) < 12));
+        check('狀態的大小跟著換', rules(a).size !== size);
+        const late = new Pc('晚到的人');
+        check('換了之後也進得來', await late.link.join(a.info.code, late.name));
+        await until('進來就是試玩路線', () => late.info && on(late, 1) && rules(late).roster.length === 3);
+        await launch([a, b, late]);
+        a.drive.y = b.drive.y = 1;
+        await until('從那裡起跑', () => [a, b, late].every((pc) => rules(pc).carts[0].at > TRIAL.stops[second].s + 3));
+        a.link.start(0, 0);
+        b.quit();
+        await until('看到斷線', () => !a.info.seats[1]!.online);
+        check('開始之後不能換', on(a, 1));
+        check('斷線的人回得來', await b.back());
+        await until('回來還是同一場', () => b.info?.phase === Phase.PLAYING && on(b, 1) && rules(b).carts[0].at > TRIAL.stops[second].s + 3);
+        b.link.leave(); late.link.leave();
+        await until('回到準備，還是試玩路線', () => a.info.phase === Phase.LOBBY && on(a, 1));
+        a.link.start(0, 0);
+        await until('換回完整路線', () => on(a, 0) && a.info.start === 0 && rules(a).size === size && rules(a).carts[0].at < 12);
+        done(); late.close();
     },
 
     async 自動滑行由房主決定() {
@@ -329,7 +357,7 @@ const CASES: Record<string, () => Promise<string | void>> = {
         const z = a.link.predictor!.view.carts[1].z;
         await until('接著開', () => a.link.predictor!.view.carts[1].z < z - 1);
         check('隊友不受影響', copy.link.me === 1 && a.info.phase === Phase.PLAYING && a.info.seats[1]!.online);
-        const late = await new client.Client(url).joinById(a.info.code, { name: '', protocol: PROTOCOL, map: ROUTE.version, pass: copy.key!.pass, turn: 5 }).then(() => null, (e: Error) => e);
+        const late = await new client.Client(url).joinById(a.info.code, { name: '', protocol: PROTOCOL, map: MAPS, pass: copy.key!.pass, turn: 5 }).then(() => null, (e: Error) => e);
         check('晚到的舊連線不能搶回去', late?.message === 'old' && copy.link.me === 1 && !copy.link.trouble);
         done(); copy.close();
     },
@@ -339,7 +367,7 @@ const CASES: Record<string, () => Promise<string | void>> = {
         b.quit();
         await until('暫停', () => a.info.phase === Phase.PAUSED);
         for (let i = 0; i < 3; i++) { // 伺服器已經接受，但那台電腦沒收到回覆，線路又斷了
-            const ghost = await new client.Client(url).joinById(key!.code, { name: '', protocol: PROTOCOL, map: ROUTE.version, pass: key!.pass, turn: Date.now() });
+            const ghost = await new client.Client(url).joinById(key!.code, { name: '', protocol: PROTOCOL, map: MAPS, pass: key!.pass, turn: Date.now() });
             ghost.reconnection.enabled = false;
             cut(ghost);
             await wait(20);

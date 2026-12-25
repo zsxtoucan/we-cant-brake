@@ -5,11 +5,8 @@ import { Arm, Builder, Mark, Pass } from './Layout';
 
 const { NONE, SOFT, LOW } = Rail;
 
-/** 1 廢棄礦場：點煞、慣性、路障、沒有護欄的木橋、採礦機。 */
-export function oldMine(b: Builder) {
-    b.area('廢棄礦場', 1);
-
-    // 試車道：照設計稿 v0.7 的 300 公尺，把滑行、煞車、集合、衝刺各練一次
+/** 試車道：照設計稿 v0.7 的 300 公尺，把滑行、煞車、集合、衝刺各練一次。1 公里試玩路線也從這裡開始。 */
+export function testTrack(b: Builder) {
     b.segment('試車道');
     b.wall(0.4, 15);
     b.run(40);
@@ -38,6 +35,12 @@ export function oldMine(b: Builder) {
     b.pile(272, -7, 3);
     b.close();
     b.trial = b.s;
+}
+
+/** 1 廢棄礦場：點煞、慣性、路障、沒有護欄的木橋、採礦機。 */
+export function oldMine(b: Builder) {
+    b.area('廢棄礦場', 1);
+    testTrack(b);
 
     b.segment('漏斗彎與慢車道');
     b.run(40, { rise: -2, wide: 20 });

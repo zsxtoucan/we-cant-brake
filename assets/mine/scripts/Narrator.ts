@@ -25,7 +25,7 @@ const HURT: Record<Harm, string> = { [Harm.LAVA]: '被岩漿噴飛了！', [Harm
  * say 的第三個數字是份量：0 有空才說、1 一般、2 全隊都要知道。
  */
 export function narrate(game: Audience, { type, a, b, p, q }: GameEvent) {
-    const { rules, names } = game, { route, work } = rules, alone = game.mine.length === 1, here = (i: number) => game.mine.indexOf(i) >= 0, name = (i: number) => (alone && here(i) ? '你' : names[i]), mine = here(a), hit = here(b), either = mine || hit, own = mine ? 1 : 0;
+    const { rules, names } = game, { route, work, tie, crew } = rules, alone = game.mine.length === 1, here = (i: number) => game.mine.indexOf(i) >= 0, name = (i: number) => (alone && here(i) ? '你' : names[i]), mine = here(a), hit = here(b), either = mine || hit, own = mine ? 1 : 0;
     const say = game.say.bind(game), note = (text: string) => { game.lastEvent = text; }, me = game.mine[0];
     switch (type) {
         // ---------- 互撞 ----------
@@ -59,19 +59,23 @@ export function narrate(game: Audience, { type, a, b, p, q }: GameEvent) {
         // ---------- 救援與復活 ----------
         case Fx.HANG:
             note(`掛在崖邊　${name(a)}`);
-            if (work.tied) { say(mine ? '飛出去了！抓緊繩子' : `${name(a)} 飛出去了！${rules.tie.holders(a).some(here) ? '踩住煞車！' : '先停下來！'}`, 1.4, 2); break; }
+            if (tie.on(a) && (mine || tie.line(a).some(here))) { say(mine ? '飛出去了！抓緊繩子' : `${name(a)} 飛出去了！${tie.holders(a).some(here) ? '踩住煞車！' : '先停下來！'}`, 1.4, 2); break; }
+            if (crew.net(a) && crew.men[a].hang <= TUNE.netBack) { if (mine) say('掉到護網上了！等一下就彈回去', 1.4, 2); break; }
             say(alone && mine ? '你掛在崖邊！抓緊等隊友來拉' : `${name(a)} 掛在崖邊！快去拉`, 1.4, 2);
             break;
         case Fx.YANK:
             if (hit) note(`繩子一扯　${p.toFixed(1)} m/s`);
             if (hit && p > q) say(q < 1 ? '頂住了！' : '被扯過去了！踩住煞車！', 0.9, 2);
             break;
-        case Fx.GRAB: if (work.tied ? hit : either) say(mine ? '拉住了！踩煞車頂住' : `${name(a)} 拉住你了！`, 0.9, 2); break;
+        case Fx.GRAB: if (tie.line(a).indexOf(b) >= 0 ? hit : either) say(mine ? '拉住了！踩煞車頂住' : `${name(a)} 拉住你了！`, 0.9, 2); break;
         case Fx.SLACK: if (either) say('繩子脫手了！再拉一次', 1, 2); break;
         case Fx.SAVED: case Fx.FISHED:
             note(`救援　${name(a)} ${type === Fx.SAVED ? '拉起' : '撈起'} ${name(b)}　剩 ${q.toFixed(1)} 秒`);
             say(!either ? `${name(a)} 救回了 ${name(b)}！` : type === Fx.SAVED ? '拉上來了！' : '撈起來了！先坐隊友頭上', 1.3, either ? 2 : 0);
             break;
+        case Fx.NET: note(`護網　${name(a)} 彈回路上`); if (mine) say('護網把你彈回來了！', 1.1); break;
+        case Fx.LEASH: { const line = tie.line(a); if (line.some(here)) say(`和 ${line.filter((i) => !here(i)).map(name).join('、') || name(b)} 扣在一起了！${line.length > 2 ? '他們' : '他'}轉彎，你也會被扯`, 1.8, 2); break; }
+        case Fx.FREED: if (either || here(p - 1)) say('繩子解開了！各自往前衝', 1.3); break;
         case Fx.SLIP: note(`手滑　${name(a)}${b < 0 ? '' : ` 到 ${name(b)} 頭上`}`); say(b < 0 ? `${mine ? '' : `${name(a)} `}手滑了，車掉下去了！` : mine ? `手滑了！彈到 ${name(b)} 頭上` : `${name(a)} 手滑了，彈到${hit && alone ? '你' : ` ${name(b)} `}頭上`, 1.3); break;
         case Fx.ROPED: note(`換人載　${name(a)} 到 ${name(b)} 頭上`); if (either) say(mine ? `換到 ${name(b)} 頭上` : `${name(a)} 換到你頭上了`, 1.3); break;
         case Fx.BOARD: if (either) say(mine ? `坐到 ${name(b)} 頭上了！` : `${name(a)} 坐到你頭上了！`, 1.3); break;

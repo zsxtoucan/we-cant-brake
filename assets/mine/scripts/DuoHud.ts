@@ -4,7 +4,7 @@ import { AutoQuality } from './AutoQuality';
 import { Duty, GateNote, gateNote, WAYS, Words } from './GateNote';
 import { Cards, km } from './Guide';
 import { AREAS, CHIPS, CORAL, CREAM, DIAL_X, DIAL_Y, DIM, GREEN, MINT, ORANGE, paintBox, paintDial, paintDread, paintHeat, paintRing, paintSpeedLines, PANEL, setSize, setText, WHITE } from './HudPaint';
-import { areaAt, gathering, plateNote, segmentAt } from './Lookout';
+import { areaAt, gathering, leashNote, plateNote, segmentAt } from './Lookout';
 import type { RoomLink } from './net/RoomLink';
 import { platform } from './Platform';
 import { Cart, clamp, MODE_TEXT, Role } from './sim/Cart';
@@ -36,6 +36,8 @@ const NEAR = 45;
 const WHY = 2.6;
 /** 大字卡滑進來的秒數 */
 const SLIDE = 0.22;
+/** 拉扯的箭頭：隊友在車頭方向的幾度以外才畫（前面的看得到），離車子左右、上下各多遠 */
+const HIDDEN = 100 * Math.PI / 180, ROUND = [190, 140], ARROW = [[1.7, 0], [-0.9, 1], [-0.35, 0], [-0.9, -1]];
 
 interface Note { text: string; color: Color; /** 比機關的指示還急 */ first?: boolean }
 
@@ -110,6 +112,8 @@ export class DuoHud extends Component {
     private readonly why = [0, 0];
     private readonly at = new Vec3();
     private readonly tint = new Color();
+    /** 每個畫面被前後兩段安全繩扯得多緊 0～1，鬆了慢慢淡掉 */
+    private readonly pulls = [0, 0, 0, 0];
     /** 每張名牌為了不和別人的疊在一起，往上移了多少 */
     private readonly lifts = Array.from({ length: TAGS * 2 }, () => 0);
     /** 上方的進度、機關說明與大字卡用到哪個高度；名牌不能疊上去 */
@@ -346,6 +350,7 @@ export class DuoHud extends Component {
         setText(note, said?.text ?? '');
         if (said) paintBox(g, note, said.color);
         this.tags(pane, i, x0, x1, h, dt);
+        this.tug(pane, i, x0, x1, dt);
         if (!this.idle) this.labour(i, cart, mid, -h / 2 + low + 60, x0);
         setText(rear, chaser && chaser.far < NEAR ? `▼ ${chaser.name}！後面 ${Math.round(chaser.far)} 公尺` : '');
         rear.node.setPosition(mid, -h / 2 + low + 116);
@@ -375,6 +380,8 @@ export class DuoHud extends Component {
         if (cart.turbo && cart.heat > 0.72) return { text: `▲ 快過熱了！放開 ${turbo}`, color: CORAL };
         if (gate && !gate.soft) return { text: gate.text, color: TONES[gate.tone] };
         if (crew) return crew;
+        const leash = leashNote(rules, i, match.names);
+        if (leash) return { text: leash.text, color: leash.tied ? GREEN : PANEL };
         const ahead = match.ahead[pane];
         if (ahead && !ahead.calm) return { text: ahead.text, color: CORAL };
         if (gate) return { text: gate.text, color: TONES[gate.tone] };
@@ -423,9 +430,9 @@ export class DuoHud extends Component {
     /** 救援與坐在頭上時的提示；沒有就回傳 null，讓位給其他提示。等復活時不倒數：看帽燈多亮、空車追到哪裡就知道。 */
     private crewNote(pane: number, i: number, cart: Cart, dt: number): Note | null {
         const { crew } = this.match.rules, man = crew.men[i], { touch } = platform, key = touch ? '' : pane ? 'Enter　' : '空白鍵　', option = crew.option(i), [left, right] = this.hands(pane);
-        const { tie, work } = this.match.rules, held = crew.holding(i);
-        if (held >= 0) return { text: work.tied ? this.towed(pane, i, cart, held) : '拉住！踩煞車頂住', color: this.match.crew.slipping[i] ? CORAL : ORANGE, first: true };
-        if (cart.role === Role.HANG) return { text: tie.knots[i].loose ? '飛出去了！抓緊繩子' : man.puller >= 0 ? '抓緊，要上去了！' : man.hang <= 0 ? '手滑了……' : `抓緊！還能撐 ${Math.max(0, man.hang).toFixed(1)} 秒`, color: CORAL, first: true };
+        const { tie } = this.match.rules, held = crew.holding(i);
+        if (held >= 0) return { text: tie.line(i).indexOf(held) >= 0 ? this.towed(pane, i, cart, held) : '拉住！踩煞車頂住', color: this.match.crew.slipping[i] ? CORAL : ORANGE, first: true };
+        if (cart.role === Role.HANG) return { text: tie.knots[i].loose ? '飛出去了！抓緊繩子' : man.puller >= 0 ? '抓緊，要上去了！' : crew.net(i) ? man.hang > TUNE.netBack ? `掉到護網上了！等隊友來拉，或 ${Math.ceil(man.hang)} 秒後彈回去` : '護網要把你彈回去了！' : man.hang <= 0 ? '手滑了……' : `抓緊！還能撐 ${Math.max(0, man.hang).toFixed(1)} 秒`, color: CORAL, first: true };
         if (option?.kind === 'rescue') return { text: `${key}拉${this.match.names[option.target]}上來！`, color: ORANGE, first: true };
         if (option?.kind === 'board') return { text: `${key}坐到${this.match.names[option.target]}頭上`, color: ORANGE };
         if (option?.kind === 'scoop') return { text: `${key}載${this.match.names[option.target]}一程`, color: ORANGE };
@@ -435,7 +442,29 @@ export class DuoHud extends Component {
         return null;
     }
 
-    /** 串著共用安全繩，隊友掛在外面：照這個畫面看到的方向，說我正被往哪邊拖、要按哪個鍵。 */
+    /** 安全繩繃緊了，那一頭的隊友卻在鏡頭後面：在車子周圍畫一個箭頭，指著正被往哪邊扯；越緊越大。 */
+    private tug(pane: number, i: number, x0: number, x1: number, dt: number) {
+        const { match, panels: g } = this, { tie } = match.rules, line = tie.line(i), at = line.indexOf(i), own = match.carts[i].state, yaw = match.stage.chases[pane].yaw * Math.PI / 180;
+        [line[at - 1], line[at + 1]].forEach((j, n) => {
+            const k = pane * 2 + n, mate = j === undefined ? null : match.carts[j].state, dx = mate ? mate.x - own.x : 0, dz = mate ? mate.z - own.z : 0, over = mate && mate.role !== Role.HANG && own.role !== Role.HANG ? Math.hypot(dx, mate.y - own.y, dz) - tie.long(i) : -1;
+            const turn = Math.atan2(dx * Math.cos(yaw) + dz * Math.sin(yaw), dx * Math.sin(yaw) - dz * Math.cos(yaw)), pull = this.pulls[k] = Math.max(0, this.pulls[k] - dt * 2.5, over > 0 && Math.abs(turn) > HIDDEN ? clamp(0.35 + over * 0.6, 0, 1) : 0);
+            if (!mate || pull <= 0) return;
+            const ux = Math.sin(turn), uy = Math.cos(turn), x = (x0 + x1) / 2 + ux * Math.min(ROUND[0], (x1 - x0) * 0.19), y = uy * ROUND[1] - 40, r = 13 + 11 * pull; // 分割畫面窄，靠近一點才不會蓋到速度表
+            ARROW.forEach(([tip, side], c) => { // 尾巴有缺口，斜著擺也看得出指哪邊
+                const px = x + (ux * tip - uy * side) * r, py = y + (uy * tip + ux * side) * r;
+                if (c) g.lineTo(px, py);
+                else g.moveTo(px, py);
+            });
+            g.close();
+            g.lineWidth = 12;
+            g.strokeColor = PANEL;
+            g.stroke();
+            g.fillColor = pull > 0.8 ? CORAL : ORANGE;
+            g.fill();
+        });
+    }
+
+    /** 串著安全繩，隊友掛在外面：照這個畫面看到的方向，說我正被往哪邊拖、要按哪個鍵。 */
     private towed(pane: number, i: number, cart: Cart, held: number) {
         const { rules, stage, names } = this.match, key = platform.touch ? '按住「煞車」' : pane ? '按住右 Shift 煞車' : '按住 Shift 煞車';
         if (rules.tie.slack(held, i)) return `${names[held]}飛出去了！${key}`; // 繩子還沒拉直，現在踩還來得及
@@ -529,7 +558,7 @@ export class DuoHud extends Component {
     private tags(pane: number, i: number, x0: number, x1: number, h: number, dt: number) {
         const { match, panels: g } = this, { crew } = match.rules, camera = (match.screens.cameras[pane] as Camera).camera, list: { label: Label; slot: number; j: number; help: boolean; x: number; y: number; far: number }[] = [];
         match.carts.filter((_, j) => j !== i).forEach(({ node, state }, k) => {
-            const slot = pane * TAGS + k, label = this.marks[slot], j = k < i ? k : k + 1, { hang } = crew.men[j], help = state.here && hang > 0, me = match.stage.visuals[j], under = state.here && !help && (state.role === Role.RIDE ? !me.topmost : crew.riders(j).length > 0);
+            const slot = pane * TAGS + k, label = this.marks[slot], j = k < i ? k : k + 1, { hang } = crew.men[j], help = state.here && hang > 0 && !(hang <= TUNE.netBack && crew.net(j)), me = match.stage.visuals[j], under = state.here && !help && (state.role === Role.RIDE ? !me.topmost : crew.riders(j).length > 0);
             if (!state.here || !node.active && !help) { setText(label, ''); return; }
             const onHead = under || state.role === Role.RIDE, p = onHead ? me.head.worldPosition : node.worldPosition, yaw = match.stage.chases[pane].yaw * Math.PI / 180, aside = under ? BESIDE : 0;
             const at = camera.worldToScreen(this.at, Vec3.set(this.at, p.x + Math.cos(yaw) * aside, p.y + (help ? 2.3 : under ? 0.55 : onHead ? 1.35 : 2.75), p.z + Math.sin(yaw) * aside)), behind = at.z > 1;

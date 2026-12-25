@@ -69,7 +69,7 @@ export class RoadPlan {
     private readonly centers: { x: number; z: number; half: number }[] = [];
     private readonly spot = new Spot();
 
-    constructor(private readonly course: Course, private readonly route: Route) {
+    constructor(private readonly course: Course, readonly route: Route) {
         this.count = Math.ceil(course.path.length / CHUNK);
         this.starts = route.areas.map((a) => a.s);
         this.slabs = route.slabs.filter((b) => b.look !== Look.LEAF && b.look !== Look.RAFT); // 斷橋與渡台由 GateView 搭
@@ -78,7 +78,7 @@ export class RoadPlan {
             const { x, z } = course.path.place(s, 0, 0), [l, r] = this.outer(s);
             this.centers.push({ x, z, half: Math.max(-l, r) });
         }
-        const dice = new Dice(41), busy = [...route.tasks.map((t) => (t.job === Job.WINCH ? [t.to - 15, t.to + 20] : t.job === Job.FERRY ? [t.start - 12, t.end + 10] : [t.start - 4, t.end + 4])), ...route.sweepers.map((q) => [q.s - 4, q.s + 4]), ...route.blasts.filter((q) => q.kind === Harm.CRUSHER || q.kind === Harm.ICICLE).map((q) => [q.s - 4, q.s + 4]), ...route.duos.map((q) => [q.s - 3, q.s + 30])];
+        const dice = new Dice(41), busy = [...route.tasks.map((t) => (t.job === Job.WINCH ? [t.to - 15, t.to + 20] : t.job === Job.FERRY ? [t.start - 12, t.end + 10] : [t.start - 4, t.end + 4])), ...route.sweepers.map((q) => [q.s - 4, q.s + 4]), ...route.blasts.filter((q) => q.kind === Harm.CRUSHER || q.kind === Harm.ICICLE).map((q) => [q.s - 4, q.s + 4]), ...route.duos.map((q) => [q.s - 3, q.s + 30]), ...route.leashes.map((q) => [q.from - 4, q.start + 4])];
         for (let s = 9; s < course.path.length - 20; s += dice.range(19, 27)) {
             const here = this.near(s).filter((b) => b.s0 < s + 3 && b.s1 > s - 3);
             if (here.length && here.every((b) => b.look === Look.DECK && b.s0 < s - 1 && b.s1 > s + 1 && b.fall < 0) && !busy.some(([a, b]) => s > a && s < b) && !route.depots.some((d) => Math.abs(d.s - s) < 5)) this.arches.push(s);
@@ -89,6 +89,7 @@ export class RoadPlan {
         }
         for (const { s, d } of route.signs) if (Math.abs(d) <= 3) this.bars.push({ s, h: 4.7 });
         for (const { s, kind } of route.blasts) if (kind === Harm.CRUSHER || kind === Harm.ICICLE) this.bars.push({ s, h: 5.4 });
+        for (const { start } of route.leashes) this.bars.push({ s: start, h: 5.8 });
         for (const { job, start, end, rows } of route.tasks) for (const s of job === Job.RELAY ? [start, end] : job === Job.ROPE ? [start] : job === Job.SCOUT ? rows : []) this.bars.push({ s, h: job === Job.ROPE ? 5.8 : job === Job.RELAY ? 5.4 : 5 });
     }
 

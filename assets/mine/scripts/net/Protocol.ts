@@ -30,8 +30,8 @@ export interface JoinOptions {
     map: string;
 }
 
-/** 進房或重新連線成功後收到：你坐第幾位。 */
-export interface SeatNote { seat: number }
+/** 進房或重新連線成功後收到：你坐第幾位、現在是哪一條路線（ROUTES 的編號）。 */
+export interface SeatNote { seat: number; route: number }
 
 /** 伺服器的關閉代碼：同一個座位在別的地方接上了；太久沒有人操作，房間關了 */
 export const TAKEN = 4100, ASLEEP = 4101;
@@ -45,8 +45,22 @@ export interface SeatInfo { name: string; ready: boolean; online: boolean; away:
 
 /** 過關時每個人的表現，照座位排；空位是 null。 */
 export interface Score { name: string; punches: number; saved: number; flips: number; thrown: number; rode: number; /** 最遠飛了幾公尺 */ far: number }
-/** chain 是最長的一串連環撞 */
-export interface Result { time: number; crashes: number; chain: number; saves: number; falls: number; resets: number; men: (Score | null)[] }
+export interface Result {
+    time: number;
+    crashes: number;
+    /** 最長的一串連環撞 */
+    chain: number;
+    saves: number;
+    falls: number;
+    resets: number;
+    /** 平均每個人扣著安全繩幾秒、在合作機關裡幾秒 */
+    roped: number;
+    joint: number;
+    /** 帶頭的人第一次停下來等後面、第一次有人拉住朋友，各在哪個里程；0 是沒有 */
+    waited: number;
+    helped: number;
+    men: (Score | null)[];
+}
 
 export interface RoomInfo {
     code: string;
@@ -56,7 +70,8 @@ export interface RoomInfo {
     /** 有人斷線太久時由第幾位決定要不要繼續等；通常是房主，房主自己斷線就換別人 */
     judge: number;
     seats: (SeatInfo | null)[];
-    /** 從第幾個存點出發、要不要自動滑行，準備時由房主選 */
+    /** 哪一條路線（ROUTES 的編號）、從第幾個存點出發、要不要自動滑行，準備時由房主選 */
+    route: number;
     start: number;
     cruise: Cruise;
     /** 斷線的座位保留到什麼時候（伺服器時間）；0 是沒有人斷線 */
@@ -70,8 +85,8 @@ export interface RoomInfo {
 
 /** 一場結束時的成績單。names 是每個座位的稱呼。 */
 export function tally({ team, carts, crew }: Match, names: readonly string[]): Result {
-    const { time, crashes, chain, saves, falls, resets } = team;
-    return { time, crashes, chain, saves, falls, resets, men: carts.map(({ here, punches, flips, thrown, farthest }, i) => (here ? { name: names[i], punches, flips, thrown, far: farthest, saved: crew.men[i].saved, rode: crew.men[i].rode } : null)) };
+    const { time, crashes, chain, saves, falls, resets, roped, joint, waited, helped } = team;
+    return { time, crashes, chain, saves, falls, resets, roped, joint, waited, helped, men: carts.map(({ here, punches, flips, thrown, farthest }, i) => (here ? { name: names[i], punches, flips, thrown, far: farthest, saved: crew.men[i].saved, rode: crew.men[i].rode } : null)) };
 }
 
 // ---------- 時間 ----------
@@ -90,6 +105,8 @@ export function leadAt(lead: Lead, serverTime: number) {
 
 /** 第 n 步在伺服器時間 zero + n × STEP 執行；running 是 false 時停在第 tick 步。 */
 export interface ClockInfo {
+    /** 哪一條路線（ROUTES 的編號）。這則訊息一定比狀態先到：路線不同，狀態有幾個數字也不同 */
+    route: number;
     /** 每次重新開始或暫停後繼續都加一，舊的操作才不會混進來 */
     epoch: number;
     running: boolean;

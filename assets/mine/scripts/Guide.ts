@@ -1,4 +1,5 @@
 import type { Match } from './sim/Match';
+import { TRIAL } from './sim/Route';
 
 /** 每一段的一句提醒，走到那一段時顯示。名稱和路線裡的相同。 */
 export const TIPS: Record<string, string> = {
@@ -50,10 +51,14 @@ export const TIPS: Record<string, string> = {
     崩塌追逐: '巨型礦車追上來了！有人踩住踏板，它就會變慢',
     最後的吊橋: '橋一上去就開始崩；最後一道牆要一起撞',
     全員撤離: '最後一趟升降機，一個都不能少',
+    // 1 公里試玩路線
+    漏斗彎與第一條短繩: '開進停車區，前後兩台會自動扣在一起；他轉彎，你也會被扯',
+    擺錘彎橋與雙礦道: '鐵球盪過來的時候，前車要等後車一起過',
+    全員開橋: '每個人開進自己的光圈，一起按住，橋才會下來',
 };
 
-/** 每個礦區的一句話，順序和路線的 areas 相同。 */
-export const AREA_LINES = ['先學會煞車，再學會救人', '會彈、會晃、還會加速', '冰上沒有煞車這回事', '水推著你走', '每一樣東西都在動', '地上發紅就快跑', '掉下去只能靠隊友', '後面的路不等人'];
+/** 每個礦區的一句話。 */
+export const AREA_LINES: Record<string, string> = { 廢棄礦場: '先學會煞車，再學會救人', 水晶礦洞: '會彈、會晃、還會加速', 地下冰窟: '冰上沒有煞車這回事', 地下水道: '水推著你走', 巨型工廠: '每一樣東西都在動', 熔岩礦坑: '地上發紅就快跑', 深淵礦坑: '掉下去只能靠隊友', 礦坑崩塌: '後面的路不等人' };
 
 /** 走過整公里時說一句話；沒有寫的就不說。 */
 export const MILES: Record<number, string> = { 1: '第一公里！煞車還好嗎？', 3: '三公里了，還沒有人被丟下吧？', 5: '五公里！帽子還在頭上嗎？', 9: '九公里，手有沒有開始痠？', 11: '十一公里，誰翻最多次？', 13: '剩下最後一點五公里！' };
@@ -101,7 +106,8 @@ export class Cards {
         }
         if (area > this.area) {
             this.area = area;
-            this.queue.push({ title: `第 ${area + 1} 區　${areas[area].name}`, text: `${stars(areas[area].level)}　${AREA_LINES[area]}`, area, stay: 3.4, from: areas[area].s, to: areas[area].s + LATE });
+            const { name, level } = areas[area], short = match.route === TRIAL;
+            this.queue.push({ title: !short ? `第 ${area + 1} 區　${name}` : area ? name : `${match.route.name}　${km(stops[stops.length - 1].s, 0)} 公里`, text: `${stars(level)}　${AREA_LINES[name]}`, area, stay: 3.4, from: areas[area].s, to: areas[area].s + LATE });
         }
         if (segment > this.segment) {
             this.segment = segment;

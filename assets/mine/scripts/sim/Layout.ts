@@ -68,8 +68,11 @@ export interface Giant { s0: number; s1: number; lead: number; speed: number; gr
 /** 踏板：壓著讓第 group 組線路的機器停下來、橋伸出來，或升起第 guard 座橋的護欄。 */
 export interface Plate { s: number; d: number; group: number; guard: number }
 
-/** 有護網的橋：掛著可以撐比較久。 */
-export interface Net { from: number; to: number }
+/** 有護網的橋：掛著可以撐 time 秒，沒有人來拉就被網子彈回路上，車還在。 */
+export interface Net { from: number; to: number; time: number }
+
+/** 短繩路段：開進 from 到 start 的停車區，就和前後的隊友兩台一組扣上繩子，start 的門只讓扣上的人過；過了 end 自動解開。wide 是停車區的寬度。 */
+export interface Leash { name: string; from: number; start: number; end: number; wide: number }
 
 /** 牌子：往右、往左、慢行、可以加速跳過去、會合。只有外觀。 */
 export enum Mark { RIGHT, LEFT, SLOW, JUMP, MERGE }
@@ -103,6 +106,7 @@ export interface Route extends RoadData {
     trial: number;
     plates: Plate[];
     nets: Net[];
+    leashes: Leash[];
     signs: Sign[];
 }
 
@@ -143,6 +147,7 @@ export class Builder implements Route {
     readonly giants: Giant[] = [];
     readonly plates: Plate[] = [];
     readonly nets: Net[] = [];
+    readonly leashes: Leash[] = [];
     readonly signs: Sign[] = [];
     scales = 0;
     trial = 0;
@@ -245,14 +250,14 @@ export class Builder implements Route {
         this.signs.push({ s: this.zero + at, d, mark });
     }
 
-    net(from: number, to: number) {
-        this.nets.push({ from: this.zero + from, to: this.zero + to });
+    net(from: number, to: number, time = TUNE.netTime) {
+        this.nets.push({ from: this.zero + from, to: this.zero + to, time });
     }
 
     // ---------- 障礙 ----------
 
     private block(look: Prop, s: number, d: number, wide: number, tall: number, long: number, more: Partial<Block> = {}) {
-        this.blocks.push({ s, d, h: 0, wide, tall, long, turn: 0, after: -1, until: -1, gate: false, power: -1, fall: -1, spring: 0, look, ...more });
+        this.blocks.push({ s, d, h: 0, wide, tall, long, turn: 0, after: -1, until: -1, gate: false, leash: -1, power: -1, fall: -1, spring: 0, look, ...more });
     }
 
     /** 一堆木箱：每個 [往前, 往右, 疊在第幾層, 轉幾度]。 */
@@ -402,6 +407,16 @@ export class Builder implements Route {
     solid() {
         if (this.fall >= 0) this.falls[this.fall].s1 = this.s;
         this.fall = -1;
+    }
+
+    /** 兩人短繩：開進 long 公尺長的停車區就和隊友扣成一組，不必停下來；body 是綁著走的路，走完自動解開。 */
+    leash(name: string, long: number, body: () => void) {
+        const from = this.s, { wide } = this;
+        this.run(long);
+        const start = this.s;
+        this.wall(start - 0.5, wide / 2 + 1, { leash: this.leashes.length });
+        body();
+        this.leashes.push({ name, from, start, end: this.s, wide });
     }
 
     // ---------- 全員合作的機關 ----------

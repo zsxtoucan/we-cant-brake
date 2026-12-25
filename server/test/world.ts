@@ -104,7 +104,7 @@ export class World {
     readonly cut: number[];
     private readonly asleep: number[];
 
-    constructor(readonly players: Player[], private readonly rnd: () => number) {
+    constructor(readonly players: Player[], private readonly rnd: () => number, route = 0) {
         const everyone = players.map((_, i) => i);
         this.busy = everyone.map(() => [0, 0]);
         this.nextFrame = everyone.map(() => rnd() * 16);
@@ -115,7 +115,7 @@ export class World {
         this.frames = everyone.map(() => []);
         this.played = everyone.map(() => []);
         this.hands = everyone.map((i) => { const h = new Human(i, dice(1000 + i + Math.floor(rnd() * 1e6))); return (p, now) => h.hand(p, now); });
-        this.clients = everyone.map((i) => new Predictor(i, (type, data) => this.up(i, type, data)));
+        this.clients = everyone.map((i) => new Predictor(i, (type, data) => this.up(i, type, data), route));
         this.server = new Authority({
             bytes: (type, data, to, except) => everyone.forEach((i) => { if ((to === undefined || to === i) && i !== except) { this.traffic.down += data.length; this.traffic.packets++; this.down(i, (p, local) => p.receive(type, data, local)); } }),
             clock: (info: ClockInfo, to) => everyone.forEach((i) => { if (to === undefined || to === i) { const copy = JSON.parse(JSON.stringify(info)); this.down(i, (p) => p.setClock(copy)); } }),

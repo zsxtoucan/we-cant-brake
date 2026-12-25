@@ -1,5 +1,5 @@
 import type { Cruise } from '../sim/Match';
-import { ROUTE } from '../sim/Route';
+import { MAPS } from '../sim/Route';
 import { Predictor } from './Predictor';
 import { ASLEEP, ClockInfo, CODE, HERE, JoinOptions, PROTOCOL, RoomInfo, SeatNote, TAKEN, Wire } from './Protocol';
 
@@ -119,7 +119,7 @@ export class RoomLink {
 
     /** 開一條連線。太久沒回應就放棄，之後才接通的也關掉。 */
     private open(name: string, code: string, pass: string) {
-        const client = new this.sdk.Client(this.server), options: JoinOptions = { name, pass, turn: Date.now(), protocol: PROTOCOL, map: ROUTE.version };
+        const client = new this.sdk.Client(this.server), options: JoinOptions = { name, pass, turn: Date.now(), protocol: PROTOCOL, map: MAPS };
         return new Promise<SdkRoom>((done, fail) => {
             let late = false;
             const timer = setTimeout(() => { late = true; client.quit?.(); fail({}); }, PATIENCE);
@@ -140,14 +140,22 @@ export class RoomLink {
             this.quiet = 0;
             work(message);
         });
-        on('seat', ({ seat }: SeatNote) => {
+        const send = (type: Wire, data: Uint8Array) => { this.room?.sendBytes(type, data); };
+        on('seat', ({ seat, route }: SeatNote) => {
             if (this.me === seat) { this.predictor!.rejoin(); return; }
             this.me = seat;
-            this.predictor = new Predictor(seat, (type, data) => this.room?.sendBytes(type, data));
+            this.predictor = new Predictor(seat, send, route);
             this.onChange();
         });
         on('room', (info: RoomInfo) => { this.info = info; this.onChange(); });
-        on('clock', (info: ClockInfo) => this.predictor?.setClock(info));
+        on('clock', (info: ClockInfo) => {
+            const { predictor } = this;
+            if (predictor && predictor.route !== info.route) { // 房主換了路線
+                this.predictor = new Predictor(this.me, send, info.route, predictor.clock);
+                this.onChange();
+            }
+            this.predictor?.setClock(info);
+        });
         for (const type of [Wire.INPUT, Wire.PING, Wire.STATE]) on(type, (data: Uint8Array) => this.predictor?.receive(type, data, performance.now()));
         room.onLeave((code) => {
             if (this.room !== room) return;
@@ -220,9 +228,9 @@ export class RoomLink {
         this.room?.send('ready', { on });
     }
 
-    /** 房主選從第幾個存點出發。 */
-    start(stop: number) {
-        this.room?.send('start', { stop });
+    /** 房主選哪一條路線（ROUTES 的編號）、從第幾個存點出發。 */
+    start(stop: number, route = 0) {
+        this.room?.send('start', { route, stop });
     }
 
     /** 房主選要不要自動滑行。 */

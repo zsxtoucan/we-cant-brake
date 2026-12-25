@@ -200,7 +200,7 @@ export class Bot {
     }
 
     think(match: Match, dt: number): Drive {
-        const me = match.carts[this.me], at = match.spots[this.me], out: Drive = { ...IDLE, yaw: at.yaw }, { work, crew } = match, { task } = work;
+        const me = match.carts[this.me], at = match.spots[this.me], out: Drive = { ...IDLE, yaw: at.yaw }, { work, crew, tie } = match, { task } = work;
         this.clock += dt;
         this.revenge = Math.max(0, this.revenge - dt);
         this.back = Math.max(0, this.back - dt);
@@ -218,7 +218,7 @@ export class Bot {
         }
         if (me.role === Role.HANG || me.role === Role.FLY) return out;
         if (crew.holding(this.me) >= 0) { out.brake = true; return out; } // 拉人時踩住煞車
-        if (work.tied && match.roster.some((j) => match.carts[j].role === Role.HANG)) { this.push(match, 0, 0, out); return out; } // 繩子上有人掉下去：先停下來，前後順序才不會亂
+        if (tie.line(this.me).some((j) => match.carts[j].role === Role.HANG)) { this.push(match, 0, 0, out); return out; } // 繩子上有人掉下去：先停下來，前後順序才不會亂
         if (this.back > 0) {
             out.y = -1;
             out.x = Math.sin(this.clock * 5 + this.me) > 0 ? 0.6 : -0.6;
@@ -228,8 +228,9 @@ export class Bot {
         if (me.role === Role.FOOT) { this.walk(match, out); return out; }
         if (this.split(match, out)) return out;
         if (match.hooks.front(this.me) >= 0 && match.hooks.ropes[this.me].age > 2 + this.me * 0.25 && me.reach <= 0) out.act = true; // 復活後接在車尾，坐穩了就自己解開
-        if (task && at.s > task.from - 4 && !work.tied) {
-            this.gate(match, task, out);
+        const gate = !!task && at.s > task.from - 4 && !work.tied;
+        if (gate || this.queue(match, out)) {
+            if (gate) this.gate(match, task!, out);
             this.jam = !work.busy(this.me) && me.speed < 0.3 && !out.brake && Math.hypot(out.x, out.y) > 0.3 ? this.jam + dt : 0; // 被停著的車擋住：倒退一下再繞過去
             if (this.jam > 1.6) { this.jam = 0; this.back = 0.8; }
         } else this.cruise(match, dt, out);
@@ -301,7 +302,7 @@ export class Bot {
 
     /** 沿著算好的路線開，看前面決定能開多快。 */
     private cruise(match: Match, dt: number, out: Drive) {
-        const { carts, spots, course, route, roster, work } = match, me = carts[this.me], at = spots[this.me], guide = this.guide = Guide.of(match, at.s, this.guide), line = this.look(guide, match), row = guide.row(at.s);
+        const { carts, spots, course, route, roster, work, tie } = match, tied = tie.on(this.me), me = carts[this.me], at = spots[this.me], guide = this.guide = Guide.of(match, at.s, this.guide), line = this.look(guide, match), row = guide.row(at.s);
         const last = Math.min(...roster.map((j) => carts[j].at)), lead = me.at - last, end = route.stops[match.last].s, reach = clamp(me.speed * 0.55, 4, 8), near = Math.max(0, line.far.findIndex((far) => far >= reach));
         let d = line.d[near] ?? at.d, limit = this.pace, waiting = false;
         if (at.s > end - 4) { this.goto(match, end + 1 + this.me % 3 * 2, d, 6, out); return; }
@@ -333,16 +334,16 @@ export class Bot {
         }
         if ((this.hug -= dt) > 0 && [3, 6, 9].every((far) => guide.clear[guide.cell(at.s + far, at.d)] > 0)) d = at.d;
         const steady = limit;
-        if (work.tied) { [d, limit] = this.convoy(match, guide, d, limit); waiting ||= limit < 2; }
+        if (tied) { [d, limit] = this.convoy(match, guide, d, limit); waiting ||= limit < 2; }
         if (!sprint) for (const j of roster) { // 前面有車就閃開或跟著，不要追撞；串著繩子時不超車，跟近一點
             const q = carts[j], ds = spots[j].s - at.s, dd = spots[j].d - d;
             if (j === this.me || match.mate(this.me) === j || q.role !== Role.DRIVE && q.role !== Role.FOOT || ds < 0.5 || ds > 9 || Math.abs(dd) > 2.7) continue;
             const aside = d + (dd > 0 || dd === 0 && this.me > j ? -3 : 3);
-            if (!work.tied && guide.clear[guide.cell(at.s + ds, aside)] > 1 && guide.clear[guide.cell(at.s + 2, aside)] > 1) d = aside;
-            else { limit = Math.min(limit, Math.max(1, q.speed + (ds - (work.tied ? 3.4 : 5)) * 0.8)); waiting ||= q.speed < 1; }
+            if (!tied && guide.clear[guide.cell(at.s + ds, aside)] > 1 && guide.clear[guide.cell(at.s + 2, aside)] > 1) d = aside;
+            else { limit = Math.min(limit, Math.max(1, q.speed + (ds - (tied ? 3.4 : 5)) * 0.8)); waiting ||= q.speed < 1; }
         }
         const calm = guide.clear[guide.cell(at.s, at.d)] > 3 && !guide.loose[row] && !slick && !jump(36) && !match.zone(at.s).blasts.length, { hard, soft } = this.threats(match);
-        if (!work.tied && calm && lead > 20) { limit = Math.min(limit, lead > 34 ? 0 : 5); waiting = true; } // 在寬的地方等落後的人
+        if (!tied && calm && lead > 20) { limit = Math.min(limit, lead > 34 ? 0 : 5); waiting = true; } // 在寬的地方等落後的人
         if (this.detour(match, guide, line, out)) waiting = false;
         else if (!leap && hard.length + soft.length) waiting = this.weave(match, guide, line, Math.max(steady, waiting ? 0 : 2), slick, { hard, soft }, out) || waiting;
         else p(d, Math.max(limit, waiting ? 0 : 2));
@@ -356,14 +357,14 @@ export class Bot {
     }
 
     /**
-     * 串著共用安全繩：照繩子的順序排成一列過橋。並排時讓前面那一位先走；後面那一位離太遠就配合他的速度，繩子快拉直就停下來等。
+     * 串著安全繩：照繩子的順序排成一列過橋。並排時讓前面那一位先走；後面那一位離太遠就配合他的速度，繩子快拉直就停下來等。
      * 有人掉下去再救上來，順序可能會亂：該在後面的人靠右慢下來，該在前面的人從左邊過去。回傳該往右幾公尺、開多快。
      */
     private convoy({ tie, carts, spots }: Match, guide: Guide, d: number, limit: number): [number, number] {
-        const { line } = tie, at = spots[this.me], k = line.indexOf(this.me), front = line[k - 1], back = line[k + 1], ahead = front === undefined ? 9 : spots[front].s - at.s, gap = back === undefined ? 0 : at.s - spots[back].s;
+        const line = tie.line(this.me), long = tie.long(this.me), at = spots[this.me], k = line.indexOf(this.me), front = line[k - 1], back = line[k + 1], ahead = front === undefined ? 9 : spots[front].s - at.s, gap = back === undefined ? 0 : at.s - spots[back].s;
         const fits = (to: number) => [0, 3, 6].every((far) => guide.clear[guide.cell(at.s + far, to)] > 0), near = (j: number, from: number, to: number) => carts[j].role === Role.DRIVE && spots[j].s - at.s > from && spots[j].s - at.s < to;
         if (Math.abs(ahead) < 3 && Math.abs(spots[front].d - at.d) > 1.6) limit = Math.min(limit, Math.max(1, carts[front].speed + (ahead - 3.4) * 0.8));
-        if (gap > 4) limit = Math.min(limit, Math.max(0, (8.6 - gap) * 1.6, carts[back].speed + (8 - gap) * 1.6));
+        if (gap > 4) limit = Math.min(limit, Math.max(0, (long + 0.1 - gap) * 1.6, carts[back].speed + (long - 0.5 - gap) * 1.6));
         if (line.slice(0, k).some((j) => near(j, -14, -1.5)) && fits(d + LANE)) return [d + LANE, Math.min(limit, 1.2)];
         if (line.slice(k + 1).some((j) => near(j, -1.5, 12)) && fits(d - LANE)) return [d - LANE, Math.min(limit, 5)];
         return [d, limit];
@@ -449,6 +450,15 @@ export class Bot {
         for (let n = 0; n < 2 && next[to] >= 0; n++) to = next[to];
         if (to === me) return false;
         this.goto(match, (guide.first + first + Math.floor(to / COLS)) * ROW, to % COLS - SIDE, 6, out);
+        return true;
+    }
+
+    /** 短繩的停車區：前後都還沒有人可以扣，就在門前停好等隊友；扣上了就不用停，直接開過去。回傳是不是在等。 */
+    private queue(match: Match, out: Drive) {
+        const { route, tie, spots, work } = match, at = spots[this.me], k = route.leashes.findIndex((q) => at.s > q.from - 6 && at.s < q.start - 0.5);
+        if (k < 0 || tie.through(this.me, k)) return false;
+        const { side, row } = work.group(this.me), { start, wide } = route.leashes[k];
+        if (this.goto(match, start - 3.2 - row * 4, side * Math.min(2.6, wide / 4), 9, out) < 1) out.x = out.y = 0;
         return true;
     }
 

@@ -1,10 +1,9 @@
 import { _decorator, Camera, Color, Component, DirectionalLight, director, gfx, MeshRenderer, SphereLight, utils, Vec4 } from 'cc';
 import type { Vec } from './Carpenter';
-import { ROUTE } from './sim/Route';
+import type { Route } from './sim/Layout';
 import { Air, airAt } from './Themes';
 const { ccclass, property } = _decorator;
 
-const STARTS = ROUTE.areas.map((a) => a.s);
 /** 天空方塊的包圍盒；給大一點，鏡頭開到哪裡都不會被裁掉 */
 const BOUND = 1e5;
 const color = (v: Vec, out: Color) => out.set(v[0] * 255, v[1] * 255, v[2] * 255, 255);
@@ -24,6 +23,8 @@ export class Scenery extends Component {
     @property({ type: [Camera], tooltip: '每個鏡頭；空的地方填上霧的顏色' })
     cameras: Camera[] = [];
 
+    /** 每一區從哪裡開始 */
+    private starts: number[] = [0];
     /** 現在是哪一種天氣；和上一幀相同就不用重設 */
     private air: Air | null = null;
     private readonly tint = new Color();
@@ -36,9 +37,14 @@ export class Scenery extends Component {
         });
     }
 
+    /** 換了路線：照新的礦區換天氣。 */
+    open({ areas }: Route) {
+        this.starts = areas.map((a) => a.s);
+    }
+
     /** s 是畫面看著的里程。 */
     present(s: number) {
-        const air = airAt(STARTS, s);
+        const air = airAt(this.starts, s);
         if (air === this.air) return;
         this.air = air;
         const { ambient, fog } = director.getScene()!.globals, { tint } = this, sky = this.sky.sharedMaterial!, light = (v: Vec) => new Vec4(v[0], v[1], v[2], 0) as unknown as Color;

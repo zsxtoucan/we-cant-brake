@@ -1,9 +1,9 @@
 import { Bot } from '../sim/Bot';
 import { Cart, Drive, IDLE, Role } from '../sim/Cart';
 import { Fx } from '../sim/Events';
-import { Job } from '../sim/Layout';
+import { Job, Route } from '../sim/Layout';
 import { Cruise, Match } from '../sim/Match';
-import { ROUTE } from '../sim/Route';
+import { ROUTE, ROUTES } from '../sim/Route';
 import { DT, TUNE } from '../sim/Tuning';
 import type { Session, Shown } from './Session';
 import { View } from './View';
@@ -27,12 +27,13 @@ enum Rest { NONE, START, DRILL }
 
 /** 單機練習：同一份規則直接在這台電腦上跑，隊友由電腦駕駛，或由第二位玩家用同一台電腦開。 */
 export class Practice implements Session {
-    readonly match = new Match(ROUTE);
-    readonly view = new View(this.match);
+    match = new Match(ROUTE);
+    view = new View(this.match);
     /** 第二台車由電腦開；關掉就給第二位玩家 */
     botOn = true;
-    /** 連你一共幾個人、從第幾個存點出發、要不要自動滑行 */
+    /** 連你一共幾個人、哪一條路線（ROUTES 的編號）、從第幾個存點出發、要不要自動滑行 */
     players = 4;
+    route = 0;
     stop = 0;
     cruise = Cruise.TRIAL;
     /** 用練習項目跳過路段；這一輪不算冒險進度 */
@@ -80,8 +81,17 @@ export class Practice implements Session {
         return roster.every((i) => i === 0 || ahead(carts[i]) || carts[i].role === Role.HANG);
     }
 
-    /** 照 players 與 stop 開始新的一輪；電腦隊友等玩家先動。 */
+    /** 照 players、route 與 stop 開始新的一輪；電腦隊友等玩家先動。 */
     start(players = this.players, stop = this.stop) {
+        this.deal(ROUTES[this.route], players, stop);
+    }
+
+    /** 大家站上這條路線的起跑點。換了路線，match 與 view 也會換成新的。 */
+    private deal(route: Route, players: number, stop: number) {
+        if (this.match.route !== route) {
+            this.match = new Match(route);
+            this.view = new View(this.match);
+        }
         this.bots = HABITS.map(([lane, pace], i) => new Bot(i, lane, pace));
         this.match.begin(HABITS.slice(0, players).map((_, i) => i), stop);
         this.match.events.length = this.shown.length = 0;
@@ -91,8 +101,9 @@ export class Practice implements Session {
         this.view.reset();
     }
 
-    /** 開始第幾項練習，順序和 DRILLS 相同。 */
+    /** 開始第幾項練習，順序和 DRILLS 相同。練習的場面都在完整路線上。 */
     exercise(n: number) {
+        if (this.match.route !== ROUTE) this.deal(ROUTE, this.match.roster.length, 0);
         this.drilled = true;
         this.mishap = JOBS[n - 5] === Job.ROPE ? 0 : -1;
         const at = (s: number, d = 0) => ({ s, d });
@@ -117,7 +128,7 @@ export class Practice implements Session {
         const { match } = this, { tie, carts, spots, work, course, roster } = match;
         this.mishap = Math.max(0, this.mishap - DT);
         if (this.mishap > 0 || !work.tied || spots[0].s < work.task!.start + PASSED || roster.some((k) => carts[k].role !== Role.DRIVE)) return;
-        const bridge = (s: number) => course.top(s, NARROW) === null && course.top(s, -NARROW) === null, n = tie.line.indexOf(0), j = tie.line[n + 1] ?? tie.line[n - 1]; // 繩子上在玩家後面的那一位，扯得比較明顯；後面沒有人才撞前面的
+        const bridge = (s: number) => course.top(s, NARROW) === null && course.top(s, -NARROW) === null, line = tie.line(0), n = line.indexOf(0), j = line[n + 1] ?? line[n - 1]; // 繩子上在玩家後面的那一位，扯得比較明顯；後面沒有人才撞前面的
         if (!carts[j].grounded || !bridge(spots[j].s) || !bridge(spots[j].s + 4) || Math.abs(spots[j].s - spots[0].s) > CLOSE) return;
         const c = carts[j], { s, d, rx, rz } = spots[j], near = d < 0 ? -1 : 1, side = [near, -near].find((to) => roster.every((k) => k === j || Math.abs(spots[k].s - s) > CLEAR || (spots[k].d - d) * to < 0)); // 往比較近的那一側撞；那邊有人擋著就換另一側
         if (side === undefined) return;

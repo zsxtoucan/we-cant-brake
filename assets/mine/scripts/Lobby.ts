@@ -1,13 +1,13 @@
 import { _decorator, Color, Component, EditBox, EventKeyboard, Game, game, Graphics, input, Input, KeyCode, Label, Node, UITransform } from 'cc';
 import { DuoHud } from './DuoHud';
 import { DuoMatch, NICKS } from './DuoMatch';
-import { stars } from './Guide';
+import { km, stars } from './Guide';
 import { CHIPS, CORAL, MINT, ORANGE, paintButton, paintCard, paintField, PLUM, setText } from './HudPaint';
 import { CODE, IDLE_MINUTES, Phase, Result, RoomInfo, Score, tally } from './net/Protocol';
 import { readCode, RoomLink, SeatKey, Trouble } from './net/RoomLink';
 import { platform } from './Platform';
 import { Cruise, SEATS } from './sim/Match';
-import { ROUTE, STARTS } from './sim/Route';
+import { ROUTE, ROUTES, startsOf, STARTS, TRIAL } from './sim/Route';
 const { ccclass, property } = _decorator;
 
 enum Page { HOME, ROOM, DIALOG, PLAY, MENU, SOLO }
@@ -33,21 +33,30 @@ const ACTS = [Input.EventType.KEY_DOWN, Input.EventType.MOUSE_MOVE, Input.EventT
 /** 名單上有人與沒有人的字色 */
 const LIVE = new Color(255, 255, 255), EMPTY_SEAT = new Color(156, 143, 190);
 
-/** 從某個存點出發是第幾段、第幾區（0 起算）。 */
-const segmentOf = (stop: number) => ROUTE.segments.findIndex((q) => q.s > ROUTE.stops[stop].s - 20);
-const areaOf = (stop: number) => { const { s } = ROUTE.segments[segmentOf(stop)]; return ROUTE.areas.filter((q) => q.s <= s + 1).length - 1; };
-const startName = (stop: number) => `第 ${segmentOf(stop) + 1} 段　${ROUTE.segments[segmentOf(stop)].name}`;
-const areaName = (stop: number) => { const { name, level } = ROUTE.areas[areaOf(stop)]; return `第 ${areaOf(stop) + 1} 區　${name}　${stars(level)}`; };
+/** 可以從哪裡出發：哪一條路線（ROUTES 的編號）的第幾個存點。1 公里試玩路線排在最前面，接著是完整路線的每一段。選單裡換的是這張表的編號 */
+interface Place { route: number; stop: number }
+const PLACES = [TRIAL, ROUTE].reduce<Place[]>((list, q) => list.concat(startsOf(q).map((stop) => ({ route: ROUTES.indexOf(q), stop }))), []);
+const placeOf = (route: number, stop: number) => PLACES.findIndex((p) => p.route === route && p.stop === stop);
+/** 試玩路線多長 m */
+const LENGTH = TRIAL.stops[TRIAL.stops.length - 1].s;
+/** 從那裡出發是第幾段（0 起算）、第幾區（試玩路線整條算一區，是 -1）。 */
+const segmentOf = ({ route, stop }: Place) => ROUTES[route].segments.findIndex((q) => q.s > ROUTES[route].stops[stop].s - 20);
+const areaOf = (p: Place) => (ROUTES[p.route] === TRIAL ? -1 : ROUTE.areas.filter((q) => q.s <= ROUTE.segments[segmentOf(p)].s + 1).length - 1);
+const startName = (place: number) => { const p = PLACES[place], k = segmentOf(p); return `第 ${k + 1} 段　${ROUTES[p.route].segments[k].name}`; };
+const areaName = (place: number) => {
+    const k = areaOf(PLACES[place]);
+    return k < 0 ? `${TRIAL.name}　${km(LENGTH, 0)} 公里` : `第 ${k + 1} 區　${ROUTE.areas[k].name}　${stars(ROUTE.areas[k].level)}`;
+};
 
 /** 選前一段或後一段出發，到底就停住；換區會跳到那一區的第一段。 */
-const nextStart = (stop: number, by: number) => STARTS[Math.max(0, Math.min(STARTS.length - 1, STARTS.indexOf(stop) + by))];
-const nextArea = (stop: number, by: number) => STARTS.find((k) => areaOf(k) === areaOf(stop) + by) ?? stop;
+const nextStart = (place: number, by: number) => Math.max(0, Math.min(PLACES.length - 1, place + by));
+const nextArea = (place: number, by: number) => { const k = PLACES.findIndex((p) => areaOf(p) === areaOf(PLACES[place]) + by); return k < 0 ? place : k; };
 
 /** 自動滑行的選項，順序和 Cruise 相同 */
 const CRUISES = ['關閉', '只在試車道', '全程'];
 const cruiseName = (cruise: Cruise) => `自動滑行　${CRUISES[cruise]}`;
 
-/** 上次冒險走到第幾個存點；地圖換過就不算，沒有是 0。 */
+/** 上次在完整路線上走到第幾個存點；地圖換過就不算，沒有是 0。 */
 function lastTrip() {
     const [map, stop] = platform.trip.split(':');
     return map === ROUTE.version && STARTS.indexOf(Number(stop)) > 0 ? Number(stop) : 0;
@@ -75,8 +84,14 @@ function praise({ men }: Result) {
     return lines.filter(Boolean);
 }
 
+/** 試玩路線多說兩行：自由開車、綁著繩子、一起出力各佔多少，第一次等人與拉人在哪裡。調路線時看這個 */
+function trialNote({ time, roped, joint, waited, helped }: Result) {
+    const share = (t: number) => `${Math.round(t / Math.max(1, time) * 100)}%`, first = [waited && `第一次等隊友　${Math.round(waited)} 公尺`, helped && `第一次拉住朋友　${Math.round(helped)} 公尺`].filter(Boolean);
+    return [`自由開車 ${share(time - roped - joint)}　綁著繩子 ${share(roped)}　一起出力 ${share(joint)}`, ...(first.length ? [first.join('　')] : [])];
+}
+
 /** 成績單的文字。 */
-const report = (r: Result) => [`${span(r.time)}　互撞 ${r.crashes}${r.chain > 1 ? `（最長 ${r.chain} 連撞）` : ''}　救援 ${r.saves}　墜落 ${r.falls}　重來 ${r.resets}`, '', ...praise(r)];
+const report = (r: Result, route: number) => [`${span(r.time)}　互撞 ${r.crashes}${r.chain > 1 ? `（最長 ${r.chain} 連撞）` : ''}　救援 ${r.saves}　墜落 ${r.falls}　重來 ${r.resets}`, ...(ROUTES[route] === TRIAL ? trialNote(r) : []), '', ...praise(r)];
 
 /**
  * 房間介面：暱稱、建房、用房號加入、選出發點、準備、遊戲中的選單、斷線等待與過關成績。
@@ -258,14 +273,15 @@ export class Lobby extends Component {
             for (const [label, by] of [[less, -1], [more, 1]] as const) add(label, page, () => PLUM, () => set(next(now(), by)), () => next(now(), by) !== now());
         };
         const nextCruise = (value: Cruise, by: number) => Math.max(Cruise.OFF, Math.min(Cruise.ALL, value + by)) as Cruise, nextMen = (value: number, by: number) => Math.max(LEAST, Math.min(SEATS, value + by));
-        step(Page.ROOM, this.areaLess, this.areaMore, () => info().start, nextArea, (stop) => link.start(stop));
-        step(Page.ROOM, this.fromLess, this.fromMore, () => info().start, nextStart, (stop) => link.start(stop));
+        const there = () => placeOf(info().route, info().start), choose = (k: number) => link.start(PLACES[k].stop, PLACES[k].route), solo = () => placeOf(practice.route, practice.stop), plan = (k: number) => { Object.assign(practice, PLACES[k]); };
+        step(Page.ROOM, this.areaLess, this.areaMore, there, nextArea, choose);
+        step(Page.ROOM, this.fromLess, this.fromMore, there, nextStart, choose);
         step(Page.ROOM, this.cruiseLess, this.cruiseMore, () => info().cruise, nextCruise, (cruise) => link.cruise(cruise));
         add(this.main, Page.DIALOG, () => (me()?.ready ? MINT : ORANGE), () => (this.done ? this.replay() : info().phase === Phase.FINISHED ? go() : link.verdict(info().asking)), () => !!this.done || info().phase !== Phase.FINISHED || can());
         add(this.side, Page.DIALOG, () => CORAL, () => (this.done ? this.home() : this.judging() ? link.verdict(false) : link.leave()), () => true);
         step(Page.SOLO, this.menLess, this.menMore, () => practice.players, nextMen, (players) => { practice.players = players; });
-        step(Page.SOLO, this.zoneLess, this.zoneMore, () => practice.stop, nextArea, (stop) => { practice.stop = stop; });
-        step(Page.SOLO, this.stopLess, this.stopMore, () => practice.stop, nextStart, (stop) => { practice.stop = stop; });
+        step(Page.SOLO, this.zoneLess, this.zoneMore, solo, nextArea, plan);
+        step(Page.SOLO, this.stopLess, this.stopMore, solo, nextStart, plan);
         step(Page.SOLO, this.glideLess, this.glideMore, () => practice.cruise, nextCruise, (cruise) => { practice.cruise = cruise; });
         add(this.second, Page.SOLO, () => (practice.botOn ? PLUM : MINT), () => { practice.botOn = !practice.botOn; }, () => true);
         add(this.begin, Page.SOLO, () => ORANGE, () => { this.setup = false; this.alone = true; if (platform.touch) practice.botOn = true; this.match.open(practice, -1); this.sync(); }, () => true);
@@ -428,7 +444,7 @@ export class Lobby extends Component {
         this.trip.node.active = this.reached > 0; // 有上次的進度時，建房的按鈕讓一半給「繼續冒險」
         this.create.node.setPosition(this.reached ? -122 : 0, 50);
         this.create.getComponent(UITransform)!.setContentSize(this.reached ? 228 : 472, 58);
-        if (this.reached) setText(this.trip, `繼續第 ${segmentOf(this.reached) + 1} 段`);
+        if (this.reached) setText(this.trip, `繼續第 ${segmentOf({ route: 0, stop: this.reached }) + 1} 段`);
         this.homeNote.node.setPosition(0, this.back.node.active ? -246 : -184);
         if (this.last) setText(this.back, `回到房間 ${this.last.code}`);
         if (info) this.fill(info);
@@ -443,12 +459,13 @@ export class Lobby extends Component {
             this.seatNames[i].color = s ? LIVE : EMPTY_SEAT;
             this.seatStates[i].color = s?.ready || s && i === info.host ? MINT : EMPTY_SEAT;
         });
-        setText(this.area, areaName(info.start));
-        setText(this.from, `從${startName(info.start)}　出發`);
+        const place = placeOf(info.route, info.start);
+        setText(this.area, areaName(place));
+        setText(this.from, `從${startName(place)}　出發`);
         setText(this.cruise, cruiseName(info.cruise));
         for (const label of [this.areaLess, this.areaMore, this.fromLess, this.fromMore, this.cruiseLess, this.cruiseMore]) label.node.active = host;
         setText(this.ready, host ? this.waiting(info) || `開始（${count} 人）` : info.seats[me]?.ready ? '取消準備' : '準備');
-        setText(this.roomNote, info.gone ? `${info.gone} 離開了` : count < LEAST ? `把房號或連結傳給朋友，2～6 人都能玩；${IDLE_MINUTES} 分鐘沒有人操作就會關房\n清除瀏覽器資料後就回不到這個座位` : host ? '大家都按準備之後，由你按開始；開始之後還可以有人加入' : '大家都準備好，房主就會開始');
+        setText(this.roomNote, info.gone ? `${info.gone} 離開了` : count < LEAST ? `把房號或連結傳給朋友，2～6 人都能玩；${IDLE_MINUTES} 分鐘沒有人操作就會關房\n清除瀏覽器資料後就回不到這個座位` : host ? `大家都按準備之後，由你按開始；開始之後還可以有人加入${info.route ? '' : `\n第 1 區再往左一格，是 ${km(LENGTH, 0)} 公里的試玩路線`}` : '大家都準備好，房主就會開始');
     }
 
     /** 對話框：斷線重連、等隊友回來、過關。文字含倒數，所以每一幀更新。 */
@@ -456,7 +473,7 @@ export class Lobby extends Component {
         const { link } = this;
         if (!info) { // 單機走完全程
             this.lay(true);
-            this.tell('過關！', report(this.done!).join('\n'), '從頭再玩一次', '回主畫面');
+            this.tell('過關！', report(this.done!, this.match.practice.route).join('\n'), '從頭再玩一次', '回主畫面');
             return;
         }
         const clock = link.predictor?.clock, lost = info.seats.filter((s) => s && !s.online).map((s) => s!.name), out = lost.join('、') || '隊友', left = clock?.ready ? ` ${Math.max(0, Math.ceil((info.hold - clock.at(performance.now())) / 1000))} 秒` : '中', judging = this.judging(), over = info.phase === Phase.FINISHED && !link.retrying;
@@ -466,7 +483,7 @@ export class Lobby extends Component {
         if (link.retrying) say('連線中斷', '正在重新連線，座位會幫你保留……', '', '離開房間');
         else if (over) {
             const r = info.result!, again = info.seats.filter((s, i) => s?.ready && i !== link.me).map((s) => s!.name), wait = this.waiting(info);
-            say('過關！', [...report(r), ...(again.length ? ['', `${again.join('、')} 想再來一次！`] : [])].join('\n'), host ? wait || '再來一次' : info.seats[link.me]?.ready ? '等房主開始……' : '再來一次', '離開房間');
+            say('過關！', [...report(r, info.route), ...(again.length ? ['', `${again.join('、')} 想再來一次！`] : [])].join('\n'), host ? wait || '再來一次' : info.seats[link.me]?.ready ? '等房主開始……' : '再來一次', '離開房間');
         } else if (judging) say(`${out} 還沒回來`, '已經等了 30 秒，要繼續等嗎？', '繼續等', enough ? '不等了，先玩' : '讓他離開');
         else if (info.asking) say(`${out} 斷線了`, `等 ${info.seats[info.judge]?.name ?? '房主'} 決定要不要繼續等`, '', '離開房間');
         else say(`${out} 斷線了`, `遊戲先暫停，座位保留${left}${enough ? '\n先玩的話，他回來會搭上隊友的車' : ''}`, enough && info.judge === link.me ? '不等了，先玩' : '', '離開房間');
@@ -488,12 +505,12 @@ export class Lobby extends Component {
         this.main.node.active = !!main;
     }
 
-    /** 冒險進度：全隊比出發的地方多走了一段就記下來，下次可以接著玩；走完全程就清掉。用練習項目跳過去的不算。單機走完時順便算成績。 */
+    /** 冒險進度：在完整路線上，全隊比出發的地方多走了一段就記下來，下次可以接著玩；走完全程就清掉。用練習項目跳過去的不算。單機走完時順便算成績。 */
     private follow() {
         const { match } = this, { rules, practice } = match, { info } = this.link, { shared, last, roster } = rules, from = info ? info.start : practice.stop;
         if (!roster.length || !(info ? info.phase === Phase.PLAYING || info.phase === Phase.FINISHED : this.alone && !practice.drilled)) return;
         const over = shared === last, stop = over ? 0 : STARTS.filter((k) => k <= shared).pop() ?? 0;
-        if (over ? this.reached > 0 : stop > from && stop > this.reached) {
+        if (rules.route === ROUTE && (over ? this.reached > 0 : stop > from && stop > this.reached)) {
             this.reached = stop;
             platform.trip = stop ? `${ROUTE.version}:${stop}` : '';
         }
@@ -542,10 +559,10 @@ export class Lobby extends Component {
 
     /** 單機練習的設定：幾個人、從哪一段出發、第二位玩家。 */
     private plan() {
-        const { players, stop, botOn, cruise } = this.match.practice, { touch } = platform, own = touch || botOn ? 1 : 2;
+        const { players, route, stop, botOn, cruise } = this.match.practice, place = placeOf(route, stop), { touch } = platform, own = touch || botOn ? 1 : 2;
         setText(this.men, `${players} 個人　${own === 1 ? '你' : '兩位玩家'}${players > own ? `＋${players - own} 位電腦隊友` : ''}`);
-        setText(this.zone, areaName(stop));
-        setText(this.stop, startName(stop));
+        setText(this.zone, areaName(place));
+        setText(this.stop, startName(place));
         setText(this.glide, cruiseName(cruise));
         this.second.node.active = !touch;
         setText(this.second, `第二位玩家（同一個鍵盤）：${botOn ? '沒有' : '有'}`);

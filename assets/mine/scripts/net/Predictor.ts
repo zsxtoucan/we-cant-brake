@@ -1,7 +1,7 @@
 import { Drive, IDLE } from '../sim/Cart';
 import { GameEvent, idOf } from '../sim/Events';
 import { Match } from '../sim/Match';
-import { ROUTE } from '../sim/Route';
+import { ROUTES } from '../sim/Route';
 import { addPresses, ClockInfo, holdDrive, leadAt, packInputs, packPing, snapDrive, Snapshot, STEP, unpackInputs, urgent, unpackPing, unpackState, Wire } from './Protocol';
 import { ServerClock } from './ServerClock';
 import type { Session, Shown } from './Session';
@@ -28,9 +28,8 @@ interface Heard { tick: number; event: GameEvent; play: boolean; sure: boolean }
  * 隊友的操作還沒送到時先沿用上一個；送到後從判定的那一步重算，位置差一點就慢慢滑過去。
  */
 export class Predictor implements Session {
-    readonly match = new Match(ROUTE);
-    readonly view = new View(this.match);
-    readonly clock = new ServerClock();
+    readonly match: Match;
+    readonly view: View;
     /** 畫面推算到第幾步 */
     tick = 0;
     /** 驗收用：校正次數與大小、先播了但伺服器沒承認的事 */
@@ -56,8 +55,10 @@ export class Predictor implements Session {
     private pings = 0;
     private heard = 0;
 
-    /** send 把位元組送到伺服器；me 是這台電腦坐第幾位。 */
-    constructor(private readonly me: number, private readonly send: (type: Wire, data: Uint8Array) => void) {
+    /** send 把位元組送到伺服器；me 是這台電腦坐第幾位；route 是哪一條路線（ROUTES 的編號）。換路線時沿用已經對好的時間。 */
+    constructor(private readonly me: number, private readonly send: (type: Wire, data: Uint8Array) => void, readonly route = 0, readonly clock = new ServerClock()) {
+        this.match = new Match(ROUTES[route]);
+        this.view = new View(this.match);
         this.known = this.match.carts.map(() => []);
         this.newest = this.match.carts.map(() => ({ tick: 0, drive: { ...IDLE } }));
     }

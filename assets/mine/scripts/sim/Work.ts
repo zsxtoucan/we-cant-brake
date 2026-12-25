@@ -103,10 +103,15 @@ export class Work {
         return this.group(i).side === (this.state.leg ? 1 : -1);
     }
 
-    /** 在工作區裡，或正搭著渡台：不能撥人，互相推擠也不會撞飛。 */
-    calm(c: Cart) {
+    /** 在機關的工作區裡，或正搭著渡台。 */
+    within(c: Cart) {
         const { task } = this;
         return this.carrying || !!task && c.at > task.from && c.at < task.to + 1;
+    }
+
+    /** 在工作區或短繩的停車區裡：不能撥人，互相推擠也不會撞飛。 */
+    calm(c: Cart) {
+        return this.within(c) || this.match.route.leashes.some((q) => c.at > q.from && c.at < q.start);
     }
 
     /** 正在操作機關，空白鍵不拿來上下車、跳、解車鉤；旁邊有人掛著時還是先救人。 */
@@ -216,8 +221,8 @@ export class Work {
 
     step(dt = DT) {
         const { task, match } = this;
-        if (!task || !match.roster.length) return;
         for (const b of match.bonds) if (b.on && (this.calm(match.carts[b.left]) || this.calm(match.carts[b.right]))) match.unlink(b); // 每個人要去自己的工作位
+        if (!task || !match.roster.length) return;
         this.state.t += dt;
         if (task.job === Job.WINCH) this.winch(task, dt);
         else if (task.job === Job.FERRY) this.ferry(task, dt);

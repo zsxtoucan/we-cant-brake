@@ -1,7 +1,7 @@
 import { Drive, IDLE, Role } from '../../assets/mine/scripts/sim/Cart';
 import { Fx, idOf } from '../../assets/mine/scripts/sim/Events';
 import { Bot } from '../../assets/mine/scripts/sim/Bot';
-import { ROUTE } from '../../assets/mine/scripts/sim/Route';
+import { ROUTE, ROUTES, startsOf } from '../../assets/mine/scripts/sim/Route';
 import { dice, fxName, Line, Player, World } from './world';
 
 // 量每台電腦在同一時刻畫出來的位置差多少、同一件事各在什麼時候演出。以第一台為準，和其他每一台比。
@@ -9,15 +9,15 @@ import { dice, fxName, Line, Player, World } from './world';
 export const quantile = (list: number[], q: number) => { const s = [...list].sort((a, b) => a - b); return s.length ? s[Math.min(s.length - 1, Math.floor(s.length * q))] : 0; };
 /** 撞擊、合車、拉人、上下車大家應該同時看到；揮拳的起手是按下就播，別人最快也要等消息送到，所以分開看 */
 const IMPACT = new Set([Fx.HIT, Fx.CRASH, Fx.SWIPE, Fx.JOIN, Fx.SNAP, Fx.WRECK, Fx.HANG, Fx.SAVED, Fx.RESET, Fx.GRAB, Fx.BOARD, Fx.SCOOP, Fx.JUMP, Fx.CALL, Fx.SWEPT, Fx.BRIDGE, Fx.SAIL, Fx.SHIFT, Fx.SLIDE, Fx.DOCK,
-    Fx.RAM, Fx.HOOK, Fx.UNHOOK, Fx.SNAPPED, Fx.BLAST, Fx.RELAY, Fx.CROSSED, Fx.SHUT, Fx.WRONG, Fx.TIED, Fx.CRUMBLE, Fx.CRACK, Fx.BREAK, Fx.GIANT, Fx.ROLLED, Fx.READY, Fx.SUNK, Fx.OPENED, Fx.SLIP, Fx.ROPED, Fx.KNOCK, Fx.CLASP, Fx.REJOIN, Fx.FLUNG]), DIRECT = new Set([Fx.SWING]);
+    Fx.RAM, Fx.HOOK, Fx.UNHOOK, Fx.SNAPPED, Fx.BLAST, Fx.RELAY, Fx.CROSSED, Fx.SHUT, Fx.WRONG, Fx.TIED, Fx.CRUMBLE, Fx.CRACK, Fx.BREAK, Fx.GIANT, Fx.ROLLED, Fx.READY, Fx.SUNK, Fx.OPENED, Fx.SLIP, Fx.ROPED, Fx.KNOCK, Fx.CLASP, Fx.REJOIN, Fx.FLUNG, Fx.LEASH, Fx.FREED, Fx.NET]), DIRECT = new Set([Fx.SWING]);
 /** 各場輪流從這幾段的開頭出發，八個礦區、每一種路況與機關都會測到；每種線路從不同的地方輪起 */
 const STARTS = [1, 18, 9, 27, 40, 4, 34, 46, 13, 28, 37, 11, 20, 32, 17, 23].map((k) => ROUTE.stops.findIndex((s) => s.name === (k > 1 ? `第 ${k - 1} 段` : '起點')));
 
-/** 開好一場：幾條線路就是幾個人，等到倒數結束才回傳。 */
-export function setup(lines: Line[], seed: number, fps: number[] = [], stop = 0) {
-    const rnd = dice(seed), w = new World(lines.map((line, i): Player => ({ up: line, down: line, fps: fps[i] ?? 60, clock: rnd() * 1e6, drift: (rnd() - 0.5) * 1e-4 })), rnd);
+/** 開好一場：幾條線路就是幾個人，route 是哪一條路線，等到倒數結束才回傳。 */
+export function setup(lines: Line[], seed: number, fps: number[] = [], stop = 0, route = 0) {
+    const rnd = dice(seed), w = new World(lines.map((line, i): Player => ({ up: line, down: line, fps: fps[i] ?? 60, clock: rnd() * 1e6, drift: (rnd() - 0.5) * 1e-4 })), rnd, route);
     w.run(1000);
-    w.server.begin(w.now, 1500, lines.map((_, i) => i), stop);
+    w.server.begin(w.now, 1500, lines.map((_, i) => i), stop, route);
     w.run(2000);
     return w;
 }
@@ -59,11 +59,12 @@ export function events(w: World) {
     return { impact, direct, alone };
 }
 
-export function report(name: string, lines: Line[], seconds: number, games: number, seed: number, fps?: number[]) {
+export function report(name: string, lines: Line[], seconds: number, games: number, seed: number, fps?: number[], route = 0) {
+    const starts = route ? startsOf(ROUTES[route]) : STARTS;
     const diffs: number[] = [], turns: number[] = [], impact: number[] = [], direct: number[] = [], lead: number[] = [], wind: number[] = [], alone: string[] = [], n = lines.length;
     let ghosts = 0, fixes = 0, bytes = 0, sent = 0, time = 0, far = 0;
     for (let g = 0; g < games; g++) {
-        const w = setup(lines, seed + g * 7, fps, STARTS[(g + name.length * 5) % STARTS.length]), start = w.now;
+        const w = setup(lines, seed + g * 7, fps, starts[(g + name.length * 5) % starts.length], route), start = w.now;
         w.run(seconds * 1000);
         for (const c of compare(w, start)) { diffs.push(c.d * 100); turns.push(c.turn); }
         const e = events(w);

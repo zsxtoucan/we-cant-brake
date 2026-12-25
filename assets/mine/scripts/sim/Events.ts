@@ -64,6 +64,10 @@ export enum Fx {
     CLASP, REJOIN,
     /** a 把緊跟在後面的 b 甩出去：p 哪一邊／現在不能甩：p 為什麼（Refuse） */
     FLUNG, NOFLING,
+    /** 開進停車區，最前面的 a 到最後面的 b 扣上短繩：p 一組幾個人、q 第幾段／過了終點，a 到 b 的短繩解開：p 是中間那一位加一，沒有是 0 */
+    LEASH, FREED,
+    /** 護網把 a 彈回路上，車還在 */
+    NET,
 }
 
 export const RESET_ASKED = 0, RESET_PAIR = 1, RESET_FELL = 2, RESET_ALL = 3;
