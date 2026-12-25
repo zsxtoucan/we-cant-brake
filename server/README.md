@@ -103,7 +103,7 @@ server {
 
 ## 放進水豚大廳
 
-線上版：<https://bow-capybara.ow-apybara.workers.dev/no-brakes/>。2026-12-25 14:32 換成八個礦區、14.4 公里的長版；之後的「連線對時更準」還沒放上去。
+線上版：<https://bow-capybara.ow-apybara.workers.dev/no-brakes/>。2026-12-25 14:32 換成八個礦區、14.4 公里的長版，14:47 再更新連線對時。
 
 大廳跑在 Cloudflare，不需要另外開伺服器。`src/hub.ts` 讓同一份房間規則在那裡執行，遊戲看到大廳的設定就會改連大廳的房間。
 
