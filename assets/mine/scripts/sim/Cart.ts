@@ -23,17 +23,23 @@ export interface Drive {
     retry: boolean;
     /** 空白鍵按著不放，操作機關用 */
     hold: boolean;
+    /** 按著超載 */
+    turbo: boolean;
 }
 
+/** 這一步腳下的路與外在條件，由裁判填：往前進方向每公尺下降多少、落後時的追趕加成（1 是沒有）、翻車前的預告至少幾秒、多滑（0～1）、在不會翻車的地方、要不要自動滑行、道路的方向。 */
+export interface Footing { down: number; boost: number; wind: number; ice: number; safe: boolean; cruise: boolean; fx: number; fz: number }
+const FLAT: Footing = { down: 0, boost: 1, wind: 0, ice: 0, safe: false, cruise: false, fx: 0, fz: -1 };
+
 /** 什麼都沒按。 */
-export const IDLE: Readonly<Drive> = { x: 0, y: 0, yaw: 0, brake: false, punch: 0, act: false, retry: false, hold: false };
+export const IDLE: Readonly<Drive> = { x: 0, y: 0, yaw: 0, brake: false, punch: 0, act: false, retry: false, hold: false, turbo: false };
 
 export const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 export const clamp = (v: number, low: number, high: number) => Math.max(low, Math.min(high, v));
 
 /**
- * 一位玩家的車與駕駛規則。算式與數值移植自 Sticky-Mine-Wide.html 的 roll()：
- * 放開會滑行、側向慢慢抓地、超過時速 41 急煞會翻車。欄位只放數字與布林，整台車才能存成快照。
+ * 一位玩家的車與駕駛規則：放開會滑行、側向慢慢抓地、煞車踩久了輪子鎖死會拖滑，高速急轉又一直重煞才會側翻。
+ * 欄位只放數字與布林，整台車才能存成快照。
  */
 export class Cart {
     /** 這個座位有沒有人在玩。沒有人的座位所有數字都是 0，規則整個跳過 */
@@ -69,13 +75,25 @@ export class Cart {
     flip = 0;
     flips = 0;
     flipFrom = 0;
-    private hold = 0;
-    private danger = false;
-    private brakeFrom = 0;
-    /** 紅區煞太久，車尾已經翹起來：還有幾秒翻過去。這時放開煞車也來不及了 */
+    /** 煞車踩著幾秒了；轉向造成的側向加速度，往右轉為正 m/s²；側翻的風險累積了幾秒 */
+    hold = 0;
+    lean = 0;
+    risk = 0;
+    /** 風險滿了：還有幾秒翻過去。這時放開煞車也來不及了 */
     tip = 0;
+    /** 自動滑行還要停幾秒；開不動幾秒了 */
+    rest = 0;
+    private jam = 0;
     /** 正拉著掛在崖邊的隊友：繩子穩住車身，踩煞車不會翻 */
     braced = false;
+    /** 吸到前車的尾流 0～1 */
+    draft = 0;
+    /** 超載：按著鍵、正在超載、熱度 0～1、滿熱後暴衝與沒有動力各剩幾秒 */
+    wantTurbo = false;
+    turbo = false;
+    heat = 0;
+    surge = 0;
+    stall = 0;
 
     /** 被撞、被撥之後失去控制的剩餘秒數 */
     kick = 0;
@@ -85,14 +103,16 @@ export class Cart {
     bounceX = 0; bounceZ = 0;
     bouncePower = 0;
 
-    /** 拳套冷卻；剛互動完的免疫秒數，期間不會再次撞擊或合車 */
+    /** 拳套冷卻；剛互動完的免疫秒數，期間不會再次撞擊或合車；剛被打中，幾秒內不會再被打 */
     cooldown = 0;
     immune = 0;
-    /** 揮出去的拳：還有幾秒打到、方向、目標、揮拳時的朝向 */
+    shield = 0;
+    /** 揮出去的拳：還有幾秒打到、方向、目標、揮拳時的朝向；ram 是並排時用車身側撞 */
     swing = 0;
     swingDir = 0;
     swingAt = -1;
     swingYaw = 0;
+    ram = false;
     /** 情境互動的預備動作：還有幾秒做到、要做哪一種（Rescue 的 KINDS）、跳車往哪個方向 */
     reach = 0;
     reachFor = 0;
@@ -117,6 +137,7 @@ export class Cart {
         this.stickY = d.y;
         this.wantBrake = d.brake;
         this.grip = d.hold;
+        this.wantTurbo = d.turbo;
         this.wishX = (s * d.y + c * d.x) * k;
         this.wishZ = (s * d.x - c * d.y) * k;
     }
@@ -151,8 +172,9 @@ export class Cart {
 
     still() {
         this.vx = this.vy = this.vz = 0;
-        this.speed = this.flip = this.hold = this.tip = this.kick = this.bounced = 0;
-        this.danger = false;
+        this.speed = this.flip = this.hold = this.lean = this.risk = this.tip = this.kick = this.bounced = this.draft = this.heat = this.surge = this.stall = this.jam = 0;
+        this.rest = 0;
+        this.turbo = false;
     }
 
     /** 車頭要轉去的方向；null 代表跟著速度轉。 */
@@ -161,21 +183,38 @@ export class Cart {
         this.aim = yaw ?? 0;
     }
 
-    /** 依操作算出這一步的新速度。down 是往前進方向每公尺下降多少，boost 是落後時的追趕加成（1 是沒有），wind 是翻車前車尾翹起來的秒數。 */
-    drive(dt: number, down = 0, boost = 1, wind = 0) {
+    /** 依操作算出這一步的新速度。 */
+    drive(dt: number, road = FLAT) {
         this.kick = Math.max(0, this.kick - dt);
         this.bounced = Math.max(0, this.bounced - dt);
-        if (this.role === Role.FOOT) { this.walk(dt); return; }
-        this.braking = this.wantBrake;
-        this.roll(dt, down, boost, wind);
+        if (this.role === Role.FOOT) { this.walk(dt, road.ice); return; }
+        const back = this.wishX * this.vx + this.wishZ * this.vz < -0.5 * this.speed * Math.hypot(this.wishX, this.wishZ) && this.speed > 1.5; // 往回拉和踩煞車一樣，停下來之後才會倒車
+        this.braking = this.wantBrake || back && this.grounded || road.cruise && this.rest <= 0 && this.wishX * road.fx + this.wishZ * road.fz < -0.5;
+        this.burn(dt);
+        this.roll(dt, road);
         this.measure();
     }
 
+    /** 超載的熱度：按著就升溫，滿了先暴衝、再熄火一下；放開就散熱。turbo 由裁判決定這一步能不能超載。 */
+    private burn(dt: number) {
+        this.turbo &&= this.surge <= 0 && this.stall <= 0 && this.flip <= 0 && this.kick <= 0 && !this.braking;
+        if (this.surge > 0) {
+            this.surge = Math.max(0, this.surge - dt);
+            if (this.surge === 0) this.stall = TUNE.stallTime;
+        } else if (this.stall > 0) {
+            this.stall = Math.max(0, this.stall - dt);
+            this.heat = 0.3 + 0.7 * this.stall / TUNE.stallTime;
+        } else if (this.turbo) {
+            this.heat = Math.min(1, this.heat + dt / TUNE.heatTime);
+            if (this.heat === 1) { this.surge = TUNE.surgeTime; this.turbo = false; }
+        } else this.heat = Math.max(0, this.heat - dt / TUNE.coolTime);
+    }
+
     /** 徒步：反應快、速度慢，空中幾乎不能轉向。 */
-    private walk(dt: number) {
+    private walk(dt: number, ice: number) {
         this.braking = false;
         if (this.kick <= 0) {
-            const dx = this.wishX * TUNE.footSpeed - this.vx, dz = this.wishZ * TUNE.footSpeed - this.vz, d = Math.hypot(dx, dz), step = (this.grounded ? 34 : 7) * dt, k = d > step ? step / d : 1;
+            const dx = this.wishX * TUNE.footSpeed - this.vx, dz = this.wishZ * TUNE.footSpeed - this.vz, d = Math.hypot(dx, dz), step = (this.grounded ? 34 - 24 * ice : 7) * dt, k = d > step ? step / d : 1;
             this.vx += dx * k;
             this.vz += dz * k;
         }
@@ -183,14 +222,13 @@ export class Cart {
         this.mode = this.bounced > 0 ? Mode.THROWN : !this.grounded ? Mode.AIR : Math.hypot(this.wishX, this.wishZ) > 0.05 ? Mode.RUN : Mode.STAND;
     }
 
-    /** 被撞或被撥：時間內不能控制，翻車與煞車判定取消。 */
-    knock(kick: number, bounced: number, power: number) {
+    /** 被撞或被撥：時間內不能控制，翻車與煞車判定取消。count 是要不要算成一次「自己飛出去」。 */
+    knock(kick: number, bounced: number, power: number, count = true) {
         this.kick = kick;
-        this.thrown++;
+        if (count) this.thrown++;
         this.bounced = this.bounceTime = bounced;
         this.bouncePower = power;
-        this.flip = this.hold = this.tip = 0;
-        this.danger = false;
+        this.flip = this.hold = this.lean = this.risk = this.tip = 0;
         const speed = Math.hypot(this.vx, this.vz) || 1;
         this.bounceX = this.vx / speed;
         this.bounceZ = this.vz / speed;
@@ -202,49 +240,96 @@ export class Cart {
         this.vz *= k;
     }
 
-    private roll(dt: number, down: number, boost: number, wind: number) {
-        const { speed } = this, thrust = Math.hypot(this.wishX, this.wishZ);
+    /** 高速、急轉、又一直重煞，三件事同時發生才會累積側翻的風險；少了任何一件就快速退回去。 */
+    private teeter(dt: number, { wind, ice, safe }: Footing) {
+        const heavy = this.braking && this.grounded && this.kick <= 0;
+        this.hold = heavy ? this.hold + dt : 0;
+        if (this.tip > 0) return;
+        if (safe || this.braced || ice > 0.5) this.risk = 0; // 工作區、拉人、冰上輪子只會打滑，不會翻
+        else if (this.hold > TUNE.tapTime && this.speed >= TUNE.flipSpeed && Math.abs(this.lean) >= TUNE.flipTurn && Math.abs(this.stickX) > 0.3) this.risk += dt; // 只看左右鍵：按著前進轉鏡頭不算急轉
+        else this.risk = Math.max(0, this.risk - TUNE.flipEase * dt);
+        if (this.risk < TUNE.flipRisk) return;
+        this.flipFrom = this.speed;
+        this.tip = Math.max(wind, 1e-6);
+    }
+
+    /** 煞車或熄火時轉向：只改方向，不改快慢。 */
+    private bend(rate: number, most: number, dt: number) {
+        const { speed } = this;
+        if (speed < 0.5) return 0;
+        const turn = wrap(Math.atan2(this.wishX, -this.wishZ) - Math.atan2(this.vx, -this.vz));
+        if (Math.abs(turn) > 2.2) return 0; // 往回拉不是要掉頭
+        const a = clamp(turn * (1 - Math.exp(-rate * dt)), -most / speed, most / speed), sin = Math.sin(a), cos = Math.cos(a), { vx, vz } = this;
+        this.vx = vx * cos - vz * sin;
+        this.vz = vz * cos + vx * sin;
+        return a * speed;
+    }
+
+    /** 自動滑行：沿著路的方向把速度帶回 least 以上。只慢慢推，不直接改成那個速度；橫向滑動照舊。 */
+    private carry(least: number, dt: number, { fx, fz }: Footing) {
+        const add = clamp(least - this.vx * fx - this.vz * fz, 0, TUNE.cruisePush * dt);
+        this.vx += fx * add;
+        this.vz += fz * add;
+    }
+
+    private roll(dt: number, road: Footing) {
+        const { down, boost, ice } = road, { speed } = this, thrust = Math.hypot(this.wishX, this.wishZ), less = (k: number) => 1 + (k - 1) * ice;
         if (this.flip > 0) {
             this.flip = Math.max(0, this.flip - dt);
             this.slow(TUNE.flipDeceleration, dt);
             this.mode = Mode.FLIP;
+            this.rest = TUNE.cruiseRest;
             return;
         }
-        if (this.braking && this.grounded && this.kick <= 0) {
-            if (this.hold === 0) { this.danger = speed > TUNE.flipSpeed; this.brakeFrom = speed; }
-            if (this.braced) this.danger = false;
-            this.hold += dt;
-            if (this.danger && this.hold > TUNE.flipHold) {
-                this.danger = false;
-                this.flipFrom = this.brakeFrom;
-                this.tip = Math.max(wind, 1e-6);
-            }
-        } else {
-            this.hold = 0;
-            this.danger = false;
-        }
+        this.teeter(dt, road);
         if (this.tip > 0 && (this.tip -= dt) < 1e-6) {
             this.flip = TUNE.flipTime;
             this.flips++;
-            this.hold = this.tip = 0;
+            this.hold = this.lean = this.risk = this.tip = 0;
             return;
         }
         this.mode = this.bounced > 0 ? Mode.BUMPED : !this.grounded ? Mode.AIR : this.braking ? Mode.BRAKE : thrust > 0.05 ? Mode.GAS : speed > 0.1 ? Mode.COAST : Mode.IDLE;
-        if (this.kick > 0) return;
-        const grip = this.grounded ? 1 : TUNE.airControl, top = (TUNE.maxSpeed + Math.max(0, down) * TUNE.slopeSpeed) * boost;
-        const coast = down <= 0 ? TUNE.coastDeceleration : Math.max(0.4, TUNE.coastDeceleration - down * TUNE.slopeRoll) + Math.max(0, speed - TUNE.maxSpeed) * TUNE.airDrag; // 下坡放開也會越滑越快
-        if (this.braking || thrust < 0.05) {
-            this.slow((this.braking ? TUNE.brakeDeceleration : coast) * grip, dt);
+        const dead = this.stall > 0;
+        this.jam = road.cruise && speed < 1.2 ? this.jam + dt : 0;
+        if (this.kick > 0 || !this.grounded || dead || this.jam > TUNE.cruiseJam) this.rest = TUNE.cruiseRest;
+        else this.rest = Math.max(0, this.rest - dt);
+        if (this.kick > 0) { this.settle(0, dt); return; }
+        const grip = this.grounded ? 1 : TUNE.airControl, extra = boost - 1 + this.draft * TUNE.draftBoost + (this.surge > 0 ? TUNE.surgeBoost : this.turbo ? TUNE.turboBoost : 0);
+        const top = Math.min(TUNE.powerLimit, TUNE.maxSpeed * (1 + extra) + Math.max(0, down) * TUNE.slopeSpeed), rolling = road.cruise && this.rest <= 0;
+        const most = grip * dt * TUNE.cornering * less(TUNE.iceGrip) * (this.turbo || this.surge > 0 ? TUNE.turboTurn : 1);
+        let coast = down <= 0 ? TUNE.coastDeceleration : Math.max(0.4, TUNE.coastDeceleration - down * TUNE.slopeRoll) + Math.max(0, speed - TUNE.maxSpeed) * TUNE.airDrag; // 下坡放開也會越滑越快
+        if (rolling) coast = Math.min(coast, TUNE.cruiseEase);
+        if (this.braking || thrust < 0.05 || dead) {
+            const least = rolling ? this.braking ? TUNE.cruiseLeast : TUNE.cruiseSpeed : 0;
+            const loss = this.braking ? (this.hold > TUNE.tapTime ? TUNE.slideBrake : TUNE.tapBrake) * less(TUNE.iceBrake) : coast * less(TUNE.iceCoast) * (dead ? 0.6 : 1); // 熄火：沒有動力，只能滑行
+            this.slow(Math.min(loss * grip, Math.max(0, speed - least) / dt), dt);
+            this.measure();
+            this.settle(thrust < 0.05 ? 0 : this.bend(TUNE.brakeTurn * grip, most, dt) / dt, dt);
+            if (rolling) this.carry(least, dt, road);
             return;
         }
         const nx = this.wishX / thrust, nz = this.wishZ / thrust, along = this.vx * nx + this.vz * nz;
-        const push = grip * dt * (along < 0 ? TUNE.reverseAcceleration : TUNE.acceleration) * thrust * boost;
-        const slip = 1 - Math.exp(-grip * dt * TUNE.sideGrip);
-        this.vx += nx * push - (this.vx - along * nx) * slip;
-        this.vz += nz * push - (this.vz - along * nz) * slip;
+        const gas = 1 + (TUNE.lastGas - 1) * clamp((along / top - TUNE.quick) / (1 - TUNE.quick), 0, 1); // 看的是往想去的方向有多快，所以高速時轉向還是一樣有力
+        const push = grip * dt * (along < 0 ? TUNE.reverseAcceleration : TUNE.acceleration * gas) * thrust * boost * less(TUNE.iceGas), slip = 1 - Math.exp(-grip * dt * TUNE.sideGrip);
+        let x = nx * push - (this.vx - along * nx) * slip, z = nz * push - (this.vz - along * nz) * slip, turn = 0;
+        if (speed > 0.5) { // 換成車子自己的前後與左右：側向力與急停的力道都有上限，越快越有慣性
+            const fx = this.vx / speed, fz = this.vz / speed, on = Math.max(x * fx + z * fz, -most);
+            turn = clamp(z * fx - x * fz, -most, most);
+            x = fx * on - fz * turn;
+            z = fz * on + fx * turn;
+        }
+        this.vx += x;
+        this.vz += z;
+        this.settle(turn / dt, dt);
         // 自己踩油門不能超過上限；外力造成的超速只會慢慢掉回來
         const now = Math.hypot(this.vx, this.vz), limit = Math.max(top, speed - TUNE.coastDeceleration * dt);
         if (now > limit) { this.vx *= limit / now; this.vz *= limit / now; }
+    }
+
+    /** 記下這一步轉向用了多大的側向加速度，稍微平滑。被撞開、鏡頭轉動都不算。 */
+    private settle(turn: number, dt: number) {
+        this.lean += (turn - this.lean) * (1 - Math.exp(-dt / TUNE.turnSmooth));
+        if (Math.abs(this.lean) < 1e-3) this.lean = 0;
     }
 
     /** 車頭慢慢轉向：平常跟著速度，倒車時不轉過去；合車、掛著時轉向指定的方向。 */

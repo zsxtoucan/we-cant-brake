@@ -2,8 +2,8 @@
 export enum Fx {
     /** a 揮拳：b 目標（沒有是 -1）、p 方向、q 朝向 */
     SWING,
-    /** a 揮空／a 撥中 b：p 方向、q 側向速度 */
-    MISS, HIT,
+    /** a 揮空／a 撥中 b／並排時 a 用車身側撞 b：p 方向、q 側向速度 */
+    MISS, HIT, RAM,
     /** a 已經合車，不能撥／a 在機關的工作區，不能撥 */
     COUPLED, PEACE,
     /** a 從後面／從旁邊撞上 b：p 靠近速度、q 被撞的車的速度 */
@@ -36,6 +36,26 @@ export enum Fx {
     SAIL, SHIFT, SLIDE, DOCK,
     /** a 中途加入／a 離開 */
     ENTER, LEAVE,
+    /** a 撞上彈射水晶／a 正面撞上路障：q 速度／a 被岩漿、壓碎機、冰柱這類定時的危險打中：p 哪一種（Harm） */
+    SPRING, BONK, BLAST,
+    /** 接力換手／全員通過：p 第幾道機關 */
+    RELAY, CROSSED,
+    /** 通道關上了，a 被送回去／a 走錯車道被壓飛：p 第幾排 */
+    SHUT, WRONG,
+    /** 全隊扣上安全繩／前面的路開始崩落：p 第幾段 */
+    TIED, CRUMBLE,
+    /** a 滿熱暴衝 */
+    SURGE,
+    /** a 鉤住前面的 b／a 解開和 b 之間的拖繩：p 用張力甩出去多少／繩子繃斷 */
+    HOOK, UNHOOK, SNAPPED,
+    /** a 撞開閘門：p 第幾組線路／a 撞裂牆：p 已經幾個人撞過、q 需要幾個人／牆垮了 */
+    FLAP, CRACK, BREAK,
+    /** 巨型礦車衝出來：p 第幾台／a 被它撞飛 */
+    GIANT, ROLLED,
+    /** 崩落橋前全員到齊，開始倒數：p 第幾段／a 跟著橋掉下去，送回橋頭 */
+    READY, SUNK,
+    /** 雙人動力門：a 先通過感應帶，等第二個人／a 跟上了，門打開：b 是先通過的人、p 第幾座 */
+    FIRST, OPENED,
 }
 
 export const RESET_ASKED = 0, RESET_PAIR = 1, RESET_FELL = 2, RESET_ALL = 3;

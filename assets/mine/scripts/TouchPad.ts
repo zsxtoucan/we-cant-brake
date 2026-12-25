@@ -21,7 +21,7 @@ const STICK_SIDE = 0.45, TOP = 110;
 const SIZE = 0.056, SMALLEST = 33, BIGGEST = 46;
 /** 按鈕外面多出來也算按到的比例 */
 const SLACK = 1.2;
-const ACTS: Record<Option['kind'], string> = { rescue: '拉他', board: '上車', scoop: '載他', jump: '跳車', call: '追上' };
+const ACTS: Record<Option['kind'], string> = { rescue: '拉他', board: '上車', scoop: '載他', jump: '跳車', call: '追上', hook: '鉤住', unhook: '解開' };
 const at = new Vec2();
 
 /**

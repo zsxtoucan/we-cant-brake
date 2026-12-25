@@ -4,8 +4,8 @@ import type { Match } from './Match';
 import type { Point } from './Path';
 import { TUNE } from './Tuning';
 
-/** 情境互動的種類：拉人、抓上隊友的車、載徒步的隊友、跳車、離隊伍太遠時叫安全繩 */
-export const KINDS = ['rescue', 'board', 'scoop', 'jump', 'call'] as const;
+/** 情境互動的種類：拉人、抓上隊友的車、載徒步的隊友、跳車、離隊伍太遠時叫安全繩、鉤住前車、解開拖繩 */
+export const KINDS = ['rescue', 'board', 'scoop', 'jump', 'call', 'hook', 'unhook'] as const;
 export interface Option { kind: typeof KINDS[number]; target: number }
 
 /** 正在飛：沒有、飛去落腳點、飛去隊友車上的座位 */
@@ -137,7 +137,7 @@ export class Rescue {
 
     // ---------- 情境互動 ----------
 
-    /** 現在按空白鍵會做什麼，好幾個人都可以時找最近的；救援優先，其次搭車，最後跳車。介面也用它顯示提示。late 是預備動作做完那一刻，放寬一點才不會按了沒反應。 */
+    /** 現在按空白鍵會做什麼，好幾個人都可以時找最近的；救援優先，其次搭車、跳車，最後才是拖曳鉤。介面也用它顯示提示。late 是預備動作做完那一刻，放寬一點才不會按了沒反應。 */
     option(i: number, late = false): Option | null {
         const { match, men } = this, { carts } = match, c = carts[i], more = late ? 1 : 0;
         if (match.work.busy(i) || this.pulling(i) >= 0 || c.role === Role.HANG || c.role === Role.FLY || c.flip > 0 || c.bounced > 0) return null;
@@ -155,7 +155,10 @@ export class Rescue {
         const foot = c.role === Role.FOOT, other = find(TUNE.hitchRange, 1.6, (q) => q.role === (foot ? Role.DRIVE : Role.FOOT) && q.flip <= 0 && q.bounced <= 0);
         if (other >= 0) return { kind: foot ? 'board' : 'scoop', target: other };
         const host = this.behind(i) > TUNE.callRange - more ? this.driver(i) : -1;
-        return host < 0 ? null : { kind: 'call', target: host };
+        if (host >= 0) return { kind: 'call', target: host };
+        if (match.hooks.of(i) >= 0) return { kind: 'unhook', target: match.hooks.partner(i) };
+        const front = match.hooks.aim(i, more);
+        return front < 0 ? null : { kind: 'hook', target: front };
     }
 
     /** 最近的隊友在前面幾公尺；自己不是最後一個就是 0。 */
@@ -181,11 +184,8 @@ export class Rescue {
         const { match } = this, { carts } = match, c = carts[i], o = this.option(i, true);
         c.reach = 0;
         if (o?.kind !== KINDS[c.reachFor]) return;
-        if (o.kind === 'rescue') {
-            this.men[o.target].puller = i;
-            this.men[o.target].pull = 0;
-            match.fx(Fx.GRAB, i, o.target);
-        } else if (o.kind === 'jump') {
+        if (o.kind === 'rescue') this.hold(i, o.target);
+        else if (o.kind === 'jump') {
             const h = carts[o.target];
             this.dismount(i, h.vx * 0.8 + Math.sin(c.reachYaw) * 4.5, 6, h.vz * 0.8 - Math.cos(c.reachYaw) * 4.5, 0);
             match.fx(Fx.JUMP, i, o.target);
@@ -195,7 +195,9 @@ export class Rescue {
         } else if (o.kind === 'scoop') {
             this.climb(o.target, i, 0.34, 0.8);
             match.fx(Fx.SCOOP, i, o.target);
-        } else {
+        } else if (o.kind === 'hook') match.hooks.attach(i, o.target);
+        else if (o.kind === 'unhook') match.hooks.release(i);
+        else {
             this.lift(i, o.target);
             match.fx(Fx.CALL, i, o.target);
         }
@@ -209,6 +211,18 @@ export class Rescue {
         c.hasCart = false;
         this.men[i].cartless = 0;
         this.climb(i, host, 1.2, 9, 3);
+    }
+
+    /** 送回路上的某個地方：接力機關關上、走錯車道時用。車還在就連車一起。 */
+    back(i: number, s: number, d: number) {
+        const { match } = this, c = match.carts[i], bond = match.pair(i), { course } = match, top = course.top(s, d), p = course.path.place(s, d, 0);
+        if (bond) match.unlink(bond);
+        for (const j of this.riders(i)) this.back(j, s - 2.5, d); // 乘客跟著一起回去
+        this.release(i);
+        this.men[i].host = -1;
+        c.swing = c.reach = 0;
+        this.fly(i, 1.1, 4.5, { x: p.x, y: top ?? p.y, z: p.z }, c.hasCart);
+        c.face(course.path.at(s).yaw);
     }
 
     /** 掉出去又沒掛住的人，由安全繩帶回隊友車上；沒有人能帶就回傳 false。 */
@@ -271,10 +285,10 @@ export class Rescue {
             if (c.flips !== m.flips) { m.flips = c.flips; this.flipped(i, paired); }
             m.cartless = c.hasCart ? 0 : m.cartless + dt;
             if (m.flight) this.glide(i, dt);
-            else if (c.role === Role.HANG) this.dangle(i, dt);
+            else if (c.role === Role.HANG) { this.belay(i); this.dangle(i, dt); }
             else if (c.role === Role.RIDE) this.follow(i, dt);
             else if (c.grounded) this.stood(m, c);
-            else if (!paired && this.falling(i)) this.hang(i);
+            else if (!paired && this.falling(i)) this.tumble(i);
             if (c.role === Role.FOOT) this.recall(i, dt);
             if (!c.hasCart && (c.role === Role.FOOT || c.role === Role.RIDE)) this.resupply(i, dt);
         }
@@ -299,10 +313,22 @@ export class Rescue {
 
     /** 輕微翻車自動扶正，但會把乘客甩下去；嚴重翻車整台解體。合著車時有隊友穩住，不會解體。 */
     private flipped(i: number, paired: boolean) {
+        const { flipFrom } = this.match.carts[i];
+        if (!paired && flipFrom > TUNE.wreckSpeed) this.wreck(i, flipFrom);
+        else this.shake(i);
+    }
+
+    /** 把車上的乘客都甩下去。 */
+    private shake(i: number) {
         const { match } = this, c = match.carts[i];
         this.riders(i).forEach((j, k) => { if (match.carts[j].role === Role.RIDE) this.dismount(j, c.vx * 0.9 + (k % 2 ? -2 : 2), 7, c.vz * 0.9 + k, TUNE.hangTime); });
-        if (paired || c.flipFrom <= TUNE.wreckSpeed) return;
-        match.fx(Fx.WRECK, i, -1, 0, c.flipFrom, c.x, c.y + 1, c.z, 0.9);
+    }
+
+    /** 車子整台解體，人飛出去徒步。speed 是起煞或被打中時的速度。 */
+    wreck(i: number, speed: number) {
+        const { match } = this, c = match.carts[i];
+        this.shake(i);
+        match.fx(Fx.WRECK, i, -1, 0, speed, c.x, c.y + 1, c.z, 0.9);
         c.flip = 0;
         c.hasCart = false;
         c.role = Role.FOOT;
@@ -320,6 +346,18 @@ export class Rescue {
     falling(i: number) {
         const { course, carts } = this.match, c = carts[i];
         return c.vy <= 0 && c.y < Math.min(this.men[i].safeY, course.floor(c.at)) - 1.1 && course.ground(c.x, c.y + 0.5, c.z, 12, c.at) === null;
+    }
+
+    /** 掉出去了：跟著崩落的路掉下去就回到橋頭重來，其他地方掛在崖邊等人拉。 */
+    private tumble(i: number) {
+        const { match } = this, k = match.sunk(match.carts[i].at);
+        if (k < 0) { this.hang(i); return; }
+        const { x, y, z } = match.carts[i], lane = match.roster.indexOf(i) - (match.roster.length - 1) / 2;
+        match.slides[k].fails++;
+        match.team.falls++;
+        match.hooks.cut(i);
+        this.back(i, match.route.falls[k].s0 - TUNE.dashBack, lane * 2.4);
+        match.fx(Fx.SUNK, i, -1, k, 0, x, y + 1, z, 0.4);
     }
 
     /** 掛到最近的崖邊。 */
@@ -351,7 +389,29 @@ export class Rescue {
         c.mode = Mode.HELP;
         match.team.falls++;
         match.fx(Fx.HANG, i);
+        const partner = match.hooks.partner(i), q = match.carts[partner];
+        match.hooks.cut(i);
+        if (q?.grounded && Math.hypot(q.x - c.x, q.z - c.z) < TUNE.rescueRange + 1.5) this.hold(partner, i); // 正好用拖曳鉤連著：直接變成拉人
         for (const j of this.riders(i)) if (match.carts[j].role === Role.RIDE) this.bail(j, i);
+    }
+
+    /** 串著共用安全繩時，前後相鄰的人自動拉住掉下去的人，不必按鍵。 */
+    private belay(i: number) {
+        const { match, men } = this, { carts, spots, roster } = match, m = men[i];
+        if (!match.work.tied || m.puller >= 0 || m.hang <= 0) return;
+        let best = TUNE.rescueRange + 2, found = -1;
+        for (const j of roster) {
+            const q = carts[j], d = Math.hypot(q.x - carts[i].x, q.z - carts[i].z);
+            if (j !== i && d < best && q.grounded && q.flip <= 0 && q.bounced <= 0 && (q.role === Role.DRIVE || q.role === Role.FOOT) && this.pulling(j) < 0 && Math.abs(spots[j].s - spots[i].s) < 12) { best = d; found = j; }
+        }
+        if (found >= 0) this.hold(found, i);
+    }
+
+    /** 第 i 位開始拉掛在崖邊的第 j 位。 */
+    private hold(i: number, j: number) {
+        this.men[j].puller = i;
+        this.men[j].pull = 0;
+        this.match.fx(Fx.GRAB, i, j);
     }
 
     private dangle(i: number, dt: number) {

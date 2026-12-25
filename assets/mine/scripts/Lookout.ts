@@ -1,7 +1,7 @@
 import { Cart, clamp, Role } from './sim/Cart';
 import { Look, Rail } from './sim/Course';
 import type { Match } from './sim/Match';
-import { Mark } from './sim/Route';
+import { Mark } from './sim/Layout';
 import { TUNE } from './sim/Tuning';
 
 /** 前方多遠開始提醒 m；企劃建議 18～22 */
@@ -26,8 +26,8 @@ export function lookAhead(match: Match, i: number): Ahead | null {
     const { s, d } = at, { task } = work, near = (q: number) => q > s + 1 && q < s + WARN;
 
     for (const [k, q] of route.sweepers.entries()) if (near(q.s)) {
-        const { rate, halt } = match.gangs[q.group];
-        return { text: halt > 0 && rate < 0.3 ? '採礦機停住了，快過去！' : '▲ 採礦機！看準時機再過', far: route.sweepers[k].s - s, gap: false };
+        const { stop, halt } = match.gangs[q.group];
+        return { text: halt > 0 && stop > 0.7 ? '採礦機停住了，快過去！' : '▲ 採礦機！看準時機再過', far: route.sweepers[k].s - s, gap: false };
     }
 
     // 沿著現在的車道往前找斷口；機關還沒完成的地方本來就過不去，由機關的說明負責

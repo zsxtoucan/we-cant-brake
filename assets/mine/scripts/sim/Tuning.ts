@@ -7,21 +7,35 @@ export const RATE = 60, DT = 1 / RATE;
  */
 export const TUNE = {
     // ---------- 駕駛 ----------
-    /** 最高驅動速度 m/s（12.9 約 46.4 km/h） */
-    maxSpeed: 12.9,
+    /** 自己一個人在平地上能開到的極速 m/s（13.4 約 48 km/h）。下坡、尾流、追趕、加速地板都會再往上加，所以每台車的速度一直在變 */
+    maxSpeed: 13.4,
     /** 加速度、反向施力的加速度 m/s² */
     acceleration: 16.8,
     reverseAcceleration: 18,
-    /** 鬆手、煞車的減速度 m/s² */
+    /** 開到極速的幾成之前都是全力加速；接近極速時只剩幾成力氣，所以撞到、煞車、急轉之後要好幾秒才回得到滿速 */
+    quick: 0.7,
+    lastGas: 0.11,
+    /** 鬆手的減速度；煞車剛踩下的 tapTime 秒內抓得住，之後輪子鎖死、變成拖滑 m/s²。點放煞車比一直踩著短得多 */
     coastDeceleration: 5.6,
-    brakeDeceleration: 17.5,
+    tapTime: 0.2,
+    tapBrake: 10,
+    slideBrake: 6,
     /** 側滑收斂速度，越大越快抓地 */
     sideGrip: 2.65,
+    /** 輪子最多能給多少側向力 m/s²。全速時轉不進急彎、閃不過連續的路障，要先減速；越慢轉得越小 */
+    cornering: 13,
     /** 騰空時的操控比例 */
     airControl: 0.16,
-    /** 起煞超過這個速度會進入翻車判定 m/s；紅區持續煞車超過 flipHold 秒就翻車 */
-    flipSpeed: 11.35,
-    flipHold: 0.15,
+    /** 側翻要三件事同時發生：車速超過 flipSpeed m/s、轉向的側向加速度超過 flipTurn m/s²（取 turnSmooth 秒的平均）、煞車踩著超過 tapTime 秒。
+     *  每秒累積 1，累積到 flipWarn 內側輪抬起來、flipRisk 翻過去；少了任何一件就每秒退 flipEase */
+    flipSpeed: 11.5,
+    flipTurn: 7,
+    turnSmooth: 0.1,
+    flipWarn: 0.1,
+    flipRisk: 0.35,
+    flipEase: 2,
+    /** 煞車時轉向的反應快慢 */
+    brakeTurn: 6,
     /** 翻滾秒數與翻滾時的減速度 m/s² */
     flipTime: 0.77,
     flipDeceleration: 10.9,
@@ -36,9 +50,33 @@ export const TUNE = {
     slopeSpeed: 26,
     airDrag: 1.2,
     /** 落後最前面的人超過幾公尺開始有追趕加速、幾公尺時加滿、最多快幾成 */
-    chaseFrom: 15,
+    chaseFrom: 8,
     chaseFull: 45,
-    chaseBoost: 0.18,
+    chaseBoost: 0.2,
+    /** 尾流：前面幾公尺內、左右差不到幾公尺有車在跑就會被吸過去；幾秒吸滿、離開後幾秒消失、吸滿時極速快幾成 */
+    draftNear: 2.4,
+    draftFar: 15,
+    draftSide: 4.2,
+    draftTime: 0.5,
+    draftFade: 0.9,
+    draftBoost: 0.34,
+    /** 超載（按住 E）：極速快幾成、轉向剩幾成；連續幾秒會滿熱、放開後幾秒完全散熱 */
+    turboBoost: 0.46,
+    turboTurn: 0.6,
+    heatTime: 2,
+    coolTime: 2.6,
+    /** 滿熱：先暴衝幾秒、極速快幾成，再幾秒沒有動力；還是可以煞車和轉向 */
+    surgeTime: 0.5,
+    surgeBoost: 0.68,
+    stallTime: 1,
+    /** 追趕、尾流、超載、下坡全部加起來，靠自己的動力最快也只能到這裡 m/s（23.6 約 85 km/h）；被撞飛、彈射不受限 */
+    powerLimit: 23.6,
+    /** 擦著護欄、岩壁跑會磨掉速度：撞進去的速度有幾成會變成煞車 */
+    scrape: 0.45,
+    /** 正面撞上路障超過這個速度會被彈回來、彈回幾成；快到 smashSpeed（和急煞翻車一樣，速度表的紅區）整台車就解體 m/s */
+    bonkSpeed: 6,
+    bonkBack: 0.42,
+    smashSpeed: 11.35,
 
     // ---------- 前搖 ----------
     /**
@@ -50,9 +88,16 @@ export const TUNE = {
 
     // ---------- 撥人、碰撞、合車 ----------
     /** 撥人最遠距離、左右寬度的一半 m */
-    punchRange: 4.9,
-    punchWidth: 2.35,
+    punchRange: 5.5,
+    punchWidth: 3.6,
     punchCooldown: 1.1,
+    /** 側撞：那一側前後差不到幾公尺、左右差不到幾公尺有車並排就直接頂過去；對方橫移的速度、自己的反作用 m/s */
+    ramLong: 1.5,
+    ramSide: 3.6,
+    ramForce: 8.6,
+    ramBack: 2.4,
+    /** 剛被打中的人，幾秒內不會再被撥或側撞；還是可以轉向，也還是會碰撞 */
+    shieldTime: 0.8,
     /** 側向撥開的基本速度 m/s */
     punchForce: 7.4,
     /** 沿接觸方向的靠近速度超過這個值就彈開，低於就合車 m/s */
@@ -71,6 +116,34 @@ export const TUNE = {
     /** 踏板的半徑 m */
     plateRadius: 1.9,
 
+    // ---------- 自動滑行 ----------
+    /** 放開油門時維持的速度、踩著煞車或往回拉時最低的速度 m/s；太慢時沿著路慢慢推多大力、太快時慢慢降多快 m/s² */
+    cruiseSpeed: 8,
+    cruiseLeast: 5,
+    cruisePush: 3,
+    cruiseEase: 2.4,
+    /** 撞牆、翻車、騰空、熄火之後，恢復控制幾秒後才繼續推；開不動超過幾秒算卡住，讓人倒車 */
+    cruiseRest: 1.5,
+    cruiseJam: 0.6,
+
+    // ---------- 冰面、加速地板、定時的危險 ----------
+    /** 全冰的路面上，油門、側向抓地、煞車、鬆手滑行各剩幾成 */
+    iceGas: 0.62,
+    iceGrip: 0.3,
+    iceBrake: 0.5,
+    iceCoast: 0.22,
+    /** 加速地板每秒加多少 m/s */
+    boostPush: 34,
+    /** 岩漿、壓碎機這類危險發作前幾秒開始預告 */
+    blastWarn: 1.1,
+    /** 被打中時往上、往回、往旁邊飛的速度 m/s */
+    blastUp: 8,
+    blastBack: 5.5,
+    blastSide: 4,
+    /** 天秤橋：大家都停在最邊邊時歪多少（弧度）、多快跟上 */
+    leanMost: 0.3,
+    leanRate: 1.4,
+
     // ---------- 救援與搭便車 ----------
     /** 求救可以撐幾秒：掛在崖邊，或車解體後徒步 */
     hangTime: 4,
@@ -88,8 +161,8 @@ export const TUNE = {
     /** 沒有車之後幾秒自動補車；離存點圈 ringRadius 公尺內可以直接領 */
     newCartTime: 15,
     ringRadius: 2.8,
-    /** 起煞超過這個速度的翻車會解體 m/s */
-    wreckSpeed: 12.3,
+    /** 翻過去的那一刻超過這個速度就會解體 m/s */
+    wreckSpeed: 14,
     /** 乘客蹬地助推加多少速度 m/s，可以暫時超過極速 */
     pushSpeed: 3.6,
     pushCooldown: 2.4,
@@ -97,6 +170,45 @@ export const TUNE = {
     pushLimit: 5,
     /** 落後隊友超過這個距離、附近又沒有人，可以叫安全繩帶自己過去 m */
     callRange: 60,
+
+    // ---------- 拖曳鉤 ----------
+    /** 從後面多近可以鉤住前車、左右偏多少以內 m */
+    hookRange: 8.5,
+    hookSide: 3,
+    /** 繩子多長 m、拉長每公尺多用力、最多多用力 m/s²、拉長幾公尺就斷 */
+    hookLength: 4.6,
+    hookPull: 7,
+    hookMost: 13,
+    hookStretch: 3.4,
+    /** 最多鉤幾秒；解開或斷掉之後幾秒內不能再鉤；繃緊時從後面解開會被甩出去多少 m/s */
+    hookTime: 10,
+    hookRest: 1.2,
+    hookFling: 5,
+
+    // ---------- 地圖上的機關 ----------
+    /** 減速滾輪：踩到沒亮燈的車道，會被拖慢到多少 m/s、每秒慢多少 */
+    rollerSpeed: 6,
+    rollerDrag: 26,
+    /** 磁力合車區：幾公尺內的兩台車會互相吸 m、吸力 m/s²；開出這一區就自動分開 */
+    magnetRange: 7,
+    magnetPull: 11,
+    /** 失控的巨型礦車：半寬、半長 m；追上的人被往前撞飛多快 m/s；踩著踏板時剩幾成速度 */
+    giantWide: 3.4,
+    giantLong: 2.8,
+    giantPush: 15,
+    giantSlow: 0.3,
+    /** 崩落橋：全員到齊後倒數幾秒；掉下去的人回到橋頭前幾公尺；連敗 easeAfter 次之後崩的速度剩幾成 */
+    dashCount: 3,
+    dashBack: 9,
+    dashEase: 0.75,
+    /** 雙人動力門：感應帶多長 m、通過要多快 m/s、第二個人要在幾秒內跟上 */
+    duoLong: 1.5,
+    duoSpeed: 9,
+    duoTime: 2,
+    /** 合力撞牆：多快才算一下 m/s；第一下之後幾秒內要湊滿人數，連敗之後放寬成幾秒 */
+    ramSpeed: 5,
+    ramTime: 6,
+    ramEasy: 10,
 
     // ---------- 全員合作的機關 ----------
     /** 開進自己的工作位多近算到位 m；到位後自動停妥 */
@@ -123,4 +235,12 @@ export const TUNE = {
     steadyTime: 1,
     slideTime: 3,
     warnTime: 2,
+    /** 接力機關：按住後幾秒通道全開、放手後幾秒全關；連敗之後關得比較慢 */
+    passOpen: 0.7,
+    passShut: 1.1,
+    passEasy: 2.4,
+    /** 共用安全繩：前後兩台車最遠多少 m、超過之後每公尺用多大的力拉、最多多大 m/s² */
+    tieLength: 8.5,
+    tiePull: 9,
+    tieMost: 26,
 };

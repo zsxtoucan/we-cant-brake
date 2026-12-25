@@ -3,7 +3,7 @@ import type { GameEvent } from '../sim/Events';
 import { RATE } from '../sim/Tuning';
 
 /** 封包格式或規則改了就加一；版本不同的電腦不能進同一間房。 */
-export const PROTOCOL = 3;
+export const PROTOCOL = 4;
 /** 一步幾毫秒 */
 export const STEP = 1000 / RATE;
 /** 這麼多步沒收到某位玩家的操作，就當他放開所有按鍵；伺服器與每台電腦用同一個數字 */
@@ -92,7 +92,7 @@ export interface ClockInfo {
 // ---------- 操作 ----------
 
 const TURN = Math.PI * 2, KEY = 5;
-const BRAKE = 1, LEFT = 2, RIGHT = 4, ACT = 8, RETRY = 16, HOLD = 32;
+const BRAKE = 1, LEFT = 2, RIGHT = 4, ACT = 8, RETRY = 16, HOLD = 32, TURBO = 64;
 
 /** 操作先換成要傳的精度再使用，自己畫面上的預測才會和伺服器算的一樣。 */
 export function snapDrive(d: Drive): Drive {
@@ -110,7 +110,7 @@ export function packInputs(epoch: number, first: number, list: readonly Drive[])
         v.setInt8(o, Math.round(d.x * 127));
         v.setInt8(o + 1, Math.round(d.y * 127));
         v.setUint16(o + 2, Math.round(d.yaw / TURN * 65536) % 65536, true);
-        v.setUint8(o + 4, (d.brake ? BRAKE : 0) | (d.punch < 0 ? LEFT : d.punch > 0 ? RIGHT : 0) | (d.act ? ACT : 0) | (d.retry ? RETRY : 0) | (d.hold ? HOLD : 0));
+        v.setUint8(o + 4, (d.brake ? BRAKE : 0) | (d.punch < 0 ? LEFT : d.punch > 0 ? RIGHT : 0) | (d.act ? ACT : 0) | (d.retry ? RETRY : 0) | (d.hold ? HOLD : 0) | (d.turbo ? TURBO : 0));
     });
     return out;
 }
@@ -122,17 +122,17 @@ export function unpackInputs(data: Uint8Array, start = 0) {
     const v = new DataView(data.buffer, data.byteOffset + start), list: Drive[] = [];
     for (let o = 5; o < size + 5; o += KEY) {
         const flags = v.getUint8(o + 4);
-        list.push({ x: Math.max(-127, v.getInt8(o)) / 127, y: Math.max(-127, v.getInt8(o + 1)) / 127, yaw: v.getUint16(o + 2, true) * TURN / 65536, brake: !!(flags & BRAKE), punch: flags & LEFT ? -1 : flags & RIGHT ? 1 : 0, act: !!(flags & ACT), retry: !!(flags & RETRY), hold: !!(flags & HOLD) });
+        list.push({ x: Math.max(-127, v.getInt8(o)) / 127, y: Math.max(-127, v.getInt8(o + 1)) / 127, yaw: v.getUint16(o + 2, true) * TURN / 65536, brake: !!(flags & BRAKE), punch: flags & LEFT ? -1 : flags & RIGHT ? 1 : 0, act: !!(flags & ACT), retry: !!(flags & RETRY), hold: !!(flags & HOLD), turbo: !!(flags & TURBO) });
     }
     return { epoch: v.getUint8(0), first: v.getUint32(1, true), list };
 }
 
 /** 要馬上讓大家知道的改變：按下動作、煞車，或方向明顯不同。只是轉鏡頭、搖桿微微移動不算。 */
 export function urgent(from: Drive, to: Drive) {
-    return !!to.punch || to.act || to.retry || to.brake !== from.brake || to.hold !== from.hold || Math.abs(to.x - from.x) + Math.abs(to.y - from.y) > 0.3;
+    return !!to.punch || to.act || to.retry || to.brake !== from.brake || to.hold !== from.hold || to.turbo !== from.turbo || Math.abs(to.x - from.x) + Math.abs(to.y - from.y) > 0.3;
 }
 
-/** 沒收到某一步的操作時：沿用方向、煞車與按著的空白鍵，但不重複按下的動作；太久沒消息就放開。 */
+/** 沒收到某一步的操作時：沿用方向、煞車、超載與按著的空白鍵，但不重複按下的動作；太久沒消息就放開。 */
 export function holdDrive(last: Drive, missing: number): Drive {
     return missing > RELEASE ? { ...IDLE, yaw: last.yaw } : { ...last, punch: 0, act: false, retry: false };
 }

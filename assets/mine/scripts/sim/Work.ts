@@ -1,11 +1,11 @@
 import { Cart, clamp, Mode, Role } from './Cart';
 import { Fx } from './Events';
+import { Job, Task } from './Layout';
 import type { Match } from './Match';
 import { Spot } from './Path';
-import { Job, Task } from './Route';
 import { DT, TUNE } from './Tuning';
 
-/** 機關進行到哪裡。絞盤：等大家就位拉緊、橋正在放下。渡台：等全員上台、滑到位置、航行、退回上一個穩定位置 */
+/** 機關進行到哪裡。絞盤：等大家就位拉緊、橋正在放下。渡台：等全員上台、滑到位置、航行、退回上一個穩定位置。安全繩：等全員到齊、扣好了（DROP）。接力與報路一直是 WAIT，換手看 leg */
 export enum Phase { WAIT, DROP, SETTLE, SAIL, BACK }
 
 /** 每位玩家在機關裡的操作。欄位只放數字與布林，才能存成快照。 */
@@ -14,7 +14,7 @@ export class Hand {
     post = false;
     /** 鋼索繃得多緊 0～1；超過 TIGHT 算拉緊 */
     tense = 0;
-    /** 配重的位置 -1（左）～1（右）、移動速度 */
+    /** 配重的位置 -1（左）～1（右）、移動速度。報路時是信號：哪一條車道 -1、0、1，以及有沒有在打信號 */
     weight = 0;
     drift = 0;
     /** 拉緊了，或在現在的亮框裡穩住了幾秒 */
@@ -28,17 +28,20 @@ export class Gate {
     phase = Phase.WAIT;
     /** 這一步過了幾秒 */
     t = 0;
-    /** 絞盤：全部一起繃緊了幾秒、橋面放下多少 0～1 */
+    /** 絞盤：全部一起繃緊了幾秒、橋面放下多少 0～1。接力與報路：按住了幾秒、通道開了多少 0～1 */
     hold = 0;
     drop = 0;
     /** 失敗幾次 */
     fails = 0;
-    /** 渡台：第幾程、這一程走了幾秒、走得多快 0～1、失衡了幾秒、歪向哪邊 -1～1 */
+    /** 渡台：第幾程（接力與報路：第幾棒）、這一程走了幾秒、走得多快 0～1、失衡了幾秒、歪向哪邊 -1～1 */
     leg = 0;
     run = 0;
     pace = 0;
     slide = 0;
     lean = 0;
+    /** 報路：這一棒已經有人安全走過幾排，以及每一排是哪條車道（每排兩個位元），之後的人照著亮的走。撞牆：幾個人撞過了、是哪幾個人（位元） */
+    rows = 0;
+    lanes = 0;
 }
 
 /** 鋼索多緊算拉緊。繃緊和放鬆都要一小段時間才會跨過這條線，消息才來得及傳到每台電腦 */
@@ -49,6 +52,10 @@ const GRACE = 0.25;
 const POST_GAP = 5.4, SLOT_SIDE = 3.4, SLOT_GAP = 4.3;
 /** 拉緊時橋先慢慢放下多少，扣住之後才整個落下 */
 const PART = 0.55;
+/** 通道關上時，還在裡面的人送回門前幾公尺 */
+const RETREAT = 24;
+/** 報路：離這一排壓碎機多近算正在通過；車道的分界離中心線多遠 */
+const ROW_REACH = 1.2, LANE = 2.85;
 
 const smooth = (t: number) => t * t * (3 - 2 * t);
 
@@ -56,6 +63,10 @@ const smooth = (t: number) => t * t * (3 - 2 * t);
  * 全員合作的機關，一次只有一道。照在玩的人分成左右兩組，每個人都有自己的工作，搭便車的人也有。
  * 絞盤：每人停在自己的工作位按住空白鍵，全部一起繃緊兩秒，橋才放下。
  * 渡台：全員開上去，一組按住空白鍵拉繩，一組用左右鍵把配重推進亮框；亮框中途換邊兩次，失衡三秒退回去。
+ * 接力：左組在這一岸按住，通道才開；右組過去按住之後，換左組過去。中途放手，還在通道裡的人會被送回來。
+ * 報路：左組停在觀察台，看得到每一排壓碎機哪一條車道安全，用方向鍵打信號；右組照著走，再交換。
+ * 安全繩：全員在台子上扣好才出發，前後相鄰的車隔太遠會互相拉扯，掉下去的人有隊友自動拉住。
+ * 撞牆：好幾個人在幾秒內各撞一下，牆才會垮；同一個人重撞只算一次，搭便車的人跟著算。
  */
 export class Work {
     readonly hands: Hand[];
@@ -74,6 +85,22 @@ export class Work {
     /** 全隊正搭著渡台：位置由台面決定，不受重力與碰撞影響。 */
     get carrying() {
         return this.state.phase >= Phase.SETTLE;
+    }
+
+    /** 通道現在開著：接力、報路有人守著，或安全繩已經扣好。 */
+    get open() {
+        const { task, state } = this;
+        return !!task && (task.job === Job.ROPE ? state.phase === Phase.DROP : (task.job === Job.RELAY || task.job === Job.SCOUT) && state.drop > 0.5);
+    }
+
+    /** 全隊正串著共用安全繩。 */
+    get tied() {
+        return this.task?.job === Job.ROPE && this.state.phase === Phase.DROP;
+    }
+
+    /** 接力與報路：這一棒由第 i 位守著，其他人過去。 */
+    holds(i: number) {
+        return this.group(i).side === (this.state.leg ? 1 : -1);
     }
 
     /** 在工作區裡，或正搭著渡台：不能撥人，互相推擠也不會撞飛。 */
@@ -102,10 +129,29 @@ export class Work {
         return this.hands[i].tense >= TIGHT;
     }
 
-    /** 絞盤工作位的里程與左右位置。 */
+    /** 工作位的里程與左右位置。絞盤是左右兩排；接力與報路時左組在這一岸、右組在對岸。 */
     post(i: number, task: Task) {
         const { side, row } = this.group(i);
-        return { s: task.s - row * POST_GAP, d: side * task.side };
+        if (task.job === Job.WINCH) return { s: task.s - row * POST_GAP, d: side * task.side };
+        const back = (row >> 1) * POST_GAP;
+        return { s: side < 0 ? task.s - back : task.far + back, d: (row % 2 ? 1 : -1) * task.side };
+    }
+
+    /** 報路：第 k 排哪一條車道安全，-1 左、0 中、1 右。走過的不會再變；還沒走過的，每失敗一次就重新安排，只能靠觀察的人看。 */
+    safe(task: Task, k: number) {
+        const { leg, fails, rows, lanes } = this.state, n = Math.imul(Math.round(task.rows[k]) * 31 + leg * 977 + fails * 409 + k * 53 + 7, 2654435761) >>> 0;
+        return (k < rows ? lanes >> k * 2 & 3 : (n >>> 11) % 3) - 1;
+    }
+
+    /** 報路：守著的人現在打的信號，-1 左、0 中、1 右；沒有人打是 null。 */
+    get signal() {
+        for (const i of this.match.roster) if (this.hands[i].drift && this.tight(i)) return this.hands[i].weight;
+        return null;
+    }
+
+    /** 報路：離中心線這麼遠是在哪一條車道。 */
+    lane(d: number) {
+        return d < -LANE ? -1 : d > LANE ? 1 : 0;
     }
 
     /** 渡台上的位置，離台面中心往前、往右幾公尺。 */
@@ -148,8 +194,18 @@ export class Work {
             state.leg = state.run = state.lean = 0;
             this.carry(task);
             for (const i of match.roster) if (match.carts[i].role !== Role.RIDE) match.carts[i].face(null);
-        }
+        } else if (task && (task.job === Job.RELAY || task.job === Job.SCOUT || task.job === Job.ROPE)) this.retreat(task, (i) => match.spots[i].s > task.start - 1); // 重新分組之後，已經過去的人也要回來
         this.reset();
+    }
+
+    /** 把符合條件的人送回門前。回傳送了幾個人。 */
+    private retreat(task: Task, who: (i: number) => boolean, type?: Fx) {
+        const { match } = this, { carts, roster } = match, list = roster.filter((i) => { const { role } = carts[i]; return (role === Role.DRIVE || role === Role.FOOT) && who(i); });
+        list.forEach((i, k) => {
+            if (type !== undefined) match.fx(type, i, -1, match.mine.done, 0, carts[i].x, carts[i].y + 1, carts[i].z, 0.6);
+            match.crew.back(i, task.start - RETREAT, (k - (list.length - 1) / 2) * 3.4);
+        });
+        return list.length;
     }
 
     step(dt = DT) {
@@ -158,7 +214,10 @@ export class Work {
         for (const b of match.bonds) if (b.on && (this.calm(match.carts[b.left]) || this.calm(match.carts[b.right]))) match.unlink(b); // 每個人要去自己的工作位
         this.state.t += dt;
         if (task.job === Job.WINCH) this.winch(task, dt);
-        else this.ferry(task, dt);
+        else if (task.job === Job.FERRY) this.ferry(task, dt);
+        else if (task.job === Job.ROPE) this.tie(task);
+        else if (task.job === Job.RAM) this.lapse(dt);
+        else this.relay(task, dt);
     }
 
     /** 完成：之後的橋、對岸的碼頭從這一刻起就在。 */
@@ -225,17 +284,135 @@ export class Work {
         return c.speed < 6;
     }
 
-    // ---------- 渡台 ----------
+    // ---------- 接力與報路 ----------
 
-    private aboard(i: number, task: Task) {
-        const c = this.match.carts[i], at = this.match.spots[i];
-        return (c.role === Role.DRIVE || c.role === Role.FOOT || c.role === Role.RIDE) && Math.abs(at.s - task.start) < task.long / 2 && Math.abs(at.d) < task.wide / 2 && c.grounded && c.speed < 4 && c.bounced <= 0 && c.flip <= 0;
+    private relay(task: Task, dt: number) {
+        const { match, hands, state } = this, { roster, carts, spots } = match, index = match.mine.done, scout = task.job === Job.SCOUT;
+        for (const i of roster) { // 右組第一棒過去之後就可以先按住，換手時通道才不會關上
+            const mine = this.holds(i) || !scout && !state.leg && spots[i].s > task.end;
+            hands[i].post = mine && carts[i].role !== Role.RIDE && this.park(i, task, dt, false);
+        }
+        let slack = -1;
+        for (const i of roster) {
+            const h = hands[i], c = carts[i];
+            if (c.role === Role.RIDE) h.post = hands[match.crew.men[i].host].post;
+            this.pullRope(h, h.post && (c.grip || scout), dt);
+            h.drift = scout && h.post && c.grip && (Math.abs(c.stickX) > 0.4 || c.stickY > 0.4) ? 1 : 0;
+            h.weight = h.drift && Math.abs(c.stickX) > 0.4 ? Math.sign(c.stickX) : 0;
+            if (this.holds(i) && !this.tight(i)) slack = i;
+        }
+        const was = this.open;
+        if (slack < 0) state.hold += dt;
+        else {
+            if (state.hold > 0.4 && !scout) match.fx(Fx.LOOSE, slack, -1, index);
+            state.hold = 0;
+        }
+        state.drop = clamp(state.drop + (slack < 0 ? dt / TUNE.passOpen : -dt / (state.fails >= TUNE.easeAfter ? TUNE.passEasy : TUNE.passShut)), 0, 1);
+        const inside = (i: number) => spots[i].s > task.start && spots[i].s < task.end;
+        if (scout) this.crush(task);
+        else if (was && !this.open && this.retreat(task, inside, Fx.SHUT)) state.fails++;
+        const pass = roster.filter((i) => !this.holds(i));
+        if (!pass.every((i) => spots[i].s > task.end + 1 && carts[i].role !== Role.FLY && carts[i].role !== Role.HANG && (scout || state.leg || this.tight(i)))) return;
+        if (state.leg) {
+            this.finish();
+            match.fx(Fx.CROSSED, -1, -1, index);
+            return;
+        }
+        state.leg = 1;
+        state.hold = state.rows = state.lanes = 0;
+        if (scout) state.drop = 0;
+        match.fx(Fx.RELAY, -1, -1, index);
     }
 
-    /** 已經停在渡台上，或正站在自己的工作位；介面用它數還缺幾個人。 */
+    /** 報路：走進不安全的車道就被壓飛，送回起點；走對了，那一排就一直亮著。 */
+    private crush(task: Task) {
+        const { match, state } = this, { spots, carts, roster } = match;
+        for (let k = 0; k < task.rows.length; k++) {
+            if (this.retreat(task, (i) => Math.abs(spots[i].s - task.rows[k]) < ROW_REACH && carts[i].immune <= 0 && carts[i].y < spots[i].y + 2.6 && this.lane(spots[i].d) !== this.safe(task, k), Fx.WRONG)) {
+                state.fails++;
+                return;
+            }
+            if (k === state.rows && roster.some((i) => !this.holds(i) && spots[i].s > task.rows[k] + ROW_REACH && spots[i].s < task.end + 1)) {
+                state.lanes |= this.safe(task, k) + 1 << k * 2;
+                state.rows++;
+            }
+        }
+    }
+
+    // ---------- 合力撞牆 ----------
+
+    /** 牆要幾個人撞過才會垮。 */
+    get need() {
+        return Math.max(2, Math.ceil(this.match.roster.length * 0.6));
+    }
+
+    /** 第 i 位撞到牆了：第一次撞才算，搭他車的人和扣在一起的隊友也算。 */
+    ram(i: number) {
+        const { match, state, task } = this, index = match.mine.done;
+        if (task?.job !== Job.RAM) return;
+        const before = state.rows, crew = [i, match.mate(i)];
+        for (const j of crew) if (j >= 0) for (const k of [j, ...match.crew.riders(j)]) if (!(state.lanes >> k & 1)) { state.lanes |= 1 << k; state.rows++; }
+        if (state.rows === before) return;
+        if (!before) state.hold = state.fails >= TUNE.easeAfter ? TUNE.ramEasy : TUNE.ramTime;
+        if (state.rows < this.need) { match.fx(Fx.CRACK, i, -1, state.rows, this.need); return; }
+        const { x, y, z } = match.carts[i];
+        this.finish();
+        match.fx(Fx.BREAK, i, -1, index, 0, x, y + 1.5, z, 0.9);
+    }
+
+    /** 太久沒湊滿人數，裂縫會合起來，重新算。 */
+    private lapse(dt: number) {
+        const { state } = this;
+        if (!state.rows || (state.hold -= dt) > 0) return;
+        state.hold = state.rows = state.lanes = 0;
+        state.fails++;
+    }
+
+    // ---------- 共用安全繩 ----------
+
+    private tie(task: Task) {
+        const { match, state } = this, { roster, spots, carts } = match, index = match.mine.done;
+        if (state.phase === Phase.WAIT) {
+            if (!roster.every((i) => this.aboard(i, task))) state.t = 0;
+            if (state.t < TUNE.boardTime) return;
+            this.go(Phase.DROP);
+            match.fx(Fx.TIED, -1, -1, index);
+        } else if (roster.every((i) => spots[i].s > task.end + 1 && carts[i].role !== Role.HANG && carts[i].role !== Role.FLY)) {
+            this.finish();
+            match.fx(Fx.CROSSED, -1, -1, index);
+        }
+    }
+
+    /** 串著的繩子：照前後順序，相鄰兩台隔太遠就互相拉。誰在前誰在後每一步重算，超車也不會打結。 */
+    tether(dt: number) {
+        if (!this.tied) return;
+        const { carts, spots, roster } = this.match, line = roster.filter((i) => carts[i].role === Role.DRIVE || carts[i].role === Role.FOOT).sort((a, b) => spots[b].s - spots[a].s || a - b);
+        for (let k = 1; k < line.length; k++) {
+            const a = carts[line[k - 1]], b = carts[line[k]], dx = a.x - b.x, dy = a.y - b.y, dz = a.z - b.z, d = Math.hypot(dx, dy, dz), over = d - TUNE.tieLength;
+            if (over <= 0) continue;
+            const x = dx / d, z = dz / d, apart = (a.vx - b.vx) * x + (a.vz - b.vz) * z, pull = Math.min(TUNE.tieMost, over * TUNE.tiePull + Math.max(0, apart) * 2) * dt;
+            a.vx -= x * pull; a.vz -= z * pull;
+            b.vx += x * pull; b.vz += z * pull;
+        }
+    }
+
+    // ---------- 渡台 ----------
+
+    /** 停在出發的台子上：渡台的台面，或扣安全繩的地方。 */
+    private aboard(i: number, task: Task) {
+        const c = this.match.carts[i], at = this.match.spots[i], middle = task.job === Job.ROPE ? task.start - task.long / 2 : task.start;
+        return (c.role === Role.DRIVE || c.role === Role.FOOT || c.role === Role.RIDE) && Math.abs(at.s - middle) < task.long / 2 && Math.abs(at.d) < task.wide / 2 && c.grounded && c.speed < 4 && c.bounced <= 0 && c.flip <= 0;
+    }
+
+    /** 已經做到這一刻該做的：停在台子上、站在自己的工作位，或已經通過。介面用它數還缺幾個人。 */
     ready(i: number) {
-        const { task } = this;
-        return !!task && (task.job === Job.WINCH ? this.hands[i].post : this.carrying || this.aboard(i, task));
+        const { task, state } = this;
+        if (!task) return false;
+        if (task.job === Job.WINCH) return this.hands[i].post;
+        if (task.job === Job.RAM) return !!(state.lanes >> i & 1);
+        if (task.job === Job.FERRY) return this.carrying || this.aboard(i, task);
+        if (task.job === Job.ROPE) return state.phase === Phase.DROP ? this.match.spots[i].s > task.end : this.aboard(i, task);
+        return this.holds(i) || !state.leg && task.job === Job.RELAY ? this.hands[i].post : this.match.spots[i].s > task.end;
     }
 
     private ferry(task: Task, dt: number) {

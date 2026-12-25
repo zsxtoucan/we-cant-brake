@@ -1,7 +1,7 @@
 import { Carpenter, Dice, Line, ROW, spot, Vec } from './Carpenter';
 import { Course, FENCE, Look, Prop, Rail, Slab } from './sim/Course';
 import { Spot } from './sim/Path';
-import { Job, Mark, Route } from './sim/Route';
+import { Job, Mark, Route } from './sim/Layout';
 
 /** 一段路幾公尺；畫面一次搭一段 */
 export const CHUNK = 24;

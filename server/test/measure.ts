@@ -6,9 +6,10 @@ import { dice, fxName, Line, Player, World } from './world';
 
 export const quantile = (list: number[], q: number) => { const s = [...list].sort((a, b) => a - b); return s.length ? s[Math.min(s.length - 1, Math.floor(s.length * q))] : 0; };
 /** 撞擊、合車、拉人、上下車大家應該同時看到；揮拳的起手是按下就播，別人最快也要等消息送到，所以分開看 */
-const IMPACT = new Set([Fx.HIT, Fx.CRASH, Fx.SWIPE, Fx.JOIN, Fx.SNAP, Fx.WRECK, Fx.HANG, Fx.SAVED, Fx.RESET, Fx.GRAB, Fx.BOARD, Fx.SCOOP, Fx.JUMP, Fx.CALL, Fx.SWEPT, Fx.BRIDGE, Fx.SAIL, Fx.SHIFT, Fx.SLIDE, Fx.DOCK]), DIRECT = new Set([Fx.SWING]);
-/** 各場輪流從這幾個存點出發，每一種路況與機關都會測到 */
-const STARTS = ['起點', '第 3 段', '第 4 段', '第 7 段', '第 1 段', '第 9 段', '第 5 段', '第 11 段'].map((name) => ROUTE.stops.findIndex((s) => s.name === name));
+const IMPACT = new Set([Fx.HIT, Fx.CRASH, Fx.SWIPE, Fx.JOIN, Fx.SNAP, Fx.WRECK, Fx.HANG, Fx.SAVED, Fx.RESET, Fx.GRAB, Fx.BOARD, Fx.SCOOP, Fx.JUMP, Fx.CALL, Fx.SWEPT, Fx.BRIDGE, Fx.SAIL, Fx.SHIFT, Fx.SLIDE, Fx.DOCK,
+    Fx.RAM, Fx.HOOK, Fx.UNHOOK, Fx.SNAPPED, Fx.BLAST, Fx.RELAY, Fx.CROSSED, Fx.SHUT, Fx.WRONG, Fx.TIED, Fx.CRUMBLE, Fx.CRACK, Fx.BREAK, Fx.GIANT, Fx.ROLLED, Fx.READY, Fx.SUNK, Fx.OPENED]), DIRECT = new Set([Fx.SWING]);
+/** 各場輪流從這幾段的開頭出發，八個礦區、每一種路況與機關都會測到；每種線路從不同的地方輪起 */
+const STARTS = [1, 18, 9, 27, 40, 4, 34, 46, 13, 28, 37, 11, 20, 32, 17, 23].map((k) => ROUTE.stops.findIndex((s) => s.name === (k > 1 ? `第 ${k - 1} 段` : '起點')));
 
 /** 開好一場：幾條線路就是幾個人，等到倒數結束才回傳。 */
 export function setup(lines: Line[], seed: number, fps: number[] = [], stop = 0) {
@@ -59,7 +60,7 @@ export function report(name: string, lines: Line[], seconds: number, games: numb
     const diffs: number[] = [], turns: number[] = [], impact: number[] = [], direct: number[] = [], lead: number[] = [], wind: number[] = [], alone: string[] = [], n = lines.length;
     let ghosts = 0, fixes = 0, bytes = 0, sent = 0, time = 0, far = 0;
     for (let g = 0; g < games; g++) {
-        const w = setup(lines, seed + g * 7, fps, STARTS[g % STARTS.length]), start = w.now;
+        const w = setup(lines, seed + g * 7, fps, STARTS[(g + name.length * 5) % STARTS.length]), start = w.now;
         w.run(seconds * 1000);
         for (const c of compare(w, start)) { diffs.push(c.d * 100); turns.push(c.turn); }
         const e = events(w);

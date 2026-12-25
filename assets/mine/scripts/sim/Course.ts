@@ -7,11 +7,11 @@ import { TUNE } from './Tuning';
 /** 路邊的護欄：沒有、軟護欄（很高，飛起來也接得住，會把車彈回來）、矮木欄（被撞飛會越過去）。 */
 export enum Rail { NONE, SOFT, LOW }
 
-/** 路面的外觀：一般木板道、窄橋、跳台、機關放下來的橋、渡台。規則不看它。 */
-export enum Look { DECK, BRIDGE, RAMP, LEAF, RAFT }
+/** 路面的外觀：一般路面、窄橋、跳台、機關放下來的橋、渡台、浮在水上或冰上的台子、接力機關的通道。規則不看它。 */
+export enum Look { DECK, BRIDGE, RAMP, LEAF, RAFT, FLOE, PASS }
 
-/** 障礙的外觀：木箱、路障、岩柱、看不見的牆。規則不看它。 */
-export enum Prop { CRATE, BARRIER, PILLAR, WALL }
+/** 障礙的外觀：木箱、路障、岩柱、看不見的牆、彈射水晶、車道分隔欄、撞得開的閘門、要合力撞垮的牆、會升起來的門。 */
+export enum Prop { CRATE, BARRIER, PILLAR, WALL, SPRING, DIVIDER, FLAP, BRICK, SHUTTER }
 
 /** 一塊路面：從 s0 到 s1，左右邊緣與高低都是直線漸變。 */
 export interface Slab {
@@ -27,11 +27,21 @@ export interface Slab {
     guard: number;
     /** 橋面左右搖晃的幅度（弧度） */
     sway: number;
+    /** 有多滑：0 是一般路面，1 是冰 */
+    ice: number;
+    /** 整塊左右漂：半幅幾公尺、來回一次幾秒、錯開多少（0～1）；reach 是 0 就不動 */
+    reach: number; time: number; phase: number;
+    /** 第幾組線路通電時才在（踩踏板伸出來的橋）；-1 是一直都在 */
+    power: number;
+    /** 屬於第幾段會崩落的路；-1 是不會崩 */
+    fall: number;
+    /** 第幾座天秤橋：車子停哪一邊就往哪一邊歪；-1 是不會歪 */
+    lean: number;
     look: Look;
 }
 
-/** 路上的障礙：里程、往右、底部離路面多高，以及半寬、高度、半長、轉幾度。 */
-export interface Block { s: number; d: number; h: number; wide: number; tall: number; long: number; turn: number; after: number; until: number; look: Prop }
+/** 路上的障礙：里程、往右、底部離路面多高，以及半寬、高度、半長、轉幾度。gate 是接力機關的門，通道開著時就不在。power 是第幾組線路通電時就打開、fall 是第幾段崩落的路開始時就打開（-1 是不會）。spring 是碰到時彈開的速度 m/s。 */
+export interface Block { s: number; d: number; h: number; wide: number; tall: number; long: number; turn: number; after: number; until: number; gate: boolean; power: number; fall: number; spring: number; look: Prop }
 
 /** 一張地圖的碰撞。畫面也照這一份搭，看到的牆就是規則裡的牆。 */
 export interface RoadData {
@@ -102,12 +112,31 @@ export class Course {
     done = 0;
     raised = 0;
     clock = 0;
+    /** 接力機關的通道現在開著 */
+    open = false;
+    /** 每組線路有沒有通電、每段崩落的路開始了沒有、已經崩到哪個里程、每座天秤橋往右歪多少（弧度） */
+    readonly live: boolean[] = [];
+    readonly begun: boolean[] = [];
+    readonly fronts: number[] = [];
+    readonly leans: number[] = [];
+    /** 上一次往下量到的是哪一塊路面；踩在障礙上或沒有踩到是 null */
+    under: Slab | null = null;
+    /** 上一次 move 撞上的彈射水晶；沒有是 null */
+    sprung: Block | null = null;
+    /** 上一次 move 正面撞上硬東西有多快 m/s、撞到哪個障礙（護欄與路面是 null），以及要被彈往哪個方向 */
+    impact = 0;
+    struck: Block | null = null;
+    awayX = 0; awayZ = 0;
+    /** 量地圖時把會動的東西都當作停在正中間：不漂、不晃、路沒有崩、要通電的橋不在 */
+    private still = false;
     private readonly cells: Cell[] = [];
     private readonly spot = new Spot();
     /** push 找到的最深接觸 */
     private deep = 0;
     private nx = 0; private ny = 0; private nz = 0;
     private soft = false;
+    private hit: Block | null = null;
+    private slabUnder: Slab | null = null;
 
     constructor(readonly road: RoadData) {
         this.path = new Path(road.bends);
@@ -123,14 +152,46 @@ export class Course {
         return this.cells[Math.max(0, Math.floor(s / CELL))] ?? NOTHING;
     }
 
-    /** 路面或障礙現在在不在。 */
-    there({ after, until }: { after: number; until: number }) {
-        return after < this.done && (until < 0 || until >= this.done);
+    /** 暫時讓會動的東西都停在正中間，做完 work 再還原。電腦駕駛先看好整條路時用。 */
+    calmly(work: () => void) {
+        this.still = true;
+        work();
+        this.still = false;
+    }
+
+    /** 這塊路面現在在不在。會崩落的路只剩後半段時也算在。 */
+    there({ after, until, power, fall, s1 }: Slab) {
+        return after < this.done && (until < 0 || until >= this.done) && (power < 0 || this.live[power] && !this.still) && (fall < 0 || this.still || this.fronts[fall] < s1);
+    }
+
+    /** 這個障礙現在在不在。 */
+    blocks({ after, until, gate, power, fall }: Block) {
+        return after < this.done && (until < 0 || until >= this.done) && !(gate && this.open && until === this.done) && (this.still || !(power >= 0 && this.live[power]) && !(fall >= 0 && this.begun[fall]));
+    }
+
+    /** 這塊路面現在從哪個里程開始；前面的已經崩掉了。 */
+    from(b: Slab) {
+        return b.fall < 0 || this.still ? b.s0 : Math.max(b.s0, this.fronts[b.fall]);
     }
 
     /** 這塊橋面現在往右傾斜多少（弧度，右邊低為正）。 */
     tilt(b: Slab) {
-        return b.sway && b.sway * Math.sin(this.clock * Math.PI * 2 / SWAY_TIME);
+        return this.still ? 0 : b.lean >= 0 ? this.leans[b.lean] : b.sway && b.sway * Math.sin(this.clock * Math.PI * 2 / SWAY_TIME);
+    }
+
+    /** 這塊路面現在往右漂了幾公尺；late 是幾秒以前的樣子。 */
+    shift(b: Slab, late = 0) {
+        return this.still ? 0 : b.reach && b.reach * Math.sin(((this.clock - late) / b.time + b.phase) * Math.PI * 2);
+    }
+
+    /** 里程 s 附近會漂的台子；沒有是 undefined。 */
+    raft(s: number) {
+        return this.near(s).slabs.find((b) => b.reach > 0 && s >= b.s0 && s <= b.s1 && this.there(b));
+    }
+
+    /** 這塊路面現在往右漂的速度 m/s。 */
+    glide(b: Slab) {
+        return b.reach && b.reach * Math.cos((this.clock / b.time + b.phase) * Math.PI * 2) * Math.PI * 2 / b.time;
     }
 
     /** 某個里程、左右位置的路面高度（世界座標）；沒有路面是 null。 */
@@ -141,12 +202,13 @@ export class Course {
 
     private surface({ s, y }: Spot, d: number, below: number) {
         let best: number | null = null;
+        this.slabUnder = null;
         for (const b of this.near(s).slabs) {
-            if (s < b.s0 || s > b.s1 || !this.there(b)) continue;
-            const t = (s - b.s0) / (b.s1 - b.s0);
-            if (d < b.l0 + (b.l1 - b.l0) * t || d > b.r0 + (b.r1 - b.r0) * t) continue;
-            const top = y + b.h0 + (b.h1 - b.h0) * t - d * this.tilt(b);
-            if (top <= below && (best === null || top > best)) best = top;
+            if (s < b.s0 || s > b.s1 || !this.there(b) || b.fall >= 0 && s < this.from(b)) continue;
+            const t = (s - b.s0) / (b.s1 - b.s0), x = d - this.shift(b);
+            if (x < b.l0 + (b.l1 - b.l0) * t || x > b.r0 + (b.r1 - b.r0) * t) continue;
+            const top = y + b.h0 + (b.h1 - b.h0) * t - x * this.tilt(b);
+            if (top <= below && (best === null || top > best)) { best = top; this.slabUnder = b; }
         }
         return best;
     }
@@ -166,10 +228,11 @@ export class Course {
     ground(x: number, y: number, z: number, distance: number, near: number) {
         const spot = this.path.find(x, z, near, this.spot);
         let best = this.surface(spot, spot.d, y);
-        if (best !== null && best < y - distance) best = null;
+        this.under = this.slabUnder;
+        if (best !== null && best < y - distance) best = this.under = null;
         for (const b of this.near(spot.s).boxes) {
-            const t = this.there(b.block) ? b.cast(x, y, z, 0, -1, 0, distance) : -1;
-            if (t >= 0 && (best === null || y - t > best)) best = y - t;
+            const t = this.blocks(b.block) ? b.cast(x, y, z, 0, -1, 0, distance) : -1;
+            if (t >= 0 && (best === null || y - t > best)) { best = y - t; this.under = null; }
         }
         return best;
     }
@@ -179,7 +242,7 @@ export class Course {
         const from = this.path.find(x, z, near, this.spot).s, to = this.path.find(x + dx * distance, z + dz * distance, near, this.spot).s;
         let best = distance, found = -1;
         for (let k = Math.max(0, Math.floor(Math.min(from, to) / CELL)); k <= Math.floor(Math.max(from, to) / CELL); k++) for (const b of (this.cells[k] ?? NOTHING).boxes) {
-            const t = this.there(b.block) && !(seen && b.block.look === Prop.WALL) ? b.cast(x, y, z, dx, dy, dz, best) : -1;
+            const t = this.blocks(b.block) && !(seen && b.block.look === Prop.WALL) ? b.cast(x, y, z, dx, dy, dz, best) : -1;
             if (t >= 0) best = found = t;
         }
         return found;
@@ -195,6 +258,8 @@ export class Course {
     /** 推進一步：重力、位移，再把車從場景裡推出來，並消掉撞進去的速度。 */
     move(m: Mover, dt: number) {
         const h = dt / SUBSTEPS;
+        this.sprung = this.struck = null;
+        this.impact = 0;
         for (let i = 0; i < SUBSTEPS; i++) {
             m.vy -= TUNE.gravity * h;
             m.x += m.vx * h;
@@ -211,27 +276,41 @@ export class Course {
         this.deep = 1e-7;
         this.nx = this.ny = this.nz = 0;
         this.soft = false;
+        this.hit = null;
         for (const b of near.slabs) if (this.there(b)) this.slab(b, spot, m.y);
-        for (const b of near.boxes) if (this.there(b.block)) this.box(b, m);
+        for (const b of near.boxes) if (this.blocks(b.block)) this.box(b, m);
         const { deep, nx, ny, nz } = this;
         if (nx === 0 && ny === 0 && nz === 0) return false;
         m.x += nx * deep;
         m.y += ny * deep;
         m.z += nz * deep;
-        const into = m.vx * nx + m.vy * ny + m.vz * nz;
-        if (into < 0) {
+        const into = m.vx * nx + m.vy * ny + m.vz * nz, hit = this.hit as Block | null;
+        if (hit?.spring && into < 0 && Math.hypot(nx, nz) > 0.5) { // 彈射水晶：不管多快撞上來，都用固定的力道彈出去
+            const k = 1 / Math.hypot(nx, nz), far = hit.spring - (m.vx * nx + m.vz * nz) * k;
+            m.vx += nx * k * far;
+            m.vz += nz * k * far;
+            m.vy = Math.max(m.vy, 3.5);
+            this.sprung = hit;
+        } else if (into < 0) {
             const k = into * (this.soft && into < -1.5 ? 1 + BOUNCE : 1);
             m.vx -= k * nx;
             m.vy -= k * ny;
             m.vz -= k * nz;
+            const speed = Math.hypot(m.vx, m.vz);
+            if (Math.abs(ny) < 0.5) { // 擦到側面會磨掉速度
+                const left = Math.max(0, 1 + into * TUNE.scrape / Math.max(speed, 1e-6));
+                m.vx *= left;
+                m.vz *= left;
+                if (!this.soft && -into > this.impact) { this.impact = -into; this.struck = hit; this.awayX = nx; this.awayZ = nz; }
+            }
         }
         return true;
     }
 
     /** 路面與它兩側的護欄。在路上的座標裡，它們都是方塊。 */
     private slab(b: Slab, spot: Spot, y: number) {
-        const span = b.s1 - b.s0, u = clamp(spot.s, b.s0, b.s1), t = (u - b.s0) / span, ds = spot.s - u, l = b.l0 + (b.l1 - b.l0) * t, r = b.r0 + (b.r1 - b.r0) * t;
-        const grade = spot.grade + (b.h1 - b.h0) / span, q = 1 / Math.sqrt(1 + grade * grade), tilt = this.tilt(b), base = spot.y - spot.grade * ds + b.h0 + (b.h1 - b.h0) * t - clamp(spot.d, l, r) * tilt;
+        const span = b.s1 - b.s0, u = clamp(spot.s, this.from(b), b.s1), t = (u - b.s0) / span, ds = spot.s - u, x = this.shift(b), l = b.l0 + (b.l1 - b.l0) * t + x, r = b.r0 + (b.r1 - b.r0) * t + x;
+        const grade = spot.grade + (b.h1 - b.h0) / span, q = 1 / Math.sqrt(1 + grade * grade), tilt = this.tilt(b), base = spot.y - spot.grade * ds + b.h0 + (b.h1 - b.h0) * t - (clamp(spot.d, l, r) - x) * tilt;
         const slopeL = (b.l1 - b.l0) / span, slopeR = (b.r1 - b.r0) / span, guard = b.guard >= 0 && this.raised >> b.guard & 1 ? Rail.LOW : Rail.NONE, left = b.left || guard, right = b.right || guard;
         for (const [height, radius] of HULL) {
             const dy = y + height - base, a = ds && (ds + grade * dy) * q, v = (dy - grade * ds) * q;
@@ -260,6 +339,7 @@ export class Course {
         this.ny = (along * sin + up * cos - across * tilt) * l;
         this.nz = (spot.fz * (along * cos - up * sin) + spot.rz * right) * l;
         this.soft = soft;
+        this.hit = null;
     }
 
     private box(b: Box, m: Mover) {
@@ -286,6 +366,7 @@ export class Course {
             this.ny = dv;
             this.nz = b.outZ(du, dw);
             this.soft = false;
+            this.hit = b.block;
         }
     }
 }
