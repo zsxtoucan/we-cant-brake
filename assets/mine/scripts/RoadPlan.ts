@@ -223,6 +223,10 @@ export class RoadPlan {
             const at = lane(b, s);
             if (at.r - at.l < 3) continue;
             const { work, zero } = pick(s), line = this.line(s, at.h, 0, zero);
+            if (this.route.wells.some((w) => s > w.slope - 13 && s < w.end + 13 && at.l < 1 - w.half && at.r > w.half - 1)) { // 橋下有人要吊著、鏡頭在橋板下面：中間空出來，支架只撐兩側
+                if (at.r - at.l > 14) for (const [l, r] of [[at.l, at.l + 4.5], [at.r - 4.5, at.r]]) work.trestle(line, l, r, DEEP);
+                continue;
+            }
             if (!b.sway && !pale) {
                 const deep = theme.pool ? theme.pool.deep + 1.5 : DEEP; // 支架一路伸到谷底，看不到腳
                 if (style.coat === Coat.STEEL) work.trestle(line, at.l, at.r, deep, work.floor.steel, [0.44, 0.5, 0.64]);

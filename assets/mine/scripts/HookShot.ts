@@ -33,6 +33,9 @@ export class HookShot extends Component {
     target: Node | null = null;
     slot = 0;
     readonly spot = new Vec3();
+    /** 繩子中途跨過哪裡（井口的滾筒）；沒有就直直過去 */
+    readonly brink = new Vec3();
+    over = false;
     /** 飛到幾成，1 是到了；繃到哪一段；還差幾公尺才拉直 */
     reach = 0;
     level = Pull.SLACK;
@@ -91,12 +94,13 @@ export class HookShot extends Component {
         }
         const hook = this.hooks[i], back = this.dir ? 1 : this.out ** 1.6, tip = Vec3.scaleAndAdd(this.to, home, this.offset, back), length = this.offset.length() * back;
         hook.setWorldPosition(tip);
-        if (length > 0.2) hook.setWorldRotation(Quat.fromViewUp(this.turn, Vec3.multiplyScalar(this.spot, this.offset, -1).normalize()));
+        const bent = this.over && this.dir && this.reach >= 1 ? this.brink : null;
+        if (length > 0.2) hook.setWorldRotation(Quat.fromViewUp(this.turn, (bent ? Vec3.subtract(this.spot, bent, tip) : Vec3.multiplyScalar(this.spot, this.offset, -1)).normalize()));
         const big = 1 + 0.5 * Math.min(1, length / 2);
         hook.setScale(big, big, big);
         const { level } = this, tight = this.dir && this.reach >= 1;
         this.rope.dye(tight ? this.colors[level] : null, 1.15 + (tight ? level * 0.25 : 0));
-        this.rope.stretch(home, tip, tight ? math.clamp(this.loose * 0.3, 0.03, 1.1) : this.dir ? 0.05 : 0.5, tight && level >= Pull.TIGHT ? (level - 1) * 0.055 : 0);
+        this.rope.stretch(home, tip, tight ? math.clamp(this.loose * 0.3, 0.03, 1.1) : this.dir ? 0.05 : 0.5, tight && level >= Pull.TIGHT ? (level - 1) * 0.055 : 0, bent);
     }
 
     /** 鉤子放回發射管。 */

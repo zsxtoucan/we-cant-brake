@@ -1,13 +1,15 @@
 import { _decorator, Component, Material, MeshRenderer, Node } from 'cc';
 import { Carpenter } from './Carpenter';
-import { door, gongFace } from './Mason';
+import { depthBoard, door, gongFace, leverArm, wellFrame } from './Mason';
 import { Stock } from './MeshKit';
 import { Actor, Nearby, Rig, stand, Step } from './Nearby';
 import { Role } from './sim/Cart';
 import { Block, Prop } from './sim/Course';
 import { Arm, Blast, Current, Flow, Harm } from './sim/Layout';
 import type { Match } from './sim/Match';
+import { Spot } from './sim/Path';
 import { TUNE } from './sim/Tuning';
+import { Dive } from './sim/Well';
 const { ccclass, property } = _decorator;
 
 /** 危險發作前幾秒，地上的警示開始往外長 */
@@ -24,6 +26,8 @@ const HANDLE = 1.9, AHEAD = 1.4;
 const WIRE = 3.6;
 /** 整條車道的危險（蒸氣、滾輪）比這個長；兩側用光條表示能不能走 */
 const LANE = 8;
+/** 井後面的深度牌：多寬、多高、牌子中心離井口邊緣多高；離井幾公尺 */
+const BOARD = [3.4, 5, 3.7], BEYOND = 0.75;
 const DEG = 180 / Math.PI;
 const smooth = (t: number) => { const k = Math.max(0, Math.min(1, t)); return k * k * (3 - 2 * k); };
 
@@ -79,6 +83,7 @@ export class HazardView extends Component {
             ...route.plates.map((q, k) => { const end = this.wired(k); return { s0: Math.min(q.s, end) - 2, s1: Math.max(q.s, end) + 2, make: (rig: Rig) => this.plate(rig, k) }; }),
             ...route.duos.map((q, k) => at(q.s, 3, (rig) => this.sensor(rig, k))),
             ...route.gongs.map((q, k) => at(q.s, q.long, (rig) => this.gongs(rig, k))),
+            ...route.wells.map((q, k) => ({ s0: q.from, s1: q.gate, make: (rig: Rig) => this.well(rig, k) })),
             ...route.giants.map((q, k) => ({ s0: q.s0, s1: q.s1, make: (rig: Rig) => this.giant(rig, k) })),
             ...route.blocks.filter((b) => b.look === Prop.FLAP || b.look === Prop.SHUTTER).map((b) => at(b.s, 2, (rig) => this.gate(rig, b))),
         ];
@@ -286,6 +291,62 @@ export class HazardView extends Component {
             });
         }
         return (dt) => { for (const step of animate) step(dt); };
+    }
+
+    /** 橋下開閘：井架、護網、拉桿，以及從拉桿一路連到門的光線。井後面的深度牌讓橋上的人看得到下面的人在哪裡；沒有人下去的時候，自己演一遍怎麼做。 */
+    private *well(rig: Rig, k: number): Generator<void, Step> {
+        const game = this.match.wells[k], { lip, end, gate, half, side } = game.shaft, { path } = this.match.course, long = end - lip, ahead = path.find(game.lever.x, game.lever.z, lip, new Spot()).s - lip, floor = 0.76, out = side * half;
+        stand(rig.node, path, lip, 0, game.brink - path.place(lip, 0, 0).y);
+        const work = new Carpenter(7300 + k);
+        wellFrame(work, half, long, TUNE.wellNet, TUNE.wellDepth, side, ahead);
+        yield* rig.build(work);
+        const arm = rig.group(rig.node, out - side * 0.3, -TUNE.wellDepth, -ahead), grip = new Carpenter(7400 + k);
+        leverArm(grip);
+        yield* rig.build(grip, arm);
+        const knob = rig.add('Bulb', arm, 0, 1.25, 0), lamps = [-1, 1].map((x) => rig.add('Bulb', rig.node, x * (half + 0.2), 2.15, 0.1));
+        for (const lamp of lamps) lamp.setScale(1.3, 1.3, 1.3);
+        const bars: Node[] = [], bar = (x: number, y: number, z: number, wide: number, length: number, turn = 0) => {
+            const node = rig.add('Bar', rig.node, x, y, z);
+            node.setRotationFromEuler(0, 0, turn);
+            node.setScale(wide, 1, length);
+            bars.push(node);
+        };
+        for (const [y, tall] of [[-TUNE.wellDepth - 1.05, 0.16], [-TUNE.wellDepth + 1.05, 0.16]]) bar(out - side * 0.02, y, -ahead, tall, 1.5, 90); // 拉桿的框
+        for (const z of [-0.75, 0.75]) bar(out - side * 0.02, -TUNE.wellDepth, z - ahead, 2.1, 0.16, 90);
+        bar(out - side * 0.02, (1.1 - TUNE.wellDepth) / 2, -ahead, TUNE.wellDepth - 1.1, 0.2, 90); // 沿著井壁往上
+        const lane = out + side * 0.5, far = gate - lip - 0.7;
+        for (let z = ahead; z < far - 0.1; z += 1.6) bar(lane, floor, -z - 0.7, 0.22, 1.3);
+        for (let x = half + 0.5; x > -half - 0.5; x -= 1.3) bar(side * x - side * 0.5, floor, -far, 1, 0.22);
+        yield;
+        const [wide, tall, high] = BOARD, scale = (tall - 0.9) / TUNE.wellNet, level = (deep: number) => tall / 2 - 0.45 - deep * scale, board = rig.group(rig.node, 0, high, -long - BEYOND), plate = new Carpenter(7500 + k);
+        depthBoard(plate, wide, tall, level(TUNE.wellDepth), side, high - floor + 0.06);
+        yield* rig.build(plate, board);
+        const flat = (name: string, z: number) => { const node = rig.add(name, board, 0, 0, z); node.setRotationFromEuler(90, 0, 0); return node; }; // 平躺的光條立起來，貼在牌面上
+        const band = flat('Bar', 0.08), line = flat('Bar', 0.1), dot = rig.add('Bulb', board, 0, 0, 0.18);
+        band.setPosition(0, level(TUNE.wellDepth), 0.05);
+        band.setScale(wide - 0.5, 1, TUNE.wellBand * 2 * scale);
+        dot.setScale(1, 1, 1);
+        return () => {
+            const { match, clock } = this, { latch } = game, { roster, team } = match, i = roster.find((j) => game.dips[j].mode === Dive.ROPED) ?? -1, dip = i < 0 ? null : game.dips[i];
+            const pulled = !latch.by ? 0 : latch.by < 0 ? 1 : smooth((team.time - this.late - latch.since) / 0.3), t = clock % 6.5, room = half - 1.1; // 示範：慢慢放下去，左右盪兩下，碰到拉桿
+            const deep = dip ? dip.deep : Math.min(1, t / 2) * TUNE.wellDepth * (t > 5.6 ? 1 - smooth((t - 5.6) / 0.8) : 1), x = dip ? dip.x : t < 2 || t > 5.6 ? 0 : side * -Math.cos((t - 2) * 2.62) * room * Math.min(1, (t - 2) / 3);
+            const right = Math.abs(deep - TUNE.wellDepth) <= TUNE.wellBand, near = right && x * side > room - TUNE.wellReach, now = game.open || dip && right;
+            arm.setRotationFromEuler(0, 0, side * (18 + 118 * pulled));
+            knob.setScale(1, 1, 1);
+            if (!game.open && dip && game.handy(i)) { const k = 1.25 + 0.3 * Math.sin(clock * 16); knob.setScale(k, k, k); }
+            this.paint(knob, game.open || dip && game.handy(i) ? this.good : this.waiting);
+            for (const lamp of lamps) this.paint(lamp, now ? this.good : this.waiting);
+            for (const b of bars) this.paint(b, game.open ? this.good : this.waiting);
+            this.paint(band, game.open || right ? this.good : this.waiting);
+            line.active = dot.active = !game.open || !!dip;
+            if (!dot.active) return;
+            const px = x / room * (wide / 2 - 0.5), py = level(deep), top = level(0) + 0.2;
+            dot.setPosition(px, py, 0.18);
+            this.paint(dot, near ? this.good : dip ? this.danger : this.waiting);
+            line.setPosition(px / 2, (py + top) / 2, 0.12);
+            line.setRotationFromEuler(90, 0, 0);
+            line.setScale(0.1, 1, Math.max(0.05, top - py));
+        };
     }
 
     /** 雙人感應帶：第一個人衝過去亮一半，第二個人也衝過去就全綠、前面的門打開。 */

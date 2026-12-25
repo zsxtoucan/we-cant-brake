@@ -11,6 +11,7 @@ import { load, save, sizeOf, wipe } from './State';
 import { Tie } from './Tie';
 import { Tower } from './Tower';
 import { DT, TUNE } from './Tuning';
+import { WellGame } from './Well';
 import { Work } from './Work';
 
 /** 一間房最多幾個人；兩台車扣成一組，最多三組 */
@@ -162,6 +163,7 @@ export class Match {
     readonly runners: Runner[];
     readonly pairings: Pairing[];
     readonly gongs: GongGame[];
+    readonly wells: WellGame[];
     readonly hooks = new Hooks(this);
     readonly grapple = new Grapple(this);
     readonly crew = new Rescue(this);
@@ -191,10 +193,12 @@ export class Match {
         this.runners = route.giants.map(() => new Runner());
         this.pairings = route.duos.map(() => new Pairing());
         this.gongs = route.gongs.map((q) => new GongGame(q, this));
+        this.wells = route.wells.map((q) => new WellGame(q, this));
         this.chart();
         this.work = new Work(this);
         this.parts = [...this.carts, ...this.crew.men, ...this.tower.sways, ...this.work.hands, ...this.bonds, ...this.hooks.ropes, ...this.grapple.lines, ...this.tie.knots, ...this.gangs, ...this.slides, ...this.scales, ...this.runners, ...this.pairings, this.work.state, this.mine, this.team, this.pace];
         for (const game of this.gongs) this.parts.push(game.lights);
+        for (const game of this.wells) this.parts.push(game.latch, ...game.dips);
         this.size = sizeOf(this.parts);
         this.begin([]);
     }
@@ -229,6 +233,7 @@ export class Match {
         for (const q of route.falls) calm(q.s0 - Math.max(26, q.gather + 8), q.s0);
         for (const q of route.duos) calm(q.s - 40, q.s + 30);
         for (const q of route.gongs) calm(q.s - q.long - 14, q.s);
+        for (const q of route.wells) calm(q.from - 20, q.gate);
         for (const q of route.leashes) calm(q.from - 16, q.start + 4);
         for (const q of route.slabs) if (q.reach > 0 || q.power >= 0 || q.lean >= 0) calm(q.s0 - 16, q.s1);
     }
@@ -309,7 +314,7 @@ export class Match {
         Object.assign(this.mine, new Mine());
         this.mine.done = this.passed(this.route.stops[stop].s).done;
         for (const p of this.route.plates) if (p.guard >= 0 && p.s < this.route.stops[stop].s) this.mine.raised |= 1 << p.guard;
-        for (const part of [...this.gangs, ...this.slides, ...this.scales, ...this.runners, ...this.pairings]) wipe(part);
+        for (const part of [...this.gangs, ...this.slides, ...this.scales, ...this.runners, ...this.pairings, ...this.wells.map((w) => w.latch)]) wipe(part);
         this.muster();
         this.regroup(RESET_ASKED);
         this.team.resets = 0;
@@ -339,6 +344,7 @@ export class Match {
     regroup(reason: number) {
         const { shared, route, mine } = this;
         for (const g of this.gongs) g.reset(route.stops[shared].s);
+        for (const w of this.wells) w.reset(route.stops[shared].s, false);
         for (const b of this.bonds) this.unlink(b);
         for (const p of route.plates) if (p.guard >= 0 && p.s > route.stops[shared].s) mine.raised &= ~(1 << p.guard);
         for (const part of [...this.slides, ...this.scales, ...this.runners, ...this.pairings, ...this.hooks.ropes]) wipe(part);
@@ -373,6 +379,7 @@ export class Match {
         this.grapple.reset();
         this.mine.done = done;
         for (const g of this.gongs) g.reset(Math.min(...list.map((q) => q.s)));
+        for (const w of this.wells) w.reset(Math.min(...list.map((q) => q.s)), true);
         this.muster();
         this.roster.forEach((i, k) => {
             const c = this.carts[i], { s, d } = list[k] ?? list[list.length - 1];
@@ -410,6 +417,7 @@ export class Match {
         this.hooks.drop(i);
         wipe(this.hooks.ropes[i]);
         wipe(this.grapple.lines[i]);
+        for (const w of this.wells) wipe(w.dips[i]);
         wipe(this.tie.knots[i]);
         this.crew.forget(i);
         for (const q of this.carts) if (q.swing > 0 && q.swingAt === i) q.swing = 0;
@@ -484,6 +492,7 @@ export class Match {
             this.contact(dt);
             this.hooks.step(dt);
             this.grapple.step(dt);
+            for (const w of this.wells) w.step(dt);
             this.tie.step(dt);
             this.hazards();
         }
@@ -491,7 +500,7 @@ export class Match {
         crew.step(dt);
         for (const i of men) {
             const c = carts[i], bond = this.pair(i);
-            if (c.role === Role.HANG || c.role === Role.FLY) continue;
+            if (c.role === Role.HANG || c.role === Role.FLY || c.role === Role.DIP) continue;
             if (c.role !== Role.RIDE) c.measure();
             if (bond) c.speed = bond.speed;
             const next = this.route.stops[c.checkpoint + 1];
@@ -512,7 +521,7 @@ export class Match {
                 course.pass = -1;
                 if (course.sprung) this.spring(i);
                 else if (c.role === Role.DRIVE && c.flip <= 0 && (course.impact > TUNE.bonkSpeed || course.impact > 1.5 && course.struck?.look === Prop.FLAP || course.impact > TUNE.ramSpeed && course.struck?.look === Prop.BRICK)) this.bonk(i);
-            } else if (c.role === Role.HANG) course.track(c);
+            } else if (c.role === Role.HANG || c.role === Role.DIP) course.track(c);
         }
         crew.settleRiders();
         this.tower.step(dt);
@@ -608,7 +617,7 @@ export class Match {
         c.vx += awayX * impact * TUNE.bonkBack;
         c.vz += awayZ * impact * TUNE.bonkBack;
         c.vy = Math.max(c.vy, 2);
-        const padded = struck?.look === Prop.SHUTTER && this.gongs.some((g) => g.gate.group === struck.power);
+        const padded = struck?.look === Prop.SHUTTER && (this.gongs.some((g) => g.gate.group === struck.power) || this.wells.some((w) => w.shaft.group === struck.power));
         if (impact > TUNE.smashSpeed && !padded && !this.work.calm(c) && struck?.look !== Prop.BRICK) { this.crew.wreck(i, impact); return; }
         c.knock(0.3, 0.45, 0.35, false);
         c.measure();
@@ -720,7 +729,7 @@ export class Match {
         if (one && one === two) return;
         const u = a.vx * nx + a.vz * nz, v = b.vx * nx + b.vz * nz, closing = u - v;
         if (h > TOUCH + Math.max(0, closing) * dt) return;
-        const headOn = u > 2.2 && v < -2.2, paired = !!(one || two), ex = this.estranged(i, j) || this.grapple.joined(i, j) || this.gongs.some((g) => g.near(a.at) || g.near(b.at)), still = a.immune > 0 || b.immune > 0 || work.calm(a) || work.calm(b) || this.hooks.joined(i, j);
+        const headOn = u > 2.2 && v < -2.2, paired = !!(one || two), ex = this.estranged(i, j) || this.grapple.joined(i, j) || [...this.gongs, ...this.wells].some((g) => g.near(a.at) || g.near(b.at)), still = a.immune > 0 || b.immune > 0 || work.calm(a) || work.calm(b) || this.hooks.joined(i, j);
         const scrape = !still && !paired && closing < TUNE.scrapeSpeed && !(this.magnetic(i) && this.magnetic(j)); // 磁力區裡輕輕碰到也會吸上
         if (still || (paired || ex || scrape) && closing <= TUNE.crashSpeed) { // 剛互動完、在工作區、用車鉤接在同一列、輕輕碰到雙人車，或只是擦到：補到剛好能分開的速度就停，不會越推越快
             const push = Math.max(0, closing + Math.min(5, Math.max(0, TOUCH - h) * 8) + (scrape ? TUNE.scrapePush : 0)) / 2;

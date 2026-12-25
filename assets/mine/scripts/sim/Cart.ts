@@ -1,11 +1,11 @@
 import { TUNE } from './Tuning';
 
-/** 開著自己的車、下車徒步、搭在隊友車上、掛在崖邊、被繩子拉著飛。 */
-export enum Role { DRIVE, FOOT, RIDE, HANG, FLY }
+/** 開著自己的車、下車徒步、搭在隊友車上、掛在崖邊、被繩子拉著飛、在橋下的井裡。 */
+export enum Role { DRIVE, FOOT, RIDE, HANG, FLY, DIP }
 
 /** 這一刻的行車狀態，介面用 MODE_TEXT 顯示。 */
-export enum Mode { IDLE, GAS, COAST, BRAKE, AIR, FLIP, BUMPED, THROWN, RUN, STAND, RIDE, HELP, FLY, HOVER, WORK }
-export const MODE_TEXT = ['待發', '加速', '滑行', '煞車', '騰空', '翻車！', '撞飛！', '飛出去！', '跑步', '徒步', '坐頭上', '求救', '飛起來了', '定格', '就位'];
+export enum Mode { IDLE, GAS, COAST, BRAKE, AIR, FLIP, BUMPED, THROWN, RUN, STAND, RIDE, HELP, FLY, HOVER, WORK, DIP }
+export const MODE_TEXT = ['待發', '加速', '滑行', '煞車', '騰空', '翻車！', '撞飛！', '飛出去！', '跑步', '徒步', '坐頭上', '求救', '飛起來了', '定格', '就位', '吊著'];
 
 /** 一位玩家在一步裡的操作。連線時傳的就是這個，不傳位置，伺服器才能自己判定。 */
 export interface Drive {

@@ -21,6 +21,7 @@ import { Fx, GameEvent } from './sim/Events';
 import { Pull } from './sim/Grapple';
 import { Match, SEATS } from './sim/Match';
 import { TUNE } from './sim/Tuning';
+import { Dive } from './sim/Well';
 import { SplitView } from './SplitView';
 const { ccclass, property } = _decorator;
 
@@ -427,7 +428,11 @@ export class DuoMatch extends Component {
      *  自己鉤得到人的時候，那一側的鉤子會探頭、對方車尾會用到的鉤環會亮。 */
     private reel() {
         const { rules, shots, carts, aims } = this, { visuals } = this.stage, { grapple } = rules;
-        shots.forEach((h, i) => { h.lit = h.hint = 0; visuals[i].tugX = visuals[i].tugZ = 0; });
+        shots.forEach((h, i) => { h.lit = h.hint = 0; visuals[i].tugX = visuals[i].tugZ = visuals[i].swung = visuals[i].nose = 0; });
+        for (const w of rules.wells) for (const i of rules.roster) { // 吊在橋下的人順著繩子歪；繩子勾在車尾，車頭朝下
+            const { mode, x, deep } = w.dips[i];
+            if (mode === Dive.ROPED) Object.assign(visuals[i], { swung: Math.atan2(x, Math.max(0, deep) + 2.5), nose: grapple.front(i) >= 0 ? 0.5 : -0.5 });
+        }
         shots.forEach((h, i) => {
             const l = grapple.lines[i], busy = grapple.busy(i), j = l.to - 1, { x, y, z } = rules.carts[i];
             h.dir = busy ? l.dir : 0;
@@ -439,6 +444,16 @@ export class DuoMatch extends Component {
                 h.reach = l.on ? 1 : 1 - l.fly / l.span;
                 h.level = grapple.pull(i);
                 h.loose = far ? TUNE.lineLength - far.far : 0;
+                h.over = false;
+                const well = l.lock ? rules.wells.find((w) => (w.dips[i].mode === Dive.ROPED) !== (w.dips[j].mode === Dive.ROPED)) : undefined;
+                if (well) { // 一頭在橋上、一頭吊在井裡：繩子跨過井口的滾筒。橋上的人正被拖向井口就變紅
+                    const { shaft, brink } = well, up = well.dips[i].mode ? j : i, d = clamp(rules.spots[up].d * 0.4 + well.dips[up === i ? j : i].x * 0.6, 0.4 - shaft.half, shaft.half - 0.4), q = rules.course.path.place(shaft.lip, d, 0), { vx, vz } = rules.carts[up], { fx, fz } = rules.spots[up];
+                    h.brink.set(q.x - home.x, brink + 0.08, q.z - home.z);
+                    h.over = true;
+                    h.loose = 0;
+                    h.level = vx * fx + vz * fz > 0.6 ? Pull.LIMIT : Pull.TAUT;
+                    return;
+                }
                 if (p) h.spot.set(p.x - home.x, p.y, p.z - home.z);
                 else if (j >= 0) h.spot.set(carts[j].node.worldPosition);
                 else h.spot.set(x + Math.sin(l.yaw) * TUNE.throwRange - home.x, y + 0.9, z - Math.cos(l.yaw) * TUNE.throwRange - home.z);
@@ -468,7 +483,9 @@ export class DuoMatch extends Component {
             c.pit = gap ? clamp(1 - (gap - 4) / 16, 0, 1) : 0;
             c.extraDistance = (split ? 0.9 : 0) + (gate ? gate * 1.7 : rules.pair(i) ? 1.1 : role === Role.FOOT ? -1.4 : 0) + tall * TALL + (doomed ? DOOM : 0);
             c.extraFov = split ? 7 : 0;
-            c.extraRise = Math.max(near ? 2.4 : gate * 1.3, tall && clamp(this.road.plan.headroom(state.at - TRAIL, TRAIL + 3 + state.speed * 0.35) - EYE - tall * EYE_MORE, 0, 0.7 + tall * TALL_RISE)); // 看得到崖下的隊友、看得到大家的工作位、從整疊人的上面看得到路
+            const diver = role === Role.RIDE ? crew.men[i].host : i, well = rules.wells.find((w) => w.dips[diver].mode), holding = !well && rules.grapple.mates(i).some((j) => carts[j].state.role === Role.DIP);
+            c.roof = well ? well.brink : null;
+            c.extraRise = Math.max(near ? 2.4 : holding ? 1.3 : gate * 1.3, tall && clamp(this.road.plan.headroom(state.at - TRAIL, TRAIL + 3 + state.speed * 0.35) - EYE - tall * EYE_MORE, 0, 0.7 + tall * TALL_RISE)); // 看得到崖下的隊友、看得到大家的工作位、從整疊人的上面看得到路
             c.extraLook = tall * TALL_LOOK;
         });
     }

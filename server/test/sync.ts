@@ -1,5 +1,5 @@
 import { ServerClock } from '../../assets/mine/scripts/net/ServerClock';
-import { hooks, quantile, recover, report, revive, tug } from './measure';
+import { hooks, quantile, recover, report, revive, tug, wells } from './measure';
 import { dice, Line, LINES } from './world';
 
 // 每台電腦的畫面同步測試，全部在虛擬時間裡跑：node build/sync.mjs [每場秒數] [場數] [只跑名稱含這個字的] [亂數起點]
@@ -30,6 +30,12 @@ run('復活', () => {
     for (const [line, most] of [['台灣一般網路', 5], ['大廳順暢時', 8], ['水豚大廳', 20]] as const) {
         const r = revive(line, LINES[line], games, seed);
         if (r.p95 > most || r.swing95 > most || r.hit95 > 35 || r.alone > 0.02 || r.kinds < 5) { failed++; console.log(`   ✗ 超過標準：95% 的時間位置差、頭上的人晃動差都在 ${most} cm 以內、時間差 35 ms 以內、只有一邊看到的不超過 2%，而且敲頭、扣上、跳回、甩開、解開都要出現過`); }
+    }
+});
+run('橋下開閘', () => {
+    for (const [line, players, most, odd] of [['台灣一般網路', 2, 5, 0.01], ['台灣一般網路', 4, 5, 0.01], ['大廳順暢時', 4, 8, 0.02], ['水豚大廳', 6, 20, 0.05]] as const) {
+        const r = wells(line, LINES[line], players, games, seed);
+        if (r.p95 > most || r.low > most || r.late > 35 || r.alone > odd || !r.levers || !r.nets) { failed++; console.log(`   ✗ 超過標準：95% 的時間位置差 ${most} cm 以內、時間差 35 ms 以內、只有一邊看到的不超過 ${odd * 100}%，而且門要開過、護網要接過人`); }
     }
 });
 run('鬆鉤', () => {

@@ -124,7 +124,8 @@ export const platform = {
 
     /** 邀請連結裡的房號，沒有就是空字串 */
     invited: query('room'),
-    gongPractice: query('practice') === 'gong',
+    /** 練習捷徑：直接選好這一站 */
+    drill: ({ gong: '雙鑼開門', well: '橋下開閘' } as Record<string, string>)[query('practice')] ?? '',
 
     /** 給朋友的內容：網頁版是可以直接點開的連結，安裝版是房號。 */
     invite(code: string) {

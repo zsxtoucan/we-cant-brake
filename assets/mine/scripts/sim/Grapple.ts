@@ -33,6 +33,8 @@ export class Line {
     /** 剛被第幾位鉤過（從 1 算起），還有幾秒不能反過來鉤他 */
     ban = 0;
     shy = 0;
+    /** 有人吊在橋下的井裡：扣成生命繩，放不開也拉不斷 */
+    lock = false;
 }
 
 /** 繩子現在是哪一段：垂著、拉直、繃緊、快斷 */
@@ -119,7 +121,8 @@ export class Grapple {
 
     /** 第 i 位的繩子繃到哪一段。 */
     pull(i: number) {
-        const far = this.lines[i].on ? this.length(i)!.far : 0;
+        const l = this.lines[i], { carts } = this.match, far = l.on ? this.length(i)!.far : 0;
+        if (l.lock && (carts[i].role === Role.DIP || carts[l.to - 1].role === Role.DIP)) return Pull.TAUT; // 一頭吊在橋下
         return far >= TUNE.lineLimit ? Pull.LIMIT : far >= TUNE.lineTight ? Pull.TIGHT : far > TUNE.lineLength ? Pull.TAUT : Pull.SLACK;
     }
 
@@ -206,9 +209,21 @@ export class Grapple {
     /** 被鉤住的第 i 位按了空白鍵：拉著自己的繩子一次全部解開，不必對方同意。 */
     shed(i: number) {
         for (const k of this.rears(i)) {
+            if (this.lines[k].lock) continue;
             this.cut(k);
             this.match.fx(Fx.UNHOOK, i, k);
         }
+    }
+
+    /** 有人下井時，這一條扣成生命繩；人上來了就解開。 */
+    lock(i: number, on: boolean) {
+        const l = this.lines[i], { to } = l;
+        if (on) l.free = l.over = 0;
+        else if (l.lock) {
+            this.cut(i);
+            this.match.fx(Fx.UNHOOK, i, to - 1);
+        }
+        l.lock = on;
     }
 
     /** 和第 i 位有關的繩子全部收掉：掛到崖邊由救援接手、沒了車、復活接上車隊、離開的時候。 */
@@ -224,7 +239,8 @@ export class Grapple {
 
     /** 兩頭都還在開車、都不在別的機關裡，這條繩子才留著。 */
     private valid(i: number) {
-        const { hooks } = this.match, { to, post } = this.lines[i], at = this.gate(i);
+        const { hooks, carts } = this.match, { to, post, lock } = this.lines[i], at = this.gate(i), here = (k: number) => hooks.driving(k) || carts[k].role === Role.DIP;
+        if (lock) return here(i) && here(to - 1);
         if (!hooks.driving(i) || hooks.linked(i)) return false;
         if (post) return !!at;
         return !at && (!to || hooks.driving(to - 1) && hooks.rear(to - 1) < 0 && !this.gate(to - 1));
@@ -256,6 +272,7 @@ export class Grapple {
             if (l.shy > 0 && (l.shy = Math.max(0, l.shy - dt)) === 0) l.ban = 0;
             if (!this.busy(i)) continue;
             if (!this.valid(i)) { this.cut(i); continue; }
+            if (l.lock) { l.age += dt; continue; }
             if (!carts[i].wantPull && !l.free) l.free = pace.wind; // 放開的消息要先傳到大家那裡，才會同時看到鬆開
             else if (l.free && (l.free -= dt) < 1e-6) {
                 const { on, to } = l;
@@ -269,7 +286,7 @@ export class Grapple {
         this.haul(dt);
         for (const i of roster) {
             const l = lines[i];
-            if (!l.on) continue;
+            if (!l.on || l.lock) continue;
             l.over = this.length(i)!.far >= TUNE.lineLimit || l.over >= TUNE.lineTime - pace.wind ? l.over + dt : 0; // 最後一瞬間不再反悔，大家才會看到同一個結果
             if (l.over > TUNE.lineTime - 1e-6) this.snap(i);
         }
@@ -280,7 +297,7 @@ export class Grapple {
         const { match, lines } = this, { carts, roster } = match, sum = carts.map(() => ({ x: 0, z: 0 })), list: { i: number; j: number; x: number; z: number; pull: number }[] = [];
         for (const i of roster) {
             const l = lines[i], c = carts[i];
-            if (!l.on) continue;
+            if (!l.on || l.lock && (c.role === Role.DIP || carts[l.to - 1].role === Role.DIP)) continue; // 吊著人的那一段由 Well 算
             const { x, z, far } = this.length(i)!, over = far - TUNE.lineLength, ux = x / (far || 1), uz = z / (far || 1), q = l.to ? carts[l.to - 1] : null;
             if (over <= 0) continue;
             const apart = ((q ? q.vx : 0) - c.vx) * ux + ((q ? q.vz : 0) - c.vz) * uz, pull = clamp(over * TUNE.linePull + apart * TUNE.lineDamp, 0, q ? TUNE.lineMost : Math.max(0, apart) / dt);

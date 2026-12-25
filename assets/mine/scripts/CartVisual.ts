@@ -246,6 +246,9 @@ export class CartVisual extends Component {
 
     /** 繃緊的繩子正往世界的哪個方向扯，長度是車身歪幾度；DuoMatch 每一幀寫入 */
     tugX = 0;
+    /** 吊在橋下的井裡：盪到多斜（弧度，往右是正的）、車頭往上翹多少 */
+    swung = 0;
+    nose = 0;
     tugZ = 0;
 
     /** 全隊都掉下去時，最後一個人的帽子慢半拍才掉；false 是好好戴著。 */
@@ -337,9 +340,9 @@ export class CartVisual extends Component {
 
     /** 掛在崖邊：車頭翹向繩子、左右晃；被拉起來時甩平。 */
     private dangle(cart: Cart, dt: number) {
-        const hang = cart.role === Role.HANG, k = 1 - Math.exp(-(hang ? 9 : 5) * dt);
-        this.pitch += ((hang ? (cart.hasCart ? 0.62 : 0.2) : 0) - this.pitch) * k;
-        this.bank += ((hang ? Math.sin(this.clock * 5.2) * 0.17 : 0) - this.bank) * k;
+        const hang = cart.role === Role.HANG, dip = cart.role === Role.DIP, k = 1 - Math.exp(-(hang ? 9 : 5) * dt);
+        this.pitch += ((hang ? (cart.hasCart ? 0.62 : 0.2) : dip ? this.nose : 0) - this.pitch) * k;
+        this.bank += ((hang ? Math.sin(this.clock * 5.2) * 0.17 : dip ? this.swung : 0) - this.bank) * k;
         this.rise = 0;
         this.node.setPosition(0, 0, 0);
         Quat.fromEuler(this.rotation, this.pitch * DEG, -this.heading * DEG, this.bank * DEG);
@@ -417,7 +420,7 @@ export class CartVisual extends Component {
         this.blow = ride && cart!.swing > 0 ? BLOW : Math.max(0, this.blow - dt);
         let pose = RIM;
         if (ride) pose = cart!.wantBrake ? HUG : wild ? PANIC : this.layer > 0 || this.topmost ? HAT : REST;
-        else if (role === Role.FLY || role === Role.HANG && !cart!.hasCart || cart && (cart.flip > 0 || cart.bounced > 0 && cart.bouncePower >= 0.7)) pose = PANIC;
+        else if (role === Role.FLY || role === Role.HANG && !cart!.hasCart || role === Role.DIP && this.nose >= 0 || cart && (cart.flip > 0 || cart.bounced > 0 && cart.bouncePower >= 0.7)) pose = PANIC;
         else if (role === Role.FOOT) pose = REST;
         hands.forEach((h, i) => {
             const side = i ? 1 : -1, busy = this.blow > 0 && cart!.swingDir === side, to = !busy ? pose : cart!.swing > 0 ? RAISE : SLAP, k = 1 - Math.exp(-to.rate * dt), beat = to === PANIC ? (0.3 + this.sway * 0.5) : 0;

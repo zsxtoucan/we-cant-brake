@@ -336,7 +336,7 @@ export class DuoHud extends Component {
         this.target(pane, i, x0, x1, h);
         if (touch) return; // 按鈕和搖桿自己看得到
         const grip = work.carrying ? work.pulls(i) : work.busy(i), kind = crew.option(i)?.kind;
-        if (grip ? !cart.grip : kind === 'rescue' || kind === 'board' || kind === 'scoop' || kind === 'call') return paintAct(g, mid, low, pane > 0, grip, clock);
+        if (grip ? !cart.grip : kind === 'rescue' || kind === 'lever' || kind === 'board' || kind === 'scoop' || kind === 'call') return paintAct(g, mid, low, pane > 0, grip, clock);
         if (kind === 'shed' && driving) { // 被人鉤住：按一下空白鍵全部解開。繩子還鬆著就不出來，不擋路
             const pull = Math.max(...grapple.rears(i).map((k) => grapple.pull(k)));
             if (pull > Pull.SLACK) { paintAct(g, mid, low, pane > 0, false, clock); paintHook(g, mid, low + 46, 24, PULLS[pull], true); return; }
@@ -368,7 +368,7 @@ export class DuoHud extends Component {
     private tug(pane: number, i: number, x0: number, x1: number, dt: number) {
         const { match, panels: g } = this, { tie, grapple } = match.rules, line = tie.line(i), at = line.indexOf(i), own = match.carts[i].state, yaw = match.stage.chases[pane].yaw * Math.PI / 180, roped = at >= 0, mates = roped ? [line[at - 1], line[at + 1]] : grapple.mates(i);
         [0, 1, 2].forEach((n) => {
-            const k = pane * 3 + n, j: number | undefined = mates[n], mate = j === undefined ? null : match.carts[j].state, dx = mate ? mate.x - own.x : 0, dz = mate ? mate.z - own.z : 0, over = mate && mate.role !== Role.HANG && own.role !== Role.HANG ? Math.hypot(dx, mate.y - own.y, dz) - (roped ? tie.long(i) : TUNE.lineLength + 2) : -1;
+            const k = pane * 3 + n, j: number | undefined = mates[n], mate = j === undefined ? null : match.carts[j].state, dx = mate ? mate.x - own.x : 0, dz = mate ? mate.z - own.z : 0, over = mate && mate.role !== Role.HANG && own.role !== Role.HANG && mate.role !== Role.DIP && own.role !== Role.DIP ? Math.hypot(dx, mate.y - own.y, dz) - (roped ? tie.long(i) : TUNE.lineLength + 2) : -1;
             const turn = Math.atan2(dx * Math.cos(yaw) + dz * Math.sin(yaw), dx * Math.sin(yaw) - dz * Math.cos(yaw)), pull = this.pulls[k] = Math.max(0, this.pulls[k] - dt * 2.5, over > 0 && Math.abs(turn) > HIDDEN ? clamp(0.35 + over * (roped ? 0.6 : 0.075), 0, 1) : 0);
             if (!mate || pull <= 0) return;
             const ux = Math.sin(turn), uy = Math.cos(turn), x = (x0 + x1) / 2 + ux * Math.min(ROUND[0], (x1 - x0) * 0.19), y = uy * ROUND[1] - 40, r = 13 + 11 * pull; // 分割畫面窄，靠近一點才不會蓋到速度表

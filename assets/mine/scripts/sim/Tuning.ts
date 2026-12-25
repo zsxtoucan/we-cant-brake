@@ -121,6 +121,23 @@ export const TUNE = {
     ringTaut: 8,
     ringTime: 0.35,
 
+    // ---------- 橋下開閘 ----------
+    /** 吊著下井的繩子多長 m；拉桿、護網在井口下面幾公尺；拉桿上下多少以內搆得到、手往旁邊伸得到多遠 */
+    wellRope: 12,
+    wellDepth: 5.5,
+    wellNet: 9.5,
+    wellBand: 1,
+    wellReach: 0.7,
+    /** 左右擺時按著方向鍵的力道 m/s²、每秒消掉多少擺動 */
+    wellPush: 3.6,
+    wellDamp: 0.3,
+    /** 橋上的人被拖向井口的力道 m/s²；往外拉、往下放最快 m/s */
+    wellLoad: 6,
+    wellHoist: 2.6,
+    wellLower: 2.4,
+    /** 掉進護網的人，回到井口前面幾公尺 */
+    wellBack: 17,
+
     // ---------- 碰撞、合車 ----------
     /** 沿接觸方向的靠近速度 m/s：超過 crashSpeed 就撞飛；不到 scrapeSpeed 只是擦到，滑開就好；在兩者之間，或迎頭互撞，才會合車 */
     crashSpeed: 4.3,

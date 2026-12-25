@@ -64,6 +64,9 @@ export interface Duo { s: number; group: number }
 /** 雙鑼門。從門往回 long 公尺、左右超過 side 的兩條發光區各對應一面鑼。 */
 export interface GongGate { s: number; group: number; long: number; side: number; half: number }
 
+/** 橋下開閘。from 是場地的開頭；緩坡從 slope 往下到 lip，井口在 lip 到 end、左右各 half 公尺；拉桿在 side 那一側的井壁上（-1 左、1 右）；門在 gate，屬於第幾組線路。 */
+export interface Shaft { name: string; from: number; slope: number; lip: number; end: number; half: number; side: number; gate: number; group: number }
+
 /** 失控的巨型礦車：有人開過 s0 之後 lead 公尺，它就從 s0 追上來，以 speed m/s 滾到 s1；屬於哪一組線路（踩著踏板時變慢）。 */
 export interface Giant { s0: number; s1: number; lead: number; speed: number; group: number }
 
@@ -102,6 +105,7 @@ export interface Route extends RoadData {
     falls: Fall[];
     duos: Duo[];
     gongs: GongGate[];
+    wells: Shaft[];
     giants: Giant[];
     /** 有幾座天秤橋 */
     scales: number;
@@ -152,6 +156,7 @@ export class Builder implements Route {
     readonly falls: Fall[] = [];
     readonly duos: Duo[] = [];
     readonly gongs: GongGate[] = [];
+    readonly wells: Shaft[] = [];
     readonly giants: Giant[] = [];
     readonly plates: Plate[] = [];
     readonly nets: Net[] = [];
@@ -258,6 +263,7 @@ export class Builder implements Route {
             ...this.falls.filter((f) => f.gather > 0).map((f) => ({ from: f.s0 - f.gather - 2, to: f.s0 + 1, side: 0 })),
             ...this.leashes.map((q) => ({ from: q.from - 2, to: q.start + 1, side: 0 })),
             ...this.gongs.map((g) => ({ from: g.s - g.long - 4, to: g.s + 2, side: 0 })),
+            ...this.wells.map((w) => ({ from: w.from - 4, to: w.gate + 4, side: 0 })),
             ...this.blasts.filter((q) => q.kind !== Harm.ROLLER).map((q) => ({ from: q.s - q.long - 5, to: q.s + q.long + 7, side: 0 })), // 定時的機關：要閃已經夠忙了，不再疊上懸崖
             ...this.sweepers.map((q) => ({ from: q.s - q.long - 4, to: q.s + q.long + 8, side: 0 })),
             ...this.currents.filter((c) => c.kind === Flow.SPIN || c.side !== 0).map((c) => ({ from: c.s0 - 1, to: c.s1 + 6, side: c.kind === Flow.SPIN ? 0 : Math.sign(c.side) })),
@@ -451,6 +457,21 @@ export class Builder implements Route {
         const s = this.zero + at, group = this.group(1e5), half = this.wide / 2;
         this.gongs.push({ s, group, long, side, half });
         this.block(Prop.SHUTTER, s, 0, half + 0.5, 4.5, 0.4, { power: group });
+    }
+
+    /** 橋下開閘：plaza 公尺的煞車區，中間是往下的緩坡和井口，兩側的橋面繞得過去，盡頭是要拉下拉桿才開的門。 */
+    well(name: string, plaza: number, side: number) {
+        const from = this.s, half = 3.8, edge = this.wide / 2, drop = 0.7, left: Lane = { from: [-edge, -half], to: [-edge, -half], right: LOW }, right: Lane = { from: [half, edge], to: [half, edge], left: LOW };
+        this.run(plaza);
+        const slope = this.s;
+        this.lanes(4, {}, left, { from: [-half, half], to: [-half, half], h1: -drop, left: NONE, right: NONE }, right);
+        const lip = this.s;
+        this.lanes(7, {}, left, right);
+        const end = this.s;
+        this.run(9);
+        const gate = this.s, group = this.group(1e5);
+        this.block(Prop.SHUTTER, gate, 0, edge + 0.5, 4.5, 0.4, { power: group });
+        this.wells.push({ name, from, slope, lip, end, half, side, gate, group });
     }
 
     /** 之後的路不會崩了。 */

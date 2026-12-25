@@ -44,6 +44,7 @@ const segmentOf = ({ route, stop }: Place) => ROUTES[route].segments.findIndex((
 const areaOf = (p: Place) => (ROUTES[p.route] === TRIAL ? -1 : ROUTE.areas.filter((q) => q.s <= ROUTE.segments[segmentOf(p)].s + 1).length - 1);
 const startName = (place: number) => {
     const p = PLACES[place], route = ROUTES[p.route], stop = route.stops[p.stop], k = segmentOf(p);
+    if (route.wells.some((w) => stop.name === w.name)) return `${stop.s} m　${stop.name}`;
     if (route.gongs.some((g) => stop.s < g.s && stop.s >= g.s - g.long - 14)) return `${stop.s} m　${stop.name}`;
     return `第 ${k + 1} 段　${route.segments[k].name}`;
 };
@@ -254,8 +255,8 @@ export class Lobby extends Component {
         this.nameBox.string = platform.name || `礦工${10 + Math.floor(Math.random() * 90)}`;
         this.codeBox.string = readCode(platform.invited);
         this.reached = this.match.practice.stop = lastTrip();
-        if (platform.gongPractice && !platform.invited && !seat?.reload) {
-            const stop = TRIAL.stops.findIndex((q) => q.name === '雙鑼開門');
+        if (platform.drill && !platform.invited && !seat?.reload) {
+            const stop = TRIAL.stops.findIndex((q) => q.name === platform.drill);
             if (stop >= 0) {
                 Object.assign(this.match.practice, { route: ROUTES.indexOf(TRIAL), stop });
                 this.setup = true;

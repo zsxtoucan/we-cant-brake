@@ -104,12 +104,12 @@ export class Hooks {
         r.to = r.strain = r.age = 0;
     }
 
-    /** 第 i 位前後兩節都解開，丟出去的連接繩也一起收掉：掉下去、車解體、離開的時候。 */
-    drop(i: number) {
+    /** 第 i 位前後兩節都解開，丟出去的連接繩也一起收掉：掉下去、車解體、離開的時候。roped 是連接繩還吊著他，留著。 */
+    drop(i: number, roped = false) {
         const k = this.rear(i);
         this.part(i);
         if (k >= 0) this.part(k);
-        this.match.grapple.drop(i);
+        if (!roped) this.match.grapple.drop(i);
     }
 
     /**

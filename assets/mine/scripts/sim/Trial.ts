@@ -72,10 +72,11 @@ export function trial(b: Builder) {
     b.run(20, { wide: 26 });
     b.close();
 
-    b.segment('全員開橋');
-    b.winch('全員開橋', 34, 14, 9);
-    b.wide = 20;
-    b.run(66);
+    b.segment('橋下開閘');
+    b.wide = 22;
+    b.stop(8, '橋下開閘');
+    b.well('橋下開閘', 30, -1);
+    b.run(64, { wide: 20 });
     b.depot(62, 7);
     b.stop(100, '終點');
 }

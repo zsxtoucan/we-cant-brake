@@ -28,13 +28,15 @@ export function narrate(game: Audience, { type, a, b, p, q }: GameEvent) {
         case Fx.JOIN: note(p ? `迎頭合車　靠近 ${kmh(q)} km/h` : '合車'); break;
         case Fx.PART: note(p ? `鬆鉤　${name(p - 1)} 按的` : '自動鬆鉤'); break;
         case Fx.GONG: note(p ? `${name(a)} 拉緊${p < 0 ? '左' : '右'}鑼` : `${name(a)}、${name(b)} 一起拉開門`); break;
+        case Fx.CLASPED: note(`下井　${name(b)} 吊著 ${name(a)}`); break;
+        case Fx.LEVER: note(`開閘　${name(a)} 拉下拉桿${b < 0 ? '' : `，${name(b)} 吊著`}`); break;
         case Fx.SNAP: note(`拉扯分離　${TUNE.tugTime} 秒`); break;
         case Fx.BONK: note(`撞上路障　${kmh(q)} km/h`); break;
         case Fx.WRECK: note(`車子解體　當時 ${kmh(q)} km/h`); break;
         case Fx.HANG: note(`掛在崖邊　${name(a)}`); break;
         case Fx.PLUNGE: note(`掉進深谷　${name(a)}`); break;
         case Fx.YANK: note(`繩子一扯　${p.toFixed(1)} m/s`); break;
-        case Fx.SAVED: case Fx.FISHED: note(`救援　${name(a)} ${type === Fx.SAVED ? '拉起' : '撈起'} ${name(b)}　剩 ${q.toFixed(1)} 秒`); break;
+        case Fx.SAVED: case Fx.FISHED: note(`救援　${name(a)} ${type === Fx.SAVED ? '拉起' : '撈起'} ${name(b)}${q ? `　剩 ${q.toFixed(1)} 秒` : ''}`); break;
         case Fx.NET: note(`護網　${name(a)} 彈回路上`); break;
         case Fx.SLIP: note(`手滑　${name(a)}${b < 0 ? '' : ` 到 ${name(b)} 頭上`}`); break;
         case Fx.ROPED: note(`換人載　${name(a)} 到 ${name(b)} 頭上`); break;

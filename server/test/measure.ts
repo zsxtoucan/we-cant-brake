@@ -10,7 +10,7 @@ const range = (n: number) => Array.from({ length: n }, (_, i) => i);
 export const quantile = (list: number[], q: number) => { const s = [...list].sort((a, b) => a - b); return s.length ? s[Math.min(s.length - 1, Math.floor(s.length * q))] : 0; };
 /** 撞擊、合車、拉人、上下車大家應該同時看到；丟鉤子的起手是按下就播，別人最快也要等消息送到，所以分開看 */
 const IMPACT = new Set([Fx.CRASH, Fx.SWIPE, Fx.JOIN, Fx.SNAP, Fx.PART, Fx.WRECK, Fx.HANG, Fx.PLUNGE, Fx.SAVED, Fx.RESET, Fx.GRAB, Fx.BOARD, Fx.SCOOP, Fx.JUMP, Fx.CALL, Fx.SWEPT, Fx.BRIDGE, Fx.SAIL, Fx.SHIFT, Fx.SLIDE, Fx.DOCK,
-    Fx.HOOK, Fx.UNHOOK, Fx.SNAPPED, Fx.BLAST, Fx.RELAY, Fx.CROSSED, Fx.SHUT, Fx.WRONG, Fx.TIED, Fx.CRUMBLE, Fx.CRACK, Fx.BREAK, Fx.GIANT, Fx.ROLLED, Fx.READY, Fx.SUNK, Fx.OPENED, Fx.SLIP, Fx.ROPED, Fx.KNOCK, Fx.CLASP, Fx.REJOIN, Fx.FLUNG, Fx.LEASH, Fx.FREED, Fx.NET, Fx.GONG]), DIRECT = new Set([Fx.THROW]);
+    Fx.HOOK, Fx.UNHOOK, Fx.SNAPPED, Fx.CLASPED, Fx.LEVER, Fx.BLAST, Fx.RELAY, Fx.CROSSED, Fx.SHUT, Fx.WRONG, Fx.TIED, Fx.CRUMBLE, Fx.CRACK, Fx.BREAK, Fx.GIANT, Fx.ROLLED, Fx.READY, Fx.SUNK, Fx.OPENED, Fx.SLIP, Fx.ROPED, Fx.KNOCK, Fx.CLASP, Fx.REJOIN, Fx.FLUNG, Fx.LEASH, Fx.FREED, Fx.NET, Fx.GONG]), DIRECT = new Set([Fx.THROW]);
 /** 各場輪流從這幾段的開頭出發，八個礦區、每一種路況與機關都會測到；每種線路從不同的地方輪起 */
 const STARTS = [1, 18, 9, 27, 40, 4, 34, 46, 13, 28, 37, 11, 20, 32, 17, 23].map((k) => ROUTE.stops.findIndex((s) => s.name === (k > 1 ? `第 ${k - 1} 段` : '起點')));
 
@@ -185,6 +185,31 @@ export function revive(name: string, line: Line, games: number, seed: number) {
     }
     const all = times.length + alone.length, row = { p95: quantile(diffs, 0.95), swing95: quantile(swings, 0.95), hit95: quantile(times, 0.95), alone: alone.length / Math.max(1, all), kinds: seen.size };
     console.log(`復活，${name}（4 人）：位置差 95% ${row.p95.toFixed(1)} cm、99% ${quantile(diffs, 0.99).toFixed(1)} cm；頭上的人晃動差 95% ${row.swing95.toFixed(1)} cm、99% ${quantile(swings, 0.99).toFixed(1)} cm；比對 ${all} 件（${Array.from(seen, ([k, n]) => `${fxName(k)} ${n}`).join('、')}），時間差 95% ${row.hit95.toFixed(0)} ms，只有一邊看到 ${alone.length} 件${alone.length ? `（${Array.from(new Set(alone)).join('、')}）` : ''}`);
+    return row;
+}
+
+/** 橋下開閘：從井口前面出發，一個人下去、一個人在上面拉，其他人在後面等。比對下井的人的位置，以及扣上、拉下拉桿、掉進護網、拉回來每一件事。 */
+export function wells(name: string, line: Line, players: number, games: number, seed: number) {
+    const diffs: number[] = [], low: number[] = [], times: number[] = [], alone: string[] = [], seen = new Map<Fx, number>(), list = [Fx.CLASPED, Fx.LEVER, Fx.SAVED, Fx.NET, Fx.HOOK, Fx.UNHOOK], stops = ROUTES[1].stops, stop = stops.findIndex((s) => s.name === ROUTES[1].wells[0].name);
+    for (let g = 0; g < games; g++) {
+        const w = setup(Array<Line>(players).fill(line), seed + g * 13, [], stop, 1), rnd = dice(seed + g), clumsy = rnd() < 0.4; // 有幾場上面的人會忘記踩煞車，一起滑下去
+        w.hands = w.hands.map((_, i) => { const bot = new Bot(i, [0, -0.5, 0.5, 0.2, -0.2, 0.8][i], 14); let lazy = 0; return (p, now) => { const d = bot.think(p.match, 1 / 60), held = p.match.wells[0].dips.some((q) => q.mode); if (clumsy && held && i && !lazy) lazy = now + 4500; return now < lazy ? { ...d, y: 0, x: 0, brake: false } : d; }; });
+        const from = w.now;
+        w.run(24000);
+        for (const c of compare(w, from)) diffs.push(c.d * 100);
+        for (const c of compare(w, from + 4000, from + 12000)) low.push(c.d * 100);
+        for (const played of w.played.slice(1)) {
+            const rest = [...played];
+            for (const e of w.played[0]) {
+                if (list.indexOf(e.event.type) < 0 || e.t < from || e.t > w.now - 1500) continue;
+                const j = rest.findIndex((o) => idOf(o.event) === idOf(e.event) && Math.abs(o.t - e.t) < 500);
+                seen.set(e.event.type, (seen.get(e.event.type) ?? 0) + 1);
+                if (j < 0) alone.push(fxName(e.event.type)); else { times.push(Math.abs(rest[j].t - e.t)); rest.splice(j, 1); }
+            }
+        }
+    }
+    const all = times.length + alone.length, row = { p95: quantile(diffs, 0.95), low: quantile(low, 0.95), late: quantile(times, 0.95), alone: alone.length / Math.max(1, all), levers: seen.get(Fx.LEVER) ?? 0, nets: seen.get(Fx.NET) ?? 0 };
+    console.log(`橋下開閘，${name}（${players} 人）：位置差 95% ${row.p95.toFixed(1)} cm、下井那段 ${row.low.toFixed(1)} cm、99% ${quantile(diffs, 0.99).toFixed(1)} cm；比對 ${all} 件（${Array.from(seen, ([k, n]) => `${fxName(k)} ${n}`).join('、')}），時間差 95% ${row.late.toFixed(0)} ms，只有一邊看到 ${alone.length} 件 ${Array.from(new Set(alone)).join('、')}`);
     return row;
 }
 

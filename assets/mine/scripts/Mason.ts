@@ -42,6 +42,46 @@ export function gongFace(work: Carpenter) {
     }
 }
 
+/**
+ * 橋下開閘的井架。原點在井口邊緣正中間，-Z 是前進的方向；half 是井口的一半寬、long 是多長、net 是護網多深、lever 是拉桿多深、side 是拉桿在哪一側。
+ * 靠近玩家那一面空著，吊下去的人的鏡頭才看得到裡面。
+ */
+export function wellFrame(work: Carpenter, half: number, long: number, net: number, lever: number, side: number, ahead: number) {
+    const { wood, steel, paint } = work.frame, dark = { col: work.under };
+    for (const x of [-half - 0.2, half + 0.2]) {
+        for (const z of [0.1, -long - 0.1]) work.bar(wood, [x, -0.2, z], [x, -net - 1.6, z], 0.4, 0.4);
+        for (const y of [-0.9, -3, -7.9, -net - 0.5]) work.bar(wood, [x, y, 0], [x, y, -long], 0.24, 0.34, dark);
+    }
+    for (const y of [-0.9, -7.9, -net - 0.5]) work.bar(wood, [-half - 0.2, y, -long - 0.1], [half + 0.2, y, -long - 0.1], 0.24, 0.34, dark);
+    // 井口的滾筒：繩子從這裡垂下去
+    work.bar(steel, [-half + 0.1, -0.16, -0.08], [half - 0.1, -0.16, -0.08], 0.3, 0.3, { col: STEEL, round: 0.12 });
+    for (const x of [-half + 0.25, half - 0.25]) work.bar(paint, [x - 0.12, -0.16, -0.08], [x + 0.12, -0.16, -0.08], 0.44, 0.44, { col: CORAL, round: 0.16 });
+    const line = (z: number): Line => ({ at: [0, 0, z], f: [0, 0, -1], r: [1, 0, 0], u: [0, 1, 0] }), lines: Line[] = [];
+    for (let z = 0.6; z > -long - 1; z -= 1.3) lines.push(line(z));
+    work.net(lines, half + 0.7, -net + 0.3);
+    // 拉桿後面的牆與底座
+    const x = side * (half + 0.16);
+    for (let k = 0; k < 5; k++) work.bar(wood, [x, -lever - 1.35 + k * 0.62, 0.05], [x, -lever - 1.35 + k * 0.62, -long], 0.2, 0.58, { round: 0.05 });
+    work.bar(steel, [side * (half - 0.04), -lever - 0.75, -ahead], [side * (half - 0.04), -lever + 0.75, -ahead], 0.2, 0.95, { up: [side, 0, 0], col: DARK, round: 0.06 });
+    work.bar(paint, [side * (half - 0.12), -lever - 0.3, -ahead], [side * (half - 0.12), -lever + 0.3, -ahead], 0.16, 0.6, { up: [side, 0, 0], col: CREAM, round: 0.06 });
+}
+
+/** 拉桿的把手：從軸心往上伸。 */
+export function leverArm(work: Carpenter) {
+    work.bar(work.frame.steel, [0, 0, 0], [0, 1.05, 0], 0.16, 0.16, { col: STEEL });
+    work.bar(work.frame.paint, [0, 0.72, 0], [0, 1.2, 0], 0.27, 0.27, { col: CORAL, round: 0.1 });
+}
+
+/** 井後面的深度牌：從上到下就是井裡的高低。tall 是牌面多高，中心在原點，朝 +Z；mark 是拉桿的高度，side 是拉桿在哪一側。 */
+export function depthBoard(work: Carpenter, wide: number, tall: number, mark: number, side: number, legs: number) {
+    const g = work.frame.paint, put = (x0: number, x1: number, y: number, high: number, z: number, col: Vec, round = 0.04) => work.bar(g, [x0, y, z], [x1, y, z], 0.08, high, { col, edge: col, round });
+    for (const x of [-wide * 0.36, wide * 0.36]) work.bar(work.frame.wood, [x, -legs, -0.12], [x, tall / 2, -0.12], 0.26, 0.26);
+    put(-wide / 2, wide / 2, 0, tall, 0, CREAM, 0.03);
+    put(-wide / 2 + 0.12, wide / 2 - 0.12, 0, tall - 0.24, 0.03, DARK, 0.03);
+    for (let k = 0; k < 5; k++) put(-wide / 2 + 0.3 + k * (wide - 0.6) / 5, -wide / 2 + 0.3 + (k + 0.8) * (wide - 0.6) / 5, -tall / 2 + 0.26 + (k % 2) * 0.06, 0.07, 0.07, STEEL, 0.02); // 最底下是護網
+    put(side > 0 ? wide / 2 - 0.42 : -wide / 2 + 0.2, side > 0 ? wide / 2 - 0.2 : -wide / 2 + 0.42, mark, 0.34, 0.09, CORAL);
+}
+
 /** 石拱：兩側粗柱，上面的石塊排成半圓。l、r 是柱子的中心，回傳兩盞燈籠掛的位置。 */
 export function vault(work: Carpenter, at: Line, l: number, r: number, deep: number, col: Vec): Vec[] {
     const g = work.frame.stone, { dice } = work, half = (r - l) / 2, mid = (l + r) / 2, base = 4.4, rise = Math.min(6.2, half * 0.55), n = 9, tone = () => shade(col, dice.range(0.82, 1.05)), hang: Vec[] = [];

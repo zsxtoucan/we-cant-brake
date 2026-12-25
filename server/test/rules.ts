@@ -70,7 +70,7 @@ class Stage {
             check(`${i} 跑到 ${at.s.toFixed(0)} 公尺旁邊 ${at.d.toFixed(0)} 公尺、低 ${(at.y - c.y).toFixed(0)} 公尺的地方`, c.role === Role.FLY || match.work.carrying || !roster.some((j) => match.carts[j].role === Role.DRIVE) || Math.abs(at.d) < 45 && c.y > at.y - 25);
             if (c.role !== Role.RIDE) return;
             const { host, seat } = match.crew.men[i], h = match.carts[host];
-            check(`${i} 坐在沒有車的 ${host} 頭上`, h.role === Role.HANG || h.hasCart && (h.role === Role.DRIVE || h.role === Role.FLY && match.crew.men[host].keepsCart)); // 掛著的駕駛車掉了，暫時沒有人能載，就先一起等
+            check(`${i} 坐在沒有車的 ${host} 頭上`, h.role === Role.HANG || h.role === Role.DIP || h.hasCart && (h.role === Role.DRIVE || h.role === Role.FLY && match.crew.men[host].keepsCart)); // 掛著的駕駛車掉了，暫時沒有人能載，就先一起等
             check(`${i} 和別人坐在同一層`, !roster.some((j) => j !== i && match.carts[j].role === Role.RIDE && match.crew.men[j].host === host && match.crew.men[j].seat === seat));
         });
         return this;
@@ -1461,6 +1461,143 @@ const CASES: Record<string, () => string | void> = {
             }
             check(`${n} 人練習拉得開（${match.roster.map((i) => `${match.spots[i].s.toFixed(0)}/${match.spots[i].d.toFixed(1)}`).join(' ')}，${JSON.stringify(game.lights)}，${took.toFixed(0)} 秒）`, game.lights.open);
         }
+    },
+
+    橋下開閘要一上一下() {
+        const { name, lip, slope, from, gate, group, side } = TRIAL.wells[0], stop = TRIAL.stops.findIndex((q) => q.name === name), start = (...more: [number, number][]) => onTrial([slope - 1.2, 0], [slope - 6.4, 0], ...more);
+        /** 橋上的第 i 位用煞車與前後，把吊著的人放到 deep 公尺深 */
+        const hold = (g: Stage, i: number, deep: number): Partial<Drive> => { const off = g.match.wells[0].reach(i) - deep; return off > 0.3 ? { y: -Math.min(0.6, off) } : { brake: off > -0.3 }; };
+        const lower = (g: Stage) => {
+            g.step((i) => ({ punch: i === 1 ? 1 : 0, pull: i === 1 })).run(0.5, (i) => ({ pull: i === 1, brake: true }));
+            check('後面的人鉤住前面的人', g.match.grapple.front(1) === 0);
+            g.until('滑下井口就扣住', () => g.count(Fx.CLASPED), 4, (i) => i ? { pull: i === 1, brake: true } : { y: 0.5 });
+            return g;
+        };
+        const g = lower(start()), { match } = g, [game] = match.wells, d = game.dips[0], shut = () => !match.course.live[group] && !game.open;
+        g.run(2.5, (i) => i ? hold(g, 1, 5.5) : {});
+        check(`吊在橋下 ${d.deep.toFixed(1)} 公尺，放開按鍵也不會掉`, match.carts[0].role === Role.DIP && Math.abs(d.deep - 5.5) < 0.6 && match.grapple.lines[1].lock);
+        g.step((i) => ({ act: !i, ...(i ? hold(g, 1, 5.5) : {}) })).run(1, (i) => i ? hold(g, 1, 5.5) : {});
+        check('還沒盪到旁邊，按了也沒有用；繩子解不開', shut() && match.grapple.front(1) === 0);
+        let far = 0;
+        g.run(4, (i) => { far = Math.max(far, d.x * side); return i ? hold(g, 1, 5.5) : { x: side }; });
+        check(`一直往拉桿那邊按只盪到 ${far.toFixed(1)}，搆不到`, shut() && !game.handy(0) && far > 0.8);
+        // 橋上的人往前、往後，他就下降、上升
+        g.run(2, (i) => i ? hold(g, 1, 8) : {});
+        const low = d.deep;
+        g.run(3, (i) => i ? hold(g, 1, 3) : {});
+        check(`靠近井口就放低（${low.toFixed(1)}），遠離就拉高（${d.deep.toFixed(1)}）`, low > 7.4 && d.deep < 3.6);
+        g.run(2, (i) => i ? hold(g, 1, 5.5) : {});
+        const snap = new Float32Array(match.size), copy = new Match(TRIAL), pump = (i: number, m: Match): Partial<Drive> => i ? i > 1 ? {} : hold({ match: m } as Stage, 1, 5.5) : { x: Math.sign(m.wells[0].dips[0].drift || -1), act: m.wells[0].handy(0) && m.carts[0].reach <= 0 };
+        match.save(snap);
+        copy.load(snap);
+        for (let k = 0; k < 480 && !copy.wells[0].open; k++) copy.step(range(SEATS).map((i) => ({ ...IDLE, yaw: copy.spots[i].yaw, ...pump(i, copy) })));
+        check('吊到一半重新連線的人，接著開得了', copy.wells[0].open);
+        const took = g.until('左右盪過去按一下，門就開', () => !shut(), 8, (i) => pump(i, match));
+        check('記得是誰拉的、誰吊著他', g.log.some((e) => e.type === Fx.LEVER && e.a === 0 && e.b === 1));
+        const back = g.until('往後開就把他拉回橋上', () => g.count(Fx.SAVED), 6, (i) => i ? { y: -0.7 } : {});
+        g.run(1.2);
+        check('回到橋上，車還在，繩子也收掉了', match.carts[0].role === Role.DRIVE && match.carts[0].hasCart && match.carts[0].grounded && match.grapple.lines.every((l) => !l.on && !l.lock) && game.dips.every((q) => !q.mode) && match.spots[0].s < lip);
+        check('門一直開著；還沒全員過門，不算通過', match.course.live[group] && match.shared === stop);
+        match.restart();
+        check('回存點重試，門還是開著', game.open && match.course.live[group]);
+        match.begin([0, 1], stop);
+        check('重玩這一站，門關回去', shut());
+        match.begin([0, 1], stop + 1 > match.last ? match.last : stop + 1);
+        check('從後面開始，門本來就開著', game.open);
+        // 一個人、兩個人各站一邊、一直按著，都開不了
+        const solo = start();
+        solo.until('沒有人拉著就掉進護網', () => solo.count(Fx.NET), 5, (i) => i ? { brake: true } : { y: 0.5, act: true });
+        solo.run(2.5, (i) => i ? { brake: true } : {});
+        const c = solo.match.carts[0];
+        check(`彈回井口前面（${solo.match.spots[0].s.toFixed(0)}），車還在，門沒開`, c.role === Role.DRIVE && c.hasCart && c.grounded && solo.match.spots[0].s > from - 4 && solo.match.spots[0].s < slope && !solo.match.wells[0].open);
+        const sides = onTrial([gate - 3, -7], [gate - 3, 7]);
+        sides.run(3, () => ({ act: true, brake: true }));
+        check('站在門前兩側一直按，開不了', !sides.match.wells[0].open);
+        return `開門 ${took.toFixed(1)} 秒、拉回 ${back.toFixed(1)} 秒`;
+    },
+
+    橋下開閘出了差錯() {
+        const { lip, slope, from, name } = TRIAL.wells[0];
+        const down = (...more: [number, number][]) => { const g = onTrial([slope - 1.2, 0], [slope - 6.4, 0], ...more); g.step((i) => ({ punch: i === 1 ? 1 : 0, pull: i === 1 })).run(0.5, (i) => ({ pull: i === 1, brake: true })); g.until('扣住', () => g.count(Fx.CLASPED), 4, (i) => i ? { brake: true, pull: i === 1 } : { y: 0.5 }); return g; };
+        const home = (g: Stage, i: number) => g.match.carts[i].role === Role.DRIVE && g.match.carts[i].hasCart && g.match.carts[i].grounded && g.match.spots[i].s > from - 6 && g.match.spots[i].s < slope;
+        const slack = (g: Stage) => g.match.grapple.lines.every((l) => !l.on && !l.lock) && g.match.wells[0].dips.every((d) => !d.mode && !d.deep && !d.x);
+        // 橋上的人不踩煞車：慢慢被拖向井口，最後兩個人一起掉進護網
+        const both = down();
+        const slide = both.until('不踩煞車會一起滑下去', () => both.count(Fx.NET) > 1, 14);
+        check(`有時間反應（${slide.toFixed(1)} 秒）`, slide > 2.5);
+        both.run(3);
+        check('兩個人都回到井口前面', home(both, 0) && home(both, 1) && slack(both));
+        // 快滑下去了才踩煞車：停得住
+        const late = down();
+        late.run(1.2).run(2, () => ({ brake: true }));
+        check(`晚一點踩煞車也停得住（離井口 ${(lip - late.match.spots[1].s).toFixed(1)}）`, late.match.carts[0].role === Role.DIP && late.match.carts[1].speed < 0.3);
+        // 吊到一半有人離開
+        const gone = down();
+        gone.run(1.5, () => ({ brake: true }));
+        gone.match.leave(1);
+        gone.until('上面的人離線，下面的人掉進護網', () => gone.count(Fx.NET), 3);
+        gone.run(3);
+        check('自己回到橋上', home(gone, 0) && slack(gone));
+        const left = down();
+        left.run(1.5, () => ({ brake: true }));
+        left.match.leave(0);
+        left.run(0.5, (i) => i ? { y: -0.6 } : {});
+        check('下面的人離線，上面的人馬上自由', slack(left) && left.match.carts[1].speed > 2);
+        // 吊著的人不能被換人、搶走；第三個人幫忙拉會比較快
+        const speed = (n: number) => { const g = down(...([[slope - 12, 0]] as [number, number][]).slice(0, n)); g.run(1.5, () => ({ brake: true })); if (n) { g.step((i) => ({ punch: i === 2 ? 1 : 0, pull: i > 0, brake: true })).run(0.5, () => ({ pull: true, brake: true })); check('第三個人鉤住第二個人，一起扣成生命繩', g.match.grapple.lines[2].lock); } return g.until('拉得回來', () => g.count(Fx.SAVED), 9, (i) => i ? { y: -0.8 } : {}); };
+        const [one, two] = [speed(0), speed(1)];
+        check(`多一個人幫忙拉得比較快（${one.toFixed(1)}、${two.toFixed(1)} 秒）`, two < one - 0.2);
+        // 頭上載著人下井
+        const ride = onTrial([slope - 1.2, 0], [slope - 6.4, 0], [slope - 1, 2]);
+        ride.match.crew.wreck(2, 20);
+        ride.until('解體的人坐到他頭上', () => ride.match.carts[2].role === Role.RIDE && ride.match.crew.men[2].host === 0, 2, () => ({ brake: true }));
+        ride.step((i) => ({ punch: i === 1 ? 1 : 0, pull: i === 1, brake: true })).run(0.5, () => ({ pull: true, brake: true }));
+        ride.until('載著人一起下去', () => ride.count(Fx.CLASPED), 4, (i) => i ? { brake: true, pull: true } : { y: 0.5 });
+        ride.run(1, () => ({ brake: true }));
+        check('乘客跟著他吊在橋下', ride.match.carts[2].role === Role.RIDE && ride.match.carts[2].y < ride.match.wells[0].brink - 1);
+        ride.until('一起拉回來', () => ride.count(Fx.SAVED), 9, (i) => i === 1 ? { y: -0.8 } : {});
+        ride.run(1.5);
+        check('回到橋上還坐在頭上', ride.match.carts[2].role === Role.RIDE && home(ride, 0));
+        // 掉下去、彈上來、亂按，都不會卡在橋底
+        for (let n = 2; n <= SEATS; n++) for (const seed of [1, 2]) {
+            const rnd = dice(n * 100 + seed), g = new Stage(n, TRIAL.stops.findIndex((q) => q.name === name), TRIAL), hands = range(SEATS).map((): Partial<Drive> => ({}));
+            const deep = range(SEATS).map(() => 0);
+            for (let k = 0; k < 60 * 40; k++) {
+                if (k % 20 === 0) for (const i of g.match.roster) hands[i] = { x: rnd() * 2 - 1, y: rnd() * 1.6 - 0.6, brake: rnd() < 0.2, pull: rnd() < 0.8, punch: rnd() < 0.3 ? (rnd() < 0.5 ? -1 : 1) : 0, act: rnd() < 0.2 };
+                g.step((i) => (k % 20 ? { ...hands[i], punch: 0, act: false } : hands[i]));
+                for (const i of g.match.roster) { const { mode } = g.match.wells[0].dips[i]; deep[i] = mode > 1 ? deep[i] + DT : 0; check(`${n} 人亂按：${i} 在護網裡待了 ${deep[i].toFixed(1)} 秒`, deep[i] < 4); check('井裡的狀態和角色一致', (mode > 0) === (g.match.carts[i].role === Role.DIP)); }
+            }
+        }
+    },
+
+    橋下開閘單機等玩家一起() {
+        const { name, lip, slope } = TRIAL.wells[0], said: string[] = [];
+        for (let n = 2; n <= SEATS; n++) for (const diver of [true, false]) {
+            const practice = new Practice();
+            practice.route = ROUTES.indexOf(TRIAL);
+            practice.start(n, TRIAL.stops.findIndex((p) => p.name === name));
+            const { match } = practice, [game] = match.wells, saw = { net: 0 };
+            let t = 0;
+            const play = (seconds: number, ok: () => unknown, hand: () => Partial<Drive>) => { for (let k = 0; k < seconds * 60 && !ok(); k++, t += DT) { const yaw = match.spots[0].yaw; practice.frame(0, DT, () => ({ ...IDLE, yaw, ...hand() })); saw.net += match.events.filter((e) => e.type === Fx.NET).length; } return !!ok(); };
+            const go = (s: number, d: number): Partial<Drive> => { const at = match.spots[0], ds = s - at.s, dd = d - at.d, away = Math.hypot(ds, dd) || 1, v = match.carts[0].speed; return { x: dd / away * Math.min(0.6, away * 0.3), y: ds / away * Math.min(0.6, away * 0.3), brake: v > Math.max(1, away) || away < 0.4 }; };
+            play(10, () => false, () => ({}));
+            check(`${n} 人練習：玩家還沒動，門不會自己開`, !game.open);
+            if (diver) {
+                check(`${n} 人練習：玩家到井口，隊友會來鉤住他`, play(12, () => match.grapple.rears(0).length, () => go(slope - 1.2, 0)));
+                check(`${n} 人練習：滑下去就吊住`, play(4, () => game.dips[0].mode, () => ({ y: 0.5 })));
+                check(`${n} 人練習：玩家自己盪過去拉（${game.dips[0].deep.toFixed(1)}）`, play(14, () => game.open, () => ({ x: game.level(0) ? Math.sign(game.dips[0].drift || -1) : 0, act: game.handy(0) && match.carts[0].reach <= 0 })));
+                check(`${n} 人練習：隊友把玩家拉回來`, play(6, () => !game.dips[0].mode, () => ({})));
+            } else {
+                check(`${n} 人練習：玩家到隊友後面鉤住他`, play(12, () => match.grapple.front(0) >= 0, () => { const near = Math.abs(match.spots[0].s - (slope - 6.4)) < 1 && Math.abs(match.spots[0].d) < 1 && match.carts[0].speed < 1; return near ? { punch: match.grapple.ready(0) ? 1 : 0, pull: true, brake: true } : go(slope - 6.4, 0); }));
+                const keep = (deep: number) => { const off = game.reach(0) - deep; return { pull: true, ...(off > 0.3 ? { y: -Math.min(0.6, off) } : { brake: off > -0.3 }) }; };
+                check(`${n} 人練習：玩家控制高低，隊友去拉`, play(16, () => game.open, () => game.dips[1].mode ? keep(5.5) : { pull: true, brake: true }));
+                check(`${n} 人練習：玩家把隊友拉回來`, play(7, () => !game.dips[1].mode, () => ({ y: -0.7 })));
+            }
+            check(`${n} 人練習：沒有人掉進護網`, !saw.net);
+            check(`${n} 人練習：大家都過得去`, play(40, () => match.shared === match.last || match.roster.every((i) => match.spots[i].s > lip + 30), () => { const at = match.spots[0]; return at.s > lip - 14 && at.s < slope - 4 && Math.abs(at.d) < 5 ? go(slope - 6, 7.4) : { y: 0.8, x: Math.max(-0.6, Math.min(0.6, ((at.s < lip + 9 ? 7.4 : 0) - at.d) * 0.2)) }; }));
+            said.push(`${n}${diver ? '下' : '上'} ${t.toFixed(0)}`);
+        }
+        return said.join('、') + ' 秒';
     },
 
     試玩路線大家都走得完() {

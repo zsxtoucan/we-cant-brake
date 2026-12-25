@@ -18,7 +18,7 @@ export function gapAhead(match: Match, i: number) {
 /** 從後面追上來的東西離車尾還有幾公尺：巨型礦車，或正在崩的路；沒有就是 Infinity。 */
 export function chaser(match: Match, i: number) {
     const { route, course, spots, carts } = match, { s } = spots[i], { role } = carts[i];
-    if (role === Role.HANG || role === Role.FLY) return Infinity;
+    if (role === Role.HANG || role === Role.FLY || role === Role.DIP) return Infinity;
     for (const [k, q] of route.giants.entries()) {
         const at = match.giant(k);
         if (at >= 0 && s > at - 1 && s < q.s1 + 6) return Math.max(0, s - at - TUNE.giantLong);

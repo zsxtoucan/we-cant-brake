@@ -33,6 +33,8 @@ const UNSEEN = 1 << Prop.WALL | 1 << Prop.SPRING;
 const SINK = 0.3, SINK_OVER = 0.3, SHAKE = 0.09;
 /** 突然加速時車子往前衝、鏡頭來不及跟，急煞時整台車撲過來：和鏡頭速度差 1 m/s 時差幾公尺、最多差幾公尺、鏡頭多快跟上 */
 const LAG = 0.4, LAG_MOST = 1.6, LAG_RATE = 1.8;
+/** 吊在橋下的時候，鏡頭至少比橋面低幾公尺 */
+const BELOW = 1.5;
 const DEG = 180 / Math.PI;
 
 /** 那一點看得到東西嗎。不讓車子飛出去的牆比欄杆高很多，上半截是看不見的。 */
@@ -76,6 +78,8 @@ export class ChaseCamera extends Component {
     extraRise = 0;
     /** 頭上疊著人時由外部把注視點抬高幾公尺，整疊人才不會跑出畫面上緣 */
     extraLook = 0;
+    /** 吊在橋下時由外部指定橋面的高度，鏡頭跟到橋板底下；平常是 null */
+    roof: number | null = null;
     /** 長路線由外部指定：前方斷口有多近 0～1 */
     pit = 0;
     /** 長路線：鏡頭跟著路轉彎、上下坡，也不跑出路的兩側。沒有指定時路固定朝 -Z，靠場景的碰撞體擋住鏡頭 */
@@ -286,7 +290,9 @@ export class ChaseCamera extends Component {
         const near = path ? this.nearPit : math.clamp01(1 - Math.abs(f.z - this.pitZ - 6) / 15), pit = near * near * (3 - 2 * near), lead = this.lead + pit * 2.6, back = this.reach * Math.cos(tilt), climb = this.slope * Math.cos((this.yaw - this.road) / DEG);
         this.aim.set(f.x + fx * lead, f.y + this.lookHeight - pit * 0.5 - this.rise * 0.45 + this.gaze + climb * lead, f.z + fz * lead);
         this.eye.set(f.x - fx * back, f.y + 1.35 + this.reach * Math.sin(tilt) + pit * this.pitRise + this.rise - climb * back - (Math.min(1, this.boost) * SINK + math.clamp01((this.boost - 1) / 0.7) * SINK_OVER) * (1 - pit), f.z - fz * back);
-        if (this.trail) this.stayInside(this.trail, cart.at, dt);
+        const under = this.roof === null ? 0 : math.clamp01((this.roof - f.y - 0.5) / 1.3);
+        if (under) this.eye.y += (Math.min(this.eye.y, this.roof! - BELOW) - this.eye.y) * under;
+        else if (this.trail) this.stayInside(this.trail, cart.at, dt);
         else this.avoidWalls(dt);
         const t = this.clock, j = CALM ? 0 : this.shake * SHAKE, sway = (Math.sin(t * 41) + Math.sin(t * 67 + 1)) * 0.5 * j; // 車輪壓過鐵軌的抖動，只動鏡頭、不動看的地方
         this.node.setWorldPosition(this.eye.x - home.x - fz * sway, this.eye.y + (Math.sin(t * 53 + 2) + Math.sin(t * 89)) * 0.5 * j, this.eye.z - home.z + fx * sway);

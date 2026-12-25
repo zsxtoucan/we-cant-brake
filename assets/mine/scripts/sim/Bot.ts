@@ -1,4 +1,4 @@
-import { clamp, Drive, IDLE, Role } from './Cart';
+import { clamp, Drive, IDLE, Role, wrap } from './Cart';
 import { Look, Prop, Rail } from './Course';
 import { Fx, GameEvent } from './Events';
 import { Pull } from './Grapple';
@@ -6,6 +6,7 @@ import { Harm, Job, Task } from './Layout';
 import type { Match } from './Match';
 import { Spot } from './Path';
 import { TUNE } from './Tuning';
+import { Dive } from './Well';
 import { Phase } from './Work';
 
 /** 路況表：每 ROW 公尺一排、每公尺一格，左右各 SIDE 公尺 */
@@ -171,6 +172,8 @@ export class Bot {
     private itch = 2;
     private urge = 0;
     private towing = 0;
+    /** 練習：在井口旁邊等玩家幾秒了 */
+    private wait = 0;
     /** 開不動多久了；倒車脫困的剩餘秒數 */
     private jam = 0;
     private back = 0;
@@ -194,7 +197,7 @@ export class Bot {
     constructor(private readonly me: number, private readonly lane = 0, private readonly pace = 14.9, private readonly rash = false, private readonly practice = false) {}
 
     reset() {
-        this.jam = this.back = this.idle = this.hug = this.fails = 0;
+        this.jam = this.back = this.idle = this.hug = this.fails = this.wait = 0;
     }
 
     /** 剛才發生的事。 */
@@ -218,6 +221,7 @@ export class Bot {
             }
             return out;
         }
+        if (me.role === Role.DIP) { this.swing(match, out); return out; }
         if (me.role === Role.HANG || me.role === Role.FLY) return out;
         if (crew.holding(this.me) >= 0) { out.brake = true; return out; } // 拉人時踩住煞車
         if (tie.line(this.me).some((j) => match.carts[j].role === Role.HANG)) { this.push(match, 0, 0, out); return out; } // 繩子上有人掉下去：先停下來，前後順序才不會亂
@@ -229,6 +233,7 @@ export class Bot {
         if (this.save(match, out)) return out;
         if (me.role === Role.FOOT) { this.walk(match, out); return out; }
         if (match.gongs.length && this.gong(match, out)) return out;
+        if (match.wells.length && this.well(match, dt, out)) return out;
         if (this.split(match, out)) return out;
         if (match.hooks.front(this.me) >= 0 && match.hooks.ropes[this.me].age > 2 + this.me * 0.25 && me.reach <= 0) out.act = true; // 復活後接在車尾，坐穩了就自己解開
         const gate = !!task && at.s > task.from - 4 && !work.tied;
@@ -244,7 +249,10 @@ export class Bot {
     /** 雙鑼：前兩台各去一側，停在拉得緊的地方，鉤住拉環不放，等另一邊也拉緊。練習時由第二台陪玩家，另一側留給玩家拉。 */
     private gong(match: Match, out: Drive) {
         const { carts, spots, roster, grapple } = match, i = this.me, me = carts[i], at = spots[i], game = match.gongs.find((g) => g.near(at.s));
-        if (!game) return this.file(match, out);
+        if (!game) {
+            const open = match.gongs.find(({ gate }) => at.s > gate.s - 24 && at.s < gate.s + 4);
+            return !!open && this.file(match, out, open.gate.s - 24, open.gate.s + 4);
+        }
         if (match.pair(i)) { out.punch = 1; return true; }
         if (match.hooks.front(i) >= 0) { out.act = true; return true; }
         const { gate } = game, line = grapple.lines[i], drivers = roster.filter((j) => carts[j].role === Role.DRIVE && spots[j].s > gate.s - 48), rank = drivers.indexOf(i), post = grapple.lines[0].post;
@@ -256,12 +264,66 @@ export class Bot {
         return true;
     }
 
-    /** 雙鑼門開了：前後差不多的人照順序一台一台出發，不會一起往中間擠。玩家不動的時候不等他。 */
-    private file(match: Match, out: Drive) {
-        const { carts, spots, roster } = match, i = this.me, at = spots[i], open = match.gongs.find(({ gate }) => at.s > gate.s - 24 && at.s < gate.s + 4);
-        if (!open || !roster.some((j) => j < i && (j || !this.practice) && carts[j].role === Role.DRIVE && spots[j].s > open.gate.s - 24 && spots[j].s < at.s + 8)) return false;
+    /** 門開了：里程 from 到 to 之間，前後差不多的人照順序一台一台出發，不會一起往中間擠。玩家不動的時候不等他。 */
+    private file(match: Match, out: Drive, from: number, to: number) {
+        const { carts, spots, roster } = match, i = this.me, at = spots[i];
+        if (at.s < from || at.s > to || !roster.some((j) => j < i && (j || !this.practice) && carts[j].role === Role.DRIVE && spots[j].s > from && spots[j].s < at.s + 8)) return false;
         this.push(match, 0, 0, out);
         return true;
+    }
+
+    /** 橋下開閘：一個人停在井口前面等人鉤住，鉤住了就滑下去；後面的人用車距控制他的高低，開門後把他拉回來。練習時由第二台陪玩家：玩家到井口就幫他拉著，不然就自己下去。 */
+    private well(match: Match, dt: number, out: Drive) {
+        const { carts, spots, roster, grapple } = match, i = this.me, me = carts[i], at = spots[i], game = match.wells.find((w) => at.s > w.shaft.slope - 40 && at.s < w.shaft.gate);
+        if (!game) return false;
+        const { lip, slope, half, end } = game.shaft, hung = roster.find((j) => game.dips[j].mode === Dive.ROPED) ?? -1;
+        if (hung < 0 && game.open) {
+            if (this.file(match, out, slope - 24, lip)) return true;
+            if (at.s > end) return false;
+            const lane = (Math.abs(at.d) > 1 ? Math.sign(at.d) : i % 2 ? 1 : -1) * (half + 3.4); // 先靠到一邊，再從井口旁邊繞過去
+            if (at.s > slope - 8 && Math.abs(at.d) < half + 1.3) this.goto(match, slope - 6, lane, 8, out);
+            else this.push(match, 10, clamp((lane - at.d) * 1.2, -5, 5), out);
+            return true;
+        }
+        if (match.pair(i)) { out.punch = 1; return true; }
+        if (match.hooks.front(i) >= 0) { out.act = true; return true; }
+        if (hung !== i && at.s > slope - 1 && at.s < lip + 1 && Math.abs(at.d) > half) { this.goto(match, slope - 6, at.d, 8, out); return true; } // 開到旁邊的橋面上了，中間隔著護欄
+        const crowd = roster.filter((j) => spots[j].s > slope - 44 && (carts[j].role === Role.DRIVE || carts[j].role === Role.DIP)), wants = spots[0].s > slope - 3 && Math.abs(spots[0].d) < half + 1;
+        this.wait = this.practice && hung < 0 && !wants && crowd.indexOf(0) >= 0 ? this.wait + (carts[0].speed < 1.5 ? dt * 2 : dt) : 0; // 練習：先在旁邊等一下，看玩家要自己下去，還是要在上面拉
+        const diver = hung >= 0 ? hung : !this.practice ? crowd[0] : wants ? 0 : this.wait > 5 ? 1 : -1, keeper = !this.practice ? crowd.find((j) => j !== diver) : diver === 0 ? 1 : 0;
+        if (diver < 0 && i === 1) { this.goto(match, slope - 11, spots[0].d > 0 ? -4 : 4, 7, out); return true; }
+        const rank = crowd.filter((j) => j !== diver && j !== keeper).indexOf(i);
+        if (rank >= 0) { this.goto(match, slope - 18 - (rank >> 1) * 4, (rank % 2 ? 1 : -1) * 4.5, 8, out); return true; }
+        out.pull = diver >= 0 && grapple.lines[i].to === diver + 1; // 路上鉤著玩的那一條放掉，才空得出手
+        if (hung >= 0 && game.holders(hung).indexOf(i) >= 0) {
+            const off = game.open ? 9 : game.reach(i) - TUNE.wellDepth, back = Math.hypot(at.d, lip - at.s) || 1; // 太深就往外開，太淺就放掉煞車讓他往下
+            if (off > 0.3) this.push(match, -(lip - at.s) / back * Math.min(3, off * 2), at.d * -0.3, out);
+            else out.brake = off > -0.3 || me.speed > 1.6 || this.clock % 0.4 < 0.1;
+            return true;
+        }
+        if (i === diver) {
+            if (grapple.rears(i).length && grapple.lines[grapple.rears(i)[0]].age > 0.4) { out.x = clamp(-at.d * 0.4, -1, 1); out.y = 0.5; } else if (Math.abs(wrap(me.heading - at.yaw)) > 0.7 && this.clock % 5 < 2.4) this.goto(match, slope - 10, at.d < 0 ? -2.5 : 2.5, 8, out); // 車頭歪著停，後面的人鉤不到車尾：退到旁邊，再斜著開回來擺正
+            else this.goto(match, slope - 1.2, 0, 7, out);
+            return true;
+        }
+        const front = spots[diver < 0 ? 0 : diver], beside = at.s > front.s - 3.5 && Math.abs(at.d - front.d) < 3; // 在他旁邊或前面：先讓到一邊，再退到他後面
+        const far = this.goto(match, Math.min(slope - 1.2, front.s) - (beside ? 6.5 : 5.2), front.d + (beside ? (at.d < front.d ? -4 : 4) : 0), 8, out);
+        if (diver >= 0 && far < 1.6 && me.speed < 2 && !grapple.busy(i) && front.s > slope - 3 && carts[diver].speed < 4) {
+            const dir = grapple.aim(i, 1) === diver ? 1 : grapple.aim(i, -1) === diver ? -1 : 0;
+            if (dir) { out.punch = dir; out.pull = true; }
+        }
+
+        return true;
+    }
+
+    /** 吊在井裡：順著擺的方向推，越盪越高，碰得到拉桿就按一次。 */
+    private swing(match: Match, out: Drive) {
+        const i = this.me, game = match.wells.find((w) => w.dips[i].mode === Dive.ROPED), { yaw } = match.spots[i];
+        if (!game || game.open) return;
+        const { x, drift } = game.dips[i], { side } = game.shaft;
+        out.yaw = yaw;
+        out.x = !game.level(i) ? 0 : Math.abs(drift) > 0.4 ? Math.sign(drift) : x * side > 0.5 ? side : -side;
+        if (game.handy(i) && match.carts[i].reach <= 0) out.act = true;
     }
 
     /** 往路上的某個地方開，到了就停。 */
