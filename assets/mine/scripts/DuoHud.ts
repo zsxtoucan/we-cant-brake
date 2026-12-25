@@ -386,7 +386,7 @@ export class DuoHud extends Component {
         if (ahead && !ahead.calm) return { text: ahead.text, color: CORAL };
         if (gate) return { text: gate.text, color: TONES[gate.tone] };
         const door = gathering(rules, i);
-        if (door) return { text: door.left > 0 ? '全員到齊！倒數完一起衝' : door.away.indexOf(i) >= 0 ? '前面的橋會崩！到門前集合' : `等 ${door.away.length > 2 ? `${door.away.length} 個人` : door.away.map((j) => match.names[j]).join('、')} 到門前集合`, color: door.left > 0 ? ORANGE : PANEL };
+        if (door) return { text: door.left > 0 ? door.held ? '等他落地，馬上繼續倒數' : '全員到齊！倒數完一起衝' : door.away.indexOf(i) >= 0 ? '前面的橋會崩！到門前集合' : `等 ${door.away.length > 2 ? `${door.away.length} 個人` : door.away.map((j) => match.names[j]).join('、')} 到門前集合`, color: door.left > 0 ? ORANGE : PANEL };
         if (ahead) return { text: ahead.text, color: PANEL };
         const plate = driving ? plateNote(rules, i) : '';
         if (plate) return { text: plate, color: PANEL };

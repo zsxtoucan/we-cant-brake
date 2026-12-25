@@ -992,6 +992,15 @@ const CASES: Record<string, () => string | void> = {
             g.until(`${n} 人全部過橋`, () => match.roster.every((i) => match.carts[i].at > f.s1 + 2), 40, (i) => g.think(i));
             check(`${n} 人的最後一排也過得去（掉下去 ${g.count(Fx.SUNK)} 次）`, g.count(Fx.SUNK) <= 1);
         }
+        const h = new Stage(3), { match: m } = h;
+        h.put([f.s0 - 4, -1.7], [f.s0 - 4, 1.7], [f.s0 - 8, 0]);
+        h.until('數到一半', () => m.slides[0].ready > 2.2, 6);
+        m.carts[1].knock(0.2, 0.6, 0.45);
+        m.carts[1].vy = 6;
+        h.step();
+        check(`有人被撞飛，倒數停在還剩 ${(TUNE.dashCount - m.slides[0].ready).toFixed(2)} 秒`, Math.abs(m.slides[0].ready - (TUNE.dashCount - TUNE.dashLand)) < 0.02);
+        const down = h.until('落地', () => m.carts[1].grounded && m.carts[1].bounced <= 0, 2), before = h.count(Fx.CRUMBLE), left = h.until('接著數完', () => m.slides[0].t > 0, 2);
+        check(`飛了 ${down.toFixed(1)} 秒都沒有開，落地後 ${left.toFixed(2)} 秒才開，也沒有重數`, before === 0 && left > TUNE.dashLand - 0.05 && left < TUNE.dashLand + 0.1 && h.count(Fx.READY) === 1);
         const g = new Stage(2), { match } = g;
         g.put([f.s0 - 4, -1.7], [f.s0 - 4, 1.7]);
         g.until('開始', () => match.slides[0].t > 0, 6);

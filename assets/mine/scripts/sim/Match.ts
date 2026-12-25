@@ -1041,7 +1041,8 @@ export class Match {
             if (f.t > 0) { f.t = f.t > this.grace(k) + (s1 - s0) / this.sinking(k) + back ? 0 : f.t + dt; return; }
             if (gather) {
                 const left = this.roster.filter((i) => spots[i].s < s1); // 還沒過去的人都到門前，才開始倒數
-                if (!left.length || !left.every((i) => spots[i].s > s0 - gather && spots[i].s < s0 && carts[i].role !== Role.HANG && carts[i].role !== Role.FLY && carts[i].bounced <= 0)) { f.ready = 0; return; }
+                if (!left.length || !left.every((i) => spots[i].s > s0 - gather && spots[i].s < s0 && carts[i].role !== Role.HANG && carts[i].role !== Role.FLY)) { f.ready = 0; return; }
+                if (left.some((i) => carts[i].bounced > 0 || carts[i].role !== Role.RIDE && !carts[i].grounded)) { f.ready = Math.min(f.ready, TUNE.dashCount - TUNE.dashLand); return; } // 有人被撞飛：先停著等他落地，不必整個重數
                 if (f.ready === 0) this.fx(Fx.READY, -1, -1, k);
                 if ((f.ready += dt) < TUNE.dashCount) return;
                 f.ready = 0;

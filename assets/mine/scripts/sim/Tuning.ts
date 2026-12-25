@@ -244,8 +244,9 @@ export const TUNE = {
     giantLong: 2.8,
     giantPush: 15,
     giantSlow: 0.3,
-    /** 崩落橋：全員到齊後倒數幾秒；掉下去的人回到橋頭前幾公尺；連敗 easeAfter 次之後崩的速度剩幾成 */
+    /** 崩落橋：全員到齊後倒數幾秒；有人被撞飛就暫停，他落地後至少還有 dashLand 秒；掉下去的人回到橋頭前幾公尺；連敗 easeAfter 次之後崩的速度剩幾成 */
     dashCount: 3,
+    dashLand: 1.2,
     dashBack: 9,
     dashEase: 0.75,
     /** 雙人動力門：感應帶多長 m、通過要多快 m/s、第二個人要在幾秒內跟上 */

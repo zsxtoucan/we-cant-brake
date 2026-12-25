@@ -93,12 +93,12 @@ export function chaser(match: Match, i: number): { name: string; far: number } |
     return null;
 }
 
-/** 崩落橋的門前：還沒到的是誰、倒數剩幾秒（0 是還沒開始）。不在門前就是 null。 */
+/** 崩落橋的門前：還沒到的是誰、倒數剩幾秒（0 是還沒開始）、是不是正停著等被撞飛的人落地。不在門前就是 null。 */
 export function gathering(match: Match, i: number) {
     const { route, slides, spots, carts, roster } = match, { s } = spots[i], k = route.falls.findIndex((q, n) => q.gather > 0 && slides[n].t === 0 && s > q.s0 - q.gather - 16 && s < q.s0 + 1);
     if (k < 0) return null;
     const { s0, s1, gather } = route.falls[k], { ready } = slides[k];
-    return { away: roster.filter((j) => spots[j].s < s1 && (spots[j].s <= s0 - gather || spots[j].s >= s0 || carts[j].role === Role.HANG || carts[j].role === Role.FLY)), left: ready > 0 ? TUNE.dashCount - ready : 0 };
+    return { away: roster.filter((j) => spots[j].s < s1 && (spots[j].s <= s0 - gather || spots[j].s >= s0 || carts[j].role === Role.HANG || carts[j].role === Role.FLY)), left: ready > 0 ? TUNE.dashCount - ready : 0, held: roster.some((j) => spots[j].s < s1 && (carts[j].bounced > 0 || carts[j].role !== Role.RIDE && !carts[j].grounded)) };
 }
 
 /** 短繩的停車區：要和誰扣上、還要等多久；扣上了 tied 是 true。不在停車區就是 null。坐在別人頭上的看駕駛的。 */

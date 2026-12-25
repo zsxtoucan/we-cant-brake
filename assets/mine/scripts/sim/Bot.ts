@@ -542,7 +542,9 @@ export class Bot {
     private split(match: Match, out: Drive) {
         const bond = match.pair(this.me), at = match.spots[this.me];
         if (!bond || bond.age < 1) return false;
-        const { s, d } = match.spots[bond.left], guide = this.guide = Guide.of(match, s, this.guide), next = guide.plan(this.lane);
+        const { s, d } = match.spots[bond.left];
+        if (match.route.falls.some((f, k) => f.gather > 0 && !match.slides[k].t && s > f.s0 - f.gather && s < f.s0)) return false; // 在會崩的橋前排隊：不拉，等它自己鬆開，才不會門一開就被彈飛
+        const guide = this.guide = Guide.of(match, s, this.guide), next = guide.plan(this.lane);
         let wide = true, tight = false, solid = true;
         for (let r = guide.row(s) - 7; r < guide.row(s) + 8; r++) if (r < 0 || r >= guide.rows || guide.loose[r] || !guide.clear[clamp(r, 0, guide.rows - 1) * COLS + clamp(Math.round(d) + SIDE, 0, COLS - 1)] && r < guide.row(s)) solid = false;
         for (let n = 0, k = guide.cell(s, d); n < 10 && k + COLS < guide.clear.length; n++) {
