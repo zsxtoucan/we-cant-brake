@@ -8,7 +8,8 @@ import { TUNE } from './Tuning';
 import { Phase } from './Work';
 
 /** 路況表：每 ROW 公尺一排、每公尺一格，左右各 SIDE 公尺 */
-const ROW = 2, SIDE = 15, COLS = SIDE * 2 + 1;
+export const ROW = 2;
+const SIDE = 15, COLS = SIDE * 2 + 1;
 /** 一份路況表比礦區往前、往後各多看幾公尺 */
 const BEFORE = 40, AFTER = 80;
 /** 一次看前面幾排 */
@@ -19,7 +20,7 @@ const SURVEY = 12;
 const LANE = 1.6;
 
 /** 把一個礦區的路畫成格子，記下每一格離邊緣或障礙多遠。每種路況（開了幾道橋、升了哪些護欄）各一份，大家共用。 */
-class Guide {
+export class Guide {
     private static readonly known = new Map<string, Guide>();
     readonly rows: number;
     /** 離最近的邊緣或障礙幾格；0 是不能走 */

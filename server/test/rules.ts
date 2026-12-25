@@ -3,7 +3,7 @@ import { Cards, TIPS } from '../../assets/mine/scripts/Guide';
 import { areaAt, chaser, gathering, leashNote, lookAhead, plateNote, segmentAt } from '../../assets/mine/scripts/Lookout';
 import { narrate } from '../../assets/mine/scripts/Narrator';
 import { DRILLS, Practice } from '../../assets/mine/scripts/net/Practice';
-import { Bot } from '../../assets/mine/scripts/sim/Bot';
+import { Bot, Guide, ROW } from '../../assets/mine/scripts/sim/Bot';
 import { Drive, IDLE, Role } from '../../assets/mine/scripts/sim/Cart';
 import { Course, Prop } from '../../assets/mine/scripts/sim/Course';
 import { Fx } from '../../assets/mine/scripts/sim/Events';
@@ -1204,6 +1204,33 @@ const CASES: Record<string, () => string | void> = {
         check('存點、機關、牌子都在路上', ROUTE.stops.every((s, k) => !k || s.s > ROUTE.stops[k - 1].s) && ROUTE.tasks.every((t, k) => t.to > t.from && (!k || t.from >= ROUTE.tasks[k - 1].to)));
         check('加速地板和磁力區都有', [Flow.BOOST, Flow.MAGNET, Flow.SPIN, Flow.STREAM, Flow.BELT].every((f) => ROUTE.currents.some((q) => q.kind === f)) && [Harm.LAVA, Harm.STEAM, Harm.CRUSHER, Harm.ICICLE, Harm.ROCK, Harm.ROLLER].every((h) => ROUTE.blasts.some((q) => q.kind === h)));
         return `不同路段最近也有 ${near.toFixed(0)} 公尺`;
+    },
+
+    電腦隊友開得進去的車道都出得來() {
+        const traps = new Map<string, string>();
+        for (const route of ROUTES) {
+            const { match } = new Stage(2, 0, route), end = route.stops[route.stops.length - 1].s;
+            route.areas.forEach((area, k) => {
+                const to = route.areas[k + 1]?.s ?? end;
+                for (let done = route.tasks.filter((t) => t.to <= area.s).length; done <= route.tasks.filter((t) => t.from < to).length; done++) {
+                    match.mine.done = match.course.done = done;
+                    const { clear, rows, first } = Guide.of(match, area.s + 1, null), wide = clear.length / rows, back = new Uint8Array(clear.length).fill(99), near = [-1, 0, 1];
+                    const sweep = (r: number, each: (c: number) => void) => { for (let c = 1; c < wide - 1; c++) each(r * wide + c); for (let c = wide - 2; c > 0; c--) each(r * wide + c); };
+                    for (let r = rows - 1; r >= 0; r--) { // 從前面往回推：一直往前就走得通的格子是 0。整排都封住的是門，當作會開
+                        const shut = r === rows - 1 || !clear.subarray((r + 1) * wide, (r + 2) * wide).some((n) => n > 0);
+                        sweep(r, (c) => { if (clear[c] && (shut || near.some((d) => !back[c + wide + d] || !back[c + d]))) back[c] = 0; });
+                    }
+                    for (let r = 1; r < rows; r++) sweep(r, (c) => { // 走不通的格子：最少要倒退幾排，才換得到別條路
+                        if (clear[c]) for (const d of near) back[c] = Math.min(back[c], back[c - wide + d] + 1, back[c + d]);
+                    });
+                    back.forEach((n, c) => {
+                        const s = (first + Math.floor(c / wide)) * ROW, q = route.segments.filter((x) => x.s <= s).pop()!;
+                        if (clear[c] && n > 5 && s >= area.s && s < to) traps.set(q.name, `${route.name}「${q.name}」第 ${s - q.s} 公尺要倒退 ${n * ROW} 公尺`);
+                    });
+                }
+            });
+        }
+        check([...traps.values()].join('、'), !traps.size);
     },
 
     被撞飛的距離和連撞都有算() {

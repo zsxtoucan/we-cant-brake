@@ -62,7 +62,7 @@ export function trial(b: Builder) {
     b.lanes(40, { turn: -38, rise: -2 }, { from: [-12, -4.4], to: [-9, -1.4] }, { from: [4.4, 12.4], to: [1.4, 9.4] });
     b.lanes(16, {}, { from: [-9, -1.4], to: [-9, 0.01], right: NONE }, { from: [1.4, 9.4], to: [-0.01, 9], left: NONE });
     for (const at of [140, 150, 160, 170, 180]) b.pillar(at, 0, 2.2);
-    b.barrier(152, -11.4, -6.8);
+    b.barrier(152, -11.4, -7.4);
     b.barrier(166, -8.6, -3.8);
     b.barrier(180, -12, -7.4);
     b.springs(8, [150, 9.6], [162, 5.8], [175, 10.6]);
