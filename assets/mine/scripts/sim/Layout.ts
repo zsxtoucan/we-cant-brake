@@ -23,7 +23,7 @@ export interface Leg { share: number; time: number }
 export interface Task {
     job: Job;
     name: string;
-    /** 工作區的頭尾；在裡面不能撥人，推擠也不會撞飛 */
+    /** 工作區的頭尾；在裡面不能丟連接繩，推擠也不會撞飛 */
     from: number; to: number;
     /** 這一岸的工作位：最前面一格的里程、離中心線多遠 */
     s: number; side: number;
@@ -446,7 +446,7 @@ export class Builder implements Route {
         this.block(Prop.SHUTTER, this.zero + at + far, 0, half, 3.4, 0.4, { power: group });
     }
 
-    /** 兩側都被隊友打進去才開門。 */
+    /** 兩位玩家各拉住一側的拉環才開門。side 是拉環區的內緣離路中間幾公尺。 */
     gongGate(at: number, long: number, side: number) {
         const s = this.zero + at, group = this.group(1e5), half = this.wide / 2;
         this.gongs.push({ s, group, long, side, half });

@@ -3,11 +3,13 @@ import { DuoMatch } from './DuoMatch';
 import { AutoQuality } from './AutoQuality';
 import { Duty, GateNote, gateNote } from './GateNote';
 import { km, Titles } from './Guide';
-import { AREAS, CHIPS, CORAL, CREAM, DIAL_X, DIAL_Y, DIM, MINT, ORANGE, paintAct, paintAlarm, paintBox, paintChase, paintDial, paintDread, paintDrive, paintHeat, paintHook, paintMouse, paintRing, paintSpeedLines, PANEL, setSize, setText, WHITE } from './HudPaint';
+import { home } from './Home';
+import { AREAS, CHIPS, CORAL, CREAM, DIAL_X, DIAL_Y, DIM, MINT, ORANGE, paintAct, paintAlarm, paintBox, paintChase, paintClick, paintDial, paintDread, paintDrive, paintHeat, paintHook, paintMouse, paintRing, paintSpeedLines, PANEL, setSize, setText, WHITE, YELLOW } from './HudPaint';
 import { areaAt, gathering, segmentAt } from './Lookout';
 import type { RoomLink } from './net/RoomLink';
 import { platform } from './Platform';
 import { Cart, clamp, Role } from './sim/Cart';
+import { Pull } from './sim/Grapple';
 import { Job } from './sim/Layout';
 import type { Match } from './sim/Match';
 import { haste, rush, TUNE } from './sim/Tuning';
@@ -32,15 +34,17 @@ const BACK = 100, FRONT = 160;
 const LOST = 4;
 /** 從後面追來的東西離多遠開始提醒 m */
 const NEAR = 45;
+/** 連接繩每一段的顏色：垂著、拉直、繃緊、快斷 */
+const PULLS = [MINT, YELLOW, ORANGE, CORAL];
 /** 拉扯的箭頭：隊友在車頭方向的幾度以外才畫（前面的看得到），離車子左右、上下各多遠 */
 const HIDDEN = 100 * Math.PI / 180, ROUND = [190, 140], ARROW = [[1.7, 0], [-0.9, 1], [-0.35, 0], [-0.9, -1]];
 
 /** 操作說明，打開選單才看得到。key 是超載鍵。 */
 const HELP = {
-    online: (key: string) => `WASD 或方向鍵 駕駛　Shift 煞車（點放比較短）　${key} 按住超載　空白鍵 救人／上車／鉤住／拉緊　滑鼠左右鍵（或 Z X）撥人、敲頭\n鉤著後車時 A D＋空白鍵 甩開　滑鼠／Q F 轉鏡頭　C 回正　R 提議回存點　H 收起畫面上的東西`,
-    solo: (key: string) => `WASD 或方向鍵 駕駛　Shift 煞車（點放比較短）　${key} 按住超載　空白鍵 救人／上車／鉤住／拉緊　滑鼠左右鍵（或 Z X）撥人、敲頭\n鉤著後車時 A D＋空白鍵 甩開　滑鼠／Q F 轉鏡頭　C 回正　R 回存點　P 第二位玩家　H 收起畫面上的東西`,
-    shared: (key: string) => `P1　WASD 駕駛　左 Shift 煞車　${key} 超載　空白鍵 救人／上車／拉緊　滑鼠左右鍵（或 Z X）撥人、敲頭　滑鼠／Q F 轉鏡頭　C 回正\nP2　方向鍵　右 Shift 煞車　／ 超載　Enter 救人／上車／拉緊　N M 撥人、敲頭　J L 轉鏡頭　O 回正　｜　0 1 2 切畫面　P 換成電腦　R 回存點`,
-    touch: () => '左邊拖曳 開車　右邊滑動 轉鏡頭　右下角 煞車、超載、撥人、敲頭與拉緊',
+    online: (key: string) => `WASD 或方向鍵 駕駛　Shift 煞車（點放比較短）　${key} 按住超載　空白鍵 救人／上車／拉緊　按住滑鼠左右鍵（或 Z X）丟鉤子拉住左前、右前的隊友，放開就解開\n被鉤住時空白鍵 解開，接著後車時加 A D 是甩開　滑鼠／Q F 轉鏡頭　C 回正　R 提議回存點　H 收起畫面上的東西`,
+    solo: (key: string) => `WASD 或方向鍵 駕駛　Shift 煞車（點放比較短）　${key} 按住超載　空白鍵 救人／上車／拉緊　按住滑鼠左右鍵（或 Z X）丟鉤子拉住左前、右前的隊友，放開就解開\n被鉤住時空白鍵 解開，接著後車時加 A D 是甩開　滑鼠／Q F 轉鏡頭　C 回正　R 回存點　P 第二位玩家　H 收起畫面上的東西`,
+    shared: (key: string) => `P1　WASD 駕駛　左 Shift 煞車　${key} 超載　空白鍵 救人／上車／拉緊　按住滑鼠左右鍵（或 Z X）丟鉤子拉住左前、右前的隊友，放開就解開　滑鼠／Q F 轉鏡頭　C 回正\nP2　方向鍵　右 Shift 煞車　／ 超載　Enter 救人／上車／拉緊　N M 丟鉤子　J L 轉鏡頭　O 回正　｜　0 1 2 切畫面　P 換成電腦　R 回存點`,
+    touch: () => '左邊拖曳 開車　右邊滑動 轉鏡頭　右下角 煞車、超載、丟鉤子、敲頭與拉緊',
 };
 
 /**
@@ -100,7 +104,8 @@ export class DuoHud extends Component {
     private readonly at = new Vec3();
     private readonly tint = new Color();
     /** 每個畫面被前後兩段安全繩扯得多緊 0～1，鬆了慢慢淡掉 */
-    private readonly pulls = [0, 0, 0, 0];
+    private readonly pulls = [0, 0, 0, 0, 0, 0];
+    private readonly spot = new Vec3();
     /** 每張名牌為了不和別人的疊在一起，往上移了多少 */
     private readonly lifts = Array.from({ length: TAGS * 2 }, () => 0);
     /** 上方的進度、機關的圓點與礦區名稱用到哪個高度；名牌不能疊上去 */
@@ -298,7 +303,7 @@ export class DuoHud extends Component {
 
     // ---------- 每個畫面 ----------
 
-    /** 一個畫面的速度表、速度線、拳套冷卻、求救與手上的工作；x0～x1 是它的範圍。 */
+    /** 一個畫面的速度表、速度線、鉤子的冷卻與拉力、求救與手上的工作；x0～x1 是它的範圍。 */
     private player(pane: number, x0: number, x1: number, h: number, dt: number) {
         const { match, panels: g, clock } = this, { rules } = match, { crew, work } = rules, i = match.who(pane), cart = match.carts[i].state, over = rush(cart.speed);
         const split = match.screens.mode === 0, { touch } = platform, driving = cart.role === Role.DRIVE; // 分割時畫面窄：手上的工作往左讓開儀表
@@ -311,9 +316,9 @@ export class DuoHud extends Component {
         const tipping = driving && (cart.risk > TUNE.flipWarn || cart.tip > 0) && Math.sin(clock * 26) > -0.2; // 快翻車了：整個儀表閃紅
         paintDial(g, cx, cy, cart.speed / TUNE.powerLimit, TUNE.maxSpeed / TUNE.powerLimit, touch && driving && match.pad.brake || cart.surge > 0 || tipping ? CORAL : PANEL);
         if (cart.hasCart) paintHeat(g, cx, cy, cart.heat, cart.stall > 0 ? CREAM : cart.heat > 0.7 && Math.sin(clock * 22) > -0.3 ? CORAL : ORANGE);
-        // 內圈細環：拳套冷卻，轉滿變薄荷綠就能再撥；用手指操作時畫在撥人按鈕上
-        const ready = 1 - cart.cooldown / TUNE.punchCooldown, brake = touch && (driving || cart.role === Role.RIDE);
-        if (cart.hasCart && !touch) paintRing(g, cx, cy, 66, ready, ready >= 1 ? MINT : ORANGE);
+        // 內圈細環：鉤子收回來多久了，轉滿變薄荷綠就能再丟；鉤著人的時候是繩子拉了多長、繃到哪一段。用手指操作時畫在鉤子按鈕上
+        const { grapple } = rules, ready = 1 - cart.cooldown / TUNE.throwRest, held = grapple.lines[i].on, brake = touch && (driving || cart.role === Role.RIDE);
+        if (cart.hasCart && !touch) paintRing(g, cx, cy, 66, held ? Math.min(1, grapple.length(i)!.far / TUNE.lineLimit) : ready, held ? PULLS[grapple.pull(i)] : ready >= 1 ? MINT : ORANGE);
         setSize(speed, touch ? 46 : 54);
         setSize(mode, brake ? 27 : 17);
         speed.node.setPosition(cx, cy + (touch ? 22 : 8));
@@ -328,21 +333,43 @@ export class DuoHud extends Component {
         const { hang } = crew.men[i], back = crew.net(i) && hang <= TUNE.netBack; // 自己掛著：還能撐多久；快被護網彈回去時是綠的
         if (cart.role === Role.HANG && hang > 0) paintAlarm(g, mid, low, 24, hang / TUNE.hangTime, back ? MINT : CORAL);
         this.labour(i, cart, mid, low + 62, x0);
+        this.target(pane, i, x0, x1, h);
         if (touch) return; // 按鈕和搖桿自己看得到
         const grip = work.carrying ? work.pulls(i) : work.busy(i), kind = crew.option(i)?.kind;
         if (grip ? !cart.grip : kind === 'rescue' || kind === 'board' || kind === 'scoop' || kind === 'call') return paintAct(g, mid, low, pane > 0, grip, clock);
+        if (kind === 'shed' && driving) { // 被人鉤住：按一下空白鍵全部解開。繩子還鬆著就不出來，不擋路
+            const pull = Math.max(...grapple.rears(i).map((k) => grapple.pull(k)));
+            if (pull > Pull.SLACK) { paintAct(g, mid, low, pane > 0, false, clock); paintHook(g, mid, low + 46, 24, PULLS[pull], true); return; }
+        }
         if (pane) return;
         this.drove ||= Math.hypot(cart.stickX, cart.stickY) > 0.3;
         this.lost += dt;
         if (!this.drove && driving && this.lost > LOST) paintDrive(g, mid, low, clock);
     }
 
-    /** 安全繩繃緊了，那一頭的隊友卻在鏡頭後面：在車子周圍畫一個箭頭，指著正被往哪邊扯；越緊越大。 */
+    /** 左右鍵現在鉤得到誰：在會用到的鉤環（或雙鑼的拉環）旁邊畫一個小滑鼠，亮著的那一半就是要按的鍵。 */
+    private target(pane: number, i: number, x0: number, x1: number, h: number) {
+        const { match, clock, panels: g } = this, { rules, aims, shots } = match, { grapple } = rules, camera = (match.screens.cameras[pane] as Camera).camera;
+        if (platform.touch || match.menuOn || match.mine.indexOf(i) < 0) return;
+        const show = (left: boolean, right: boolean, p: Readonly<Vec3>) => {
+            const at = camera.worldToScreen(this.at, p), u = at.x / camera.width, v = at.y / camera.height;
+            if (at.z > 1 || u < 0.03 || u > 0.97 || v < 0.05 || v > 0.95) return;
+            paintClick(g, x0 + u * (x1 - x0), -h / 2 + v * h + 44, left, right, clock);
+        };
+        const [l, r] = aims[i];
+        [...new Set([l, r])].forEach((j) => { if (j >= 0) show(l === j, r === j, shots[j].rings[grapple.socket(i, j) - 1].worldPosition); });
+        for (const dir of [-1, 1]) {
+            const post = grapple.grip(i, dir), p = post ? grapple.ring(post) : null;
+            if (p) show(dir < 0, dir > 0, this.spot.set(p.x - home.x, p.y + 0.5, p.z - home.z));
+        }
+    }
+
+    /** 安全繩或連接繩繃緊了，那一頭的隊友卻在鏡頭後面：在車子周圍畫一個箭頭，指著正被往哪邊扯；越緊越大。 */
     private tug(pane: number, i: number, x0: number, x1: number, dt: number) {
-        const { match, panels: g } = this, { tie } = match.rules, line = tie.line(i), at = line.indexOf(i), own = match.carts[i].state, yaw = match.stage.chases[pane].yaw * Math.PI / 180;
-        [line[at - 1], line[at + 1]].forEach((j, n) => {
-            const k = pane * 2 + n, mate = j === undefined ? null : match.carts[j].state, dx = mate ? mate.x - own.x : 0, dz = mate ? mate.z - own.z : 0, over = mate && mate.role !== Role.HANG && own.role !== Role.HANG ? Math.hypot(dx, mate.y - own.y, dz) - tie.long(i) : -1;
-            const turn = Math.atan2(dx * Math.cos(yaw) + dz * Math.sin(yaw), dx * Math.sin(yaw) - dz * Math.cos(yaw)), pull = this.pulls[k] = Math.max(0, this.pulls[k] - dt * 2.5, over > 0 && Math.abs(turn) > HIDDEN ? clamp(0.35 + over * 0.6, 0, 1) : 0);
+        const { match, panels: g } = this, { tie, grapple } = match.rules, line = tie.line(i), at = line.indexOf(i), own = match.carts[i].state, yaw = match.stage.chases[pane].yaw * Math.PI / 180, roped = at >= 0, mates = roped ? [line[at - 1], line[at + 1]] : grapple.mates(i);
+        [0, 1, 2].forEach((n) => {
+            const k = pane * 3 + n, j: number | undefined = mates[n], mate = j === undefined ? null : match.carts[j].state, dx = mate ? mate.x - own.x : 0, dz = mate ? mate.z - own.z : 0, over = mate && mate.role !== Role.HANG && own.role !== Role.HANG ? Math.hypot(dx, mate.y - own.y, dz) - (roped ? tie.long(i) : TUNE.lineLength + 2) : -1;
+            const turn = Math.atan2(dx * Math.cos(yaw) + dz * Math.sin(yaw), dx * Math.sin(yaw) - dz * Math.cos(yaw)), pull = this.pulls[k] = Math.max(0, this.pulls[k] - dt * 2.5, over > 0 && Math.abs(turn) > HIDDEN ? clamp(0.35 + over * (roped ? 0.6 : 0.075), 0, 1) : 0);
             if (!mate || pull <= 0) return;
             const ux = Math.sin(turn), uy = Math.cos(turn), x = (x0 + x1) / 2 + ux * Math.min(ROUND[0], (x1 - x0) * 0.19), y = uy * ROUND[1] - 40, r = 13 + 11 * pull; // 分割畫面窄，靠近一點才不會蓋到速度表
             ARROW.forEach(([tip, side], c) => { // 尾巴有缺口，斜著擺也看得出指哪邊

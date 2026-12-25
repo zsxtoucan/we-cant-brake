@@ -1,9 +1,10 @@
 import { _decorator, Component, EventTouch, Graphics, input, Input, Label, screen, UITransform, Vec2 } from 'cc';
 import { DuoMatch } from './DuoMatch';
 import { offFocusLost, onFocusLost } from './FocusLost';
-import { CORAL, DIAL_R, DIAL_X, DIAL_Y, GREEN, MINT, ORANGE, paintArrow, paintHook, paintRing, paintRound, paintStick, PLUM, setText, WHITE } from './HudPaint';
+import { CORAL, DIAL_R, DIAL_X, DIAL_Y, DIM, GREEN, MINT, ORANGE, paintArrow, paintClaw, paintHook, paintRing, paintRound, paintStick, PLUM, setText, WHITE } from './HudPaint';
 import { platform } from './Platform';
 import { clamp, Role } from './sim/Cart';
+import { Pull } from './sim/Grapple';
 import { Job as Kind } from './sim/Layout';
 import type { Option } from './sim/Rescue';
 import { TUNE } from './sim/Tuning';
@@ -22,12 +23,12 @@ const STICK_SIDE = 0.45, TOP = 110;
 const SIZE = 0.056, SMALLEST = 33, BIGGEST = 46;
 /** 按鈕外面多出來也算按到的比例 */
 const SLACK = 1.2;
-const ACTS: Record<Option['kind'], string> = { rescue: '拉他', board: '上車', scoop: '載他', jump: '下車', call: '追上', hook: '鉤住', unhook: '解開', hop: '跳一下', fling: '甩開' };
+const ACTS: Record<Option['kind'], string> = { rescue: '拉他', board: '上車', scoop: '載他', jump: '下車', call: '追上', shed: '', unhook: '解開', hop: '跳一下', fling: '甩開' };
 const at = new Vec2();
 
 /**
- * 觸控操作：左邊拖曳是搖桿、右邊滑動轉鏡頭，右下角的速度表按住是煞車，正上方的大按鈕按住是超載（放手就停），旁邊是撥人與情境按鈕。
- * 坐在隊友頭上時位置不變：速度表變成抱緊，撥人變成敲頭，沒有超載。
+ * 觸控操作：左邊拖曳是搖桿、右邊滑動轉鏡頭，右下角的速度表按住是煞車，正上方的大按鈕按住是超載（放手就停），旁邊是左右兩個鉤子（按住連著、放開解開）與情境按鈕。
+ * 坐在隊友頭上時位置不變：速度表變成抱緊，鉤子變成敲頭，沒有超載。
  * 只在用手指操作時出現；按下的動作和鍵盤走同一條路，規則與連線不必知道是哪一種。
  */
 @ccclass('TouchPad')
@@ -36,9 +37,9 @@ export class TouchPad extends Component {
     match: DuoMatch = null!;
     @property(Graphics)
     paint: Graphics = null!;
-    @property({ type: Label, tooltip: '往左撥；坐在頭上時是左手敲' })
+    @property({ type: Label, tooltip: '左邊的鉤子；坐在頭上時是左手敲' })
     left: Label = null!;
-    @property({ type: Label, tooltip: '往右撥；坐在頭上時是右手敲' })
+    @property({ type: Label, tooltip: '右邊的鉤子；坐在頭上時是右手敲' })
     right: Label = null!;
     @property({ type: Label, tooltip: '拉人、上車、載人、跳車，或按住拉緊繩子；做得到時才出現' })
     act: Label = null!;
@@ -80,6 +81,7 @@ export class TouchPad extends Component {
 
     private letGo() {
         this.fingers.clear();
+        for (const dir of [-1, 1]) this.match.letGo(dir);
         this.push();
     }
 
@@ -102,7 +104,7 @@ export class TouchPad extends Component {
         const steer = x < this.width * (STICK_SIDE - 0.5) && y < this.height / 2 - TOP && !this.has(Job.STICK), job = hit ? hit.job : steer ? Job.STICK : Job.LOOK;
         this.fingers.set(e.getID()!, { job, x, y });
         if (job === Job.STICK) { this.baseX = x; this.baseY = y; }
-        else if (job === Job.LEFT || job === Job.RIGHT) this.match.press({ punch: job === Job.LEFT ? -1 : 1 });
+        else if (job === Job.LEFT || job === Job.RIGHT) this.match.grab(job === Job.LEFT ? -1 : 1);
         else if (job === Job.ACT) this.match.press({ act: true });
         else if (job === Job.CENTER) this.match.stage.chases[0].center();
         this.push();
@@ -119,7 +121,11 @@ export class TouchPad extends Component {
     }
 
     private up(e: EventTouch) {
-        if (this.fingers.delete(e.getID()!)) this.push();
+        const job = this.fingers.get(e.getID()!)?.job;
+        if (job === undefined) return;
+        this.fingers.delete(e.getID()!);
+        if ((job === Job.LEFT || job === Job.RIGHT) && !this.has(job)) this.match.letGo(job === Job.LEFT ? -1 : 1);
+        this.push();
     }
 
     /** 把手指換算成方向與煞車，交給 DuoMatch。 */
@@ -158,7 +164,7 @@ export class TouchPad extends Component {
         this.pulse += dt;
         const { width: w, height: h } = this, size = screen.windowSize, unit = w * screen.devicePixelRatio / size.width; // 螢幕上 1 px 是幾個介面單位
         const r = clamp(h / unit * SIZE, SMALLEST, BIGGEST) * unit, x = w / 2 - DIAL_X, y = -h / 2 + DIAL_Y, away = DIAL_R + r + 14;
-        const i = match.who(0), { rules } = match, { work } = rules, cart = match.carts[i].state, atop = cart.role === Role.RIDE, ready = 1 - cart.cooldown / (atop ? TUNE.knockRest : TUNE.punchCooldown), beat = 1 + Math.sin(this.pulse * 9) * 0.05;
+        const i = match.who(0), { rules } = match, { work } = rules, cart = match.carts[i].state, atop = cart.role === Role.RIDE, ready = 1 - cart.cooldown / (atop ? TUNE.knockRest : TUNE.throwRest), beat = 1 + Math.sin(this.pulse * 9) * 0.05;
 
         // 搖桿：沒人用時停在左下角當提示
         const steering = this.has(Job.STICK), bx = steering ? this.baseX : REST - w / 2, by = steering ? this.baseY : REST - h / 2, { pad } = match;
@@ -173,14 +179,15 @@ export class TouchPad extends Component {
             return s;
         };
         this.spots.push({ job: Job.BRAKE, x, y, r: DIAL_R * 0.86 }); // 外觀就是速度表，由 DuoHud 畫
-        if (atop || cart.role === Role.DRIVE && !work.calm(cart)) { // 一起操作機關的地方不能撥人；敲頭只是好玩，隨時可以
-            const bond = atop ? null : rules.pair(i), aim = !atop && ready >= 1 && !bond && rules.aim(i) >= 0;
-            for (const label of [this.left, this.right]) setText(label, atop ? '敲' : bond ? '' : '撥');
+        if (atop || cart.role === Role.DRIVE && !work.calm(cart)) { // 一起操作機關的地方不能丟鉤子；敲頭只是好玩，隨時可以
+            const bond = atop ? null : rules.pair(i), line = rules.grapple.lines[i], held = !atop && rules.grapple.busy(i) ? line.dir : 0, pull = rules.grapple.pull(i);
+            for (const label of [this.left, this.right]) setText(label, atop ? '敲' : '');
             for (const [job, label, angle, side] of [[Job.LEFT, this.left, 180, -1], [Job.RIGHT, this.right, 143, 1]] as const) {
-                const s = button(job, label, angle, aim ? beat : 1, aim ? ORANGE : PLUM);
+                const aim = !atop && !bond && !held && (match.aims[i][side < 0 ? 0 : 1] >= 0 || rules.grapple.grip(i, side) > 0), mine = held === side, s = button(job, label, angle, aim ? beat : 1, aim ? ORANGE : mine && line.on ? pull >= Pull.LIMIT ? CORAL : pull >= Pull.TIGHT ? ORANGE : GREEN : PLUM);
                 if (bond) { paintHook(g, s.x, s.y, s.r * 0.62, bond.free ? MINT : WHITE, !bond.magnet); continue; } // 合著的時候，兩個按鈕都是鬆鉤；被磁力吸著鬆不開
-                paintArrow(g, s.x, s.y + s.r * 0.3, s.r * 0.36, side);
-                paintRing(g, s.x, s.y, s.r + 5, ready, ready >= 1 ? MINT : ORANGE);
+                if (atop) paintArrow(g, s.x, s.y + s.r * 0.3, s.r * 0.36, side);
+                else paintClaw(g, s.x, s.y, s.r * 0.46, side, held && !mine ? DIM : WHITE);
+                paintRing(g, s.x, s.y, s.r + 5, held ? 1 : ready, held && !mine ? DIM : ready >= 1 ? MINT : ORANGE);
                 label.node.setPosition(s.x, s.y - s.r * 0.36);
             }
         }
@@ -192,7 +199,8 @@ export class TouchPad extends Component {
         const option = rules.crew.option(i), grip = work.carrying ? work.pulls(i) : work.busy(i), now = grip ? !cart.grip : option?.kind === 'rescue' || option?.kind === 'board' || option?.kind === 'scoop', hold = work.task?.job === Kind.SCOUT ? '報路' : work.task?.job === Kind.RELAY ? '按住' : '拉緊';
         if (grip || option || this.has(Job.ACT)) {
             if (grip || option) setText(this.act, grip ? hold : ACTS[option!.kind]);
-            button(Job.ACT, this.act, grip ? 128 : 126, (grip ? 1.5 : 1.16) * (now ? beat : 1), now ? ORANGE : grip ? GREEN : PLUM, grip ? 0 : r * 1.75); // 拉繩要一直按著，按鈕大一點，也離煞車遠一點；其他時候在外圈
+            const s = button(Job.ACT, this.act, grip ? 128 : 126, (grip ? 1.5 : 1.16) * (now ? beat : 1), now ? ORANGE : grip ? GREEN : PLUM, grip ? 0 : r * 1.75); // 拉繩要一直按著，按鈕大一點，也離煞車遠一點；其他時候在外圈
+            if (!grip && option?.kind === 'shed') paintHook(g, s.x, s.y, s.r * 0.6, WHITE, true); // 被人鉤住：按一下全部解開
         }
         if (match.stage.chases[0].askew) {
             const s: Spot = { job: Job.CENTER, x: w / 2 - 62, y: y + away + r * 2.9, r: r * 0.76 };

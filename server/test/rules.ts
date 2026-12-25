@@ -7,6 +7,7 @@ import { Bot, Guide, ROW } from '../../assets/mine/scripts/sim/Bot';
 import { Drive, IDLE, Role } from '../../assets/mine/scripts/sim/Cart';
 import { Course, Look, Prop } from '../../assets/mine/scripts/sim/Course';
 import { Fx } from '../../assets/mine/scripts/sim/Events';
+import { Pull } from '../../assets/mine/scripts/sim/Grapple';
 import { Cruise, Match, SEATS } from '../../assets/mine/scripts/sim/Match';
 import { Refuse } from '../../assets/mine/scripts/sim/Hook';
 import { Flow, Harm, Job } from '../../assets/mine/scripts/sim/Layout';
@@ -63,7 +64,7 @@ class Stage {
         for (const { type, a, b, p, q } of match.events) this.log.push({ type, a, b, p, q, t: this.t });
         const roster = match.roster;
         match.carts.forEach((c, i) => {
-            if (!roster.includes(i)) { check(`空位 ${i} 留著資料`, !Object.values(c).some(Boolean) && !Object.values(match.crew.men[i]).some(Boolean) && !Object.values(match.work.hands[i]).some(Boolean)); return; }
+            if (!roster.includes(i)) { check(`空位 ${i} 留著資料`, !Object.values(c).some(Boolean) && !Object.values(match.crew.men[i]).some(Boolean) && !Object.values(match.work.hands[i]).some(Boolean) && !Object.values(match.grapple.lines[i]).some(Boolean)); return; }
             const at = match.course.path.find(c.x, c.z, c.at, match.spots[i]);
             check(`${i} 的數字壞掉`, [c.x, c.y, c.z, c.vx, c.vy, c.vz, c.heading].every(Number.isFinite));
             check(`${i} 跑到 ${at.s.toFixed(0)} 公尺旁邊 ${at.d.toFixed(0)} 公尺、低 ${(at.y - c.y).toFixed(0)} 公尺的地方`, c.role === Role.FLY || match.work.carrying || !roster.some((j) => match.carts[j].role === Role.DRIVE) || Math.abs(at.d) < 45 && c.y > at.y - 25);
@@ -291,7 +292,7 @@ const CASES: Record<string, () => string | void> = {
         g.run(8, (i) => (work.pulls(i) ? { hold: true } : {}));
         check('配重沒有人動就不會走', work.state.leg === 0 && work.state.run === 0);
         g.run(1, (i) => ({ punch: i ? -1 : 1 }));
-        check('台上不能撥人', g.count(Fx.SWING) === 0 && g.count(Fx.PEACE) > 0);
+        check('台上不能丟鉤子', g.count(Fx.THROW) === 0 && g.count(Fx.PEACE) > 0);
         g.run(8, (i) => (work.pulls(i) ? {} : g.think(i)));
         check('沒有人拉繩也不會走', work.state.leg === 0 && work.state.run === 0);
         const took = g.until('靠岸', () => match.mine.done === AT_FERRY + 1, 40, (i) => g.think(i));
@@ -361,10 +362,9 @@ const CASES: Record<string, () => string | void> = {
         const [a, b, c] = match.carts;
         check(`兩台一起被推出去（${a.speed.toFixed(1)}、${b.speed.toFixed(1)}），後車慢下來（${c.speed.toFixed(1)}）`, hit > 0 && match.mate(0) === 1 && a.speed > 4 && Math.abs(a.speed - b.speed) < 1 && c.speed < 10);
         join(20);
-        match.put(2, FLAT - 21.6, -1.1);
-        g.step((i) => ({ punch: i === 2 ? 1 : 0 }));
-        g.run(0.3);
-        check('撥中雙人車，兩台一起移動', g.log.some((e) => e.type === Fx.HIT) && match.mate(0) === 1 && match.spots[0].d > -0.8 && match.spots[1].d > 1.4);
+        match.put(2, FLAT - 25, -1.1);
+        g.run(0.2);
+        for (const dir of [-1, 1]) check('合著的兩台車鉤不到', match.grapple.aim(2, dir) === -1);
     },
 
     兩組車鉤同時存在() {
@@ -411,7 +411,7 @@ const CASES: Record<string, () => string | void> = {
             const t = time(g, () => ({ y: 1 })), [a, b] = match.carts, ahead = [a, b].map((c) => c.vx * fx + c.vz * fz);
             check(`${name}：${t.toFixed(2)} 秒分開，前進 ${ahead.map((x) => x.toFixed(1)).join('、')}`, t < 0.45 && ahead.every((x) => x > 11.5) && a.bounced + b.bounced === 0);
             g.run(1.2, () => ({ y: 1 }));
-            check(`只分開一次，也沒有打到人（${g.log.map((e) => Fx[e.type]).join(' ')}）`, g.count(Fx.PART) === 1 && g.count(Fx.SNAP) + g.count(Fx.SWING) + g.count(Fx.HIT) + g.count(Fx.MISS) === 0 && g.log.find((e) => e.type === Fx.PART)!.p === who[0] + 1);
+            check(`只分開一次，也沒有丟出鉤子（${g.log.map((e) => Fx[e.type]).join(' ')}）`, g.count(Fx.PART) === 1 && g.count(Fx.SNAP) + g.count(Fx.THROW) + g.count(Fx.MISS) === 0 && g.log.find((e) => e.type === Fx.PART)!.p === who[0] + 1);
             said.push(`${name} ${t.toFixed(2)}`);
         }
         const idle = pair(8), t = time(idle, (i) => ({ y: 1, brake: i > 1 }));
@@ -522,7 +522,7 @@ const CASES: Record<string, () => string | void> = {
             check(`${n} 個人：第 ${took.toFixed(2)} 秒回到自己的車`, Math.abs(took - TUNE.reviveTime) < 0.1);
             check('空車先扣上，人才跳進去', clasp.b === back.b && back.t - clasp.t > 0.6);
             check('接在隊友後面，一起往前', carts[0].role === Role.DRIVE && carts[0].hasCart && back.b === host && hooks.front(0) === host && carts[0].at < carts[host].at && carts[0].speed > 1);
-            check('剛坐好有保護', crew.men[0].reborn > 1.3 && carts[0].shield > 1.3);
+            check('剛坐好有保護', crew.men[0].reborn > 1.3 && [1, 2, 3, 4, 5].every((i) => i >= n || [-1, 1].every((dir) => match.grapple.aim(i, dir) !== 0)));
             g.run(3, slow);
             check('一直接著，也沒有合車', hooks.front(0) === host && g.count(Fx.SNAPPED) + g.count(Fx.JOIN) + g.count(Fx.CRASH) === 0);
             out.push(`${up.toFixed(1)}／${took.toFixed(1)}`);
@@ -661,10 +661,10 @@ const CASES: Record<string, () => string | void> = {
         b.press(1, 1);
         check('剛甩過要等一下', b.linked() === '1→0 2→1' && b.g.log.some((e) => e.type === Fx.NOFLING && e.p === 3));
         b.g.run(TUNE.flingRest);
-        // 鉤子要在前車沒有後車、自己沒有前車的時候才鉤得上
+        // 復活接上來的車隊：車尾已經有人，連接繩鉤不上去
         const c = train();
-        c.match.put(3, FLAT - 34.4, 2.2);
-        check('已經有後車的鉤不到', c.g.run(0.1).match.hooks.aim(3) !== 0);
+        c.match.put(3, FLAT - 37, 2.2);
+        for (const dir of [-1, 1]) check('已經有後車的鉤不到', c.g.run(0.1).match.grapple.aim(3, dir) !== 0);
     },
 
     空白鍵一次只做一件事() {
@@ -1037,30 +1037,153 @@ const CASES: Record<string, () => string | void> = {
             const from = g.t;
             for (let n = 0; n < 240 && touch < 0; n++) {
                 g.step((i) => ({ y: 1, x: i ? Math.max(-1, Math.min(1, (match.spots[0].d - match.spots[1].d) * 0.25)) : 0 }));
-                if (hit < 0 && (match.aim(1) >= 0 || match.beside(1, 1) >= 0 || match.beside(1, -1) >= 0)) hit = g.t - from;
+                if (hit < 0 && [-1, 1].some((dir) => match.grapple.aim(1, dir) === 0)) hit = g.t - from;
                 if (Math.hypot(match.carts[0].x - match.carts[1].x, match.carts[0].z - match.carts[1].z) < 2.4) touch = g.t - from;
             }
-            check(`落後 ${lead} 公尺、偏 ${side} 公尺：${hit < 0 ? '打不到' : hit.toFixed(1)}、${touch < 0 ? '碰不到' : touch.toFixed(1)}`, hit > 0 && hit < 3.2 && touch > 0);
-            out.push(`落後 ${lead} 偏 ${side}：${hit.toFixed(1)} 秒打得到、${touch.toFixed(1)} 秒撞上`);
+            check(`落後 ${lead} 公尺、偏 ${side} 公尺：${hit < 0 ? '鉤不到' : hit.toFixed(1)}、${touch < 0 ? '碰不到' : touch.toFixed(1)}`, hit > 0 && hit < 3.2 && touch > 0);
+            out.push(`落後 ${lead} 偏 ${side}：${hit.toFixed(1)} 秒鉤得到、${touch.toFixed(1)} 秒撞上`);
         }
         return out.join('；');
     },
 
-    並排可以側撞() {
-        const start = (d0: number, d1: number, back = 0) => { const g = new Stage(2); g.put([FLAT - 40 - back, d0], [FLAT - 40, d1]).speed(0, 12).speed(1, 12); return g; };
-        const g = start(-1.4, 1.4), { match } = g;
-        g.step((i) => (i ? { y: 1 } : { y: 1, punch: 1 })).run(0.12, () => ({ y: 1 }));
-        const at = match.spots[1], c = match.carts[1], side = c.vx * at.rx + c.vz * at.rz, along = c.vx * at.fx + c.vz * at.fz;
-        check(`往右側撞：橫移 ${side.toFixed(1)}、往前 ${along.toFixed(1)}`, g.log.some((e) => e.type === Fx.RAM && e.a === 0 && e.b === 1) && side > 7.5 && along > 10.5);
-        const miss = start(-1.4, 1.4);
-        miss.step((i) => (i ? { y: 1 } : { y: 1, punch: -1 })).run(0.12, () => ({ y: 1 }));
-        check('那一側沒有人就撲空', miss.count(Fx.RAM) === 0 && miss.count(Fx.MISS) === 1);
-        const front = start(0, 0, 4.4);
-        front.step((i) => (i ? { y: 1 } : { y: 1, punch: 1 })).run(0.12, () => ({ y: 1 }));
-        check('前面有人就往前撥', front.count(Fx.HIT) === 1 && front.count(Fx.RAM) === 0);
-        const both = start(-1.4, 1.4);
-        both.step((i) => ({ y: 1, punch: i ? -1 : 1 })).run(0.12, () => ({ y: 1 }));
-        check('同時出手，兩邊都中', both.count(Fx.RAM) === 2);
+    左右鍵把鉤子丟向左前右前的隊友() {
+        const at = (far: number, side: number, v = TUNE.maxSpeed) => { const g = new Stage(3); g.put([FLAT - 46, 0], [FLAT - 46 + far, side], [FLAT + 20, 9]); return v ? g.speed(0, v).speed(1, v) : g; };
+        const toss = (g: Stage, dir: number, seconds = 0.5) => { g.step((i) => ({ y: 1, punch: i ? 0 : dir, pull: !i })); g.run(seconds, (i) => ({ y: 1, pull: !i })); return g.match.grapple.front(0); };
+        for (const side of [-3, 3]) {
+            const dir = Math.sign(side), right = at(10, side), wrong = at(10, side);
+            check(`兩台都全速、前後差 10 公尺、偏 ${side} 公尺：按對邊就鉤住`, right.match.grapple.aim(0, dir) === 1 && toss(right, dir) === 1 && right.count(Fx.HOOK) === 1);
+            check('按錯邊不會跨到另一側吸過去', wrong.match.grapple.aim(0, -dir) === -1 && toss(wrong, -dir) === -1 && wrong.count(Fx.MISS) === 1);
+        }
+        for (const dir of [-1, 1]) check('正前方兩個鍵都可以', toss(at(8, 0), dir) === 1);
+        for (const [name, far, side] of [['純並排', 0, 2.6], ['在後面', -7, 2], ['太遠', 15.5, 2]] as const) for (const dir of [-1, 1]) check(`${name}的鉤不到`, toss(at(far, side), dir) === -1);
+        // 兩條礦道隔著岩柱，不在同一條路上
+        const lane = TRIAL.segments[2].s + 152, split = onTrial([lane - 5, -4.4], [lane, 4.4]);
+        check(`隔著岩柱的鉤不到（${Math.hypot(split.match.carts[0].x - split.match.carts[1].x, split.match.carts[0].z - split.match.carts[1].z).toFixed(1)} 公尺）`, [-1, 1].every((dir) => split.match.grapple.aim(0, dir) === -1));
+        // 鉤子飛到一半就放開：不會鉤上去；一直按著也不會自動再丟
+        const quick = at(10, -3);
+        quick.step((i) => ({ punch: i ? 0 : -1, pull: !i })).run(0.6);
+        check('點一下就放開不會鉤上去', quick.count(Fx.HOOK) === 0 && !quick.match.grapple.busy(0));
+        const lazy = at(15.5, -3, 0);
+        lazy.step((i) => ({ punch: i ? 0 : -1, pull: !i })).run(3, (i) => ({ pull: !i, y: i ? 0 : 0.4 }));
+        check('撲空之後一直按著不會自己再丟', lazy.count(Fx.THROW) === 1);
+    },
+
+    按著就連著放開平順解開() {
+        const g = new Stage(3), { match } = g, { grapple, carts } = match, [a, b] = carts;
+        g.put([FLAT - 46, 0], [FLAT - 37, -2.6], [FLAT - 90, 0]).speed(0, 14).speed(1, 14);
+        g.step((i) => ({ y: 1, punch: i ? 0 : -1, pull: !i }));
+        g.until('鉤住', () => grapple.front(0) === 1, 0.5, (i) => ({ y: 1, pull: !i }));
+        g.run(1.5, (i) => ({ y: i ? 1 : 0.8, pull: !i }));
+        check('按著就一直連著', grapple.front(0) === 1 && grapple.pull(0) < Pull.LIMIT);
+        g.step((i) => ({ y: 1, pull: !i, punch: i ? 0 : 1 })).run(0.3, (i) => ({ y: 1, pull: !i }));
+        check('連著的時候按另一邊不會搶', grapple.front(0) === 1 && grapple.lines[0].dir === -1);
+        let jump = 0, was = [a.vx, a.vz, b.vx, b.vz];
+        g.run(0.5, () => { const now = [a.vx, a.vz, b.vx, b.vz]; jump = Math.max(jump, ...now.map((v, k) => Math.abs(v - was[k]))); was = now; return { y: 0.8 }; });
+        check(`放開就解開，速度沒有突然改變（一步最多變 ${jump.toFixed(2)} m/s）`, !grapple.busy(0) && g.count(Fx.UNHOOK) === 1 && jump < 0.6 && a.bounced + b.bounced === 0 && g.count(Fx.SNAPPED) === 0);
+        check('剛被鉤過的人不能馬上反過來鉤', grapple.lines[1].ban === 1 && grapple.lines[1].shy > 0);
+    },
+
+    繩子要連續拉過頭才會斷() {
+        const pin = () => { const g = new Stage(3), { match } = g; g.put([FLAT - 46, 0], [FLAT - 38, 0], [FLAT + 20, 9]); g.step((i) => ({ punch: i ? 0 : 1, pull: !i })); g.until('鉤住', () => match.grapple.front(0) === 1, 0.5, (i) => ({ pull: !i })); return g; };
+        /** 每一步都把前車擺在車頭到車尾剛好 far 公尺的地方 */
+        const hold = (g: Stage, far: number, seconds: number, pull = true) => { const { match } = g; for (let n = Math.round(seconds / DT); n > 0 && (match.grapple.busy(0) || !pull); n--) { for (const i of [0, 1]) { const p = match.course.path.place(FLAT - 46 + i * (far + 2.15), 0, 0); Object.assign(match.carts[i], { x: p.x, y: p.y, z: p.z, vx: 0, vz: 0 }); } g.step((i) => ({ pull: pull && !i })); } return match.grapple.front(0) === 1; };
+        check('拉到 12 公尺不會自己斷', hold(pin(), 12, 5));
+        const twice = pin();
+        check('超過 14 公尺 1 秒、縮回 13 公尺、再超過 1 秒，都不會斷', hold(twice, 14.4, 1) && hold(twice, 13, 0.3) && hold(twice, 14.4, 1) && twice.count(Fx.SNAPPED) === 0);
+        const g = pin(), from = g.t;
+        hold(g, 14.4, 3);
+        const took = g.t - from, [a, b] = g.match.carts, { fx, fz } = g.match.spots[0], back = [a, b].map((c) => c.vx * fx + c.vz * fz);
+        check(`連續超過 ${took.toFixed(2)} 秒就斷，兩頭各彈開 ${back.map((v) => v.toFixed(1)).join('、')}`, Math.abs(took - TUNE.lineTime) < 0.05 && g.count(Fx.SNAPPED) === 1 && back[0] < -1 && back[1] > 1 && back.every((v) => Math.abs(v) <= TUNE.lineSnap + 0.1));
+        const soft = pin();
+        hold(soft, 14.4, 1);
+        hold(soft, 14.4, 0.4, false);
+        check('快斷的時候放手會平順解開，不會彈', soft.count(Fx.SNAPPED) === 0 && soft.count(Fx.UNHOOK) === 1 && soft.match.carts.every((c) => c.speed < 0.3));
+        return `${took.toFixed(2)} 秒`;
+    },
+
+    一台車可以被兩個人拖成Y字() {
+        const hooked = (g: Stage) => g.match.grapple.lines.map((l, i) => (l.on ? `${i}→${l.to - 1}` : '')).filter(Boolean).join(' ');
+        const g = new Stage(4), { match } = g, { grapple } = match;
+        g.put([FLAT - 30, 0], [FLAT - 37, -3], [FLAT - 37, 3], [FLAT - 41, 0]);
+        g.step((i) => ({ punch: i === 1 ? 1 : i === 2 ? -1 : 0, pull: i === 1 || i === 2 })).run(0.4, (i) => ({ pull: i === 1 || i === 2 }));
+        check(`兩台鉤住同一台（${hooked(g)}）`, hooked(g) === '1→0 2→0' && grapple.lines[1].slot === 1 && grapple.lines[2].slot === 2);
+        for (const dir of [-1, 1]) check('滿了就鉤不到，也不會改鉤旁邊的人', grapple.aim(3, dir) !== 0);
+        // 三個人同時搶兩個空鉤：座位在前的兩位鉤到，大家算出來都一樣
+        const rush = new Stage(4);
+        rush.put([FLAT - 30, 0], [FLAT - 38, -4], [FLAT - 38, 4], [FLAT - 38, 0]);
+        rush.step((i) => ({ punch: i === 2 ? -1 : i ? 1 : 0, pull: i > 0 })).run(0.5, (i) => ({ pull: i > 0 }));
+        check(`同時搶也只有兩條（${hooked(rush)}）`, rush.match.grapple.rears(0).length === 2 && rush.count(Fx.HOOK) === 2 && rush.count(Fx.MISS) === 1);
+        // 拖車的力量是兩條加起來，但有上限
+        const speed = (tied: number) => { const h = new Stage(4); h.put([FLAT - 44, 0], [FLAT - 51, -3], [FLAT - 51, 3], [FLAT - 70, 0]); h.step((i) => ({ punch: i === 1 ? 1 : i === 2 ? -1 : 0, pull: i > 0 && i <= tied })); h.run(1.4, (i) => (i ? { pull: i <= tied, brake: i <= tied } : { y: 1 })); return h.match.carts[0].speed; };
+        const pace = [0, 1, 2].map(speed);
+        check(`後面的人踩煞車，前車就開不快：${pace.map((v) => v.toFixed(1)).join('、')}`, pace[1] < pace[0] * 0.8 && pace[2] < pace[1] - 1);
+        return `沒人拉、一條、兩條：${pace.map((v) => v.toFixed(1)).join('、')} m/s`;
+    },
+
+    六台車接成樹狀各放各的() {
+        const g = new Stage(6), { match } = g, { grapple } = match, held = new Set<number>();
+        // 0 在最前面；1、2 鉤 0；3、4 鉤 1；5 鉤 2
+        const spots: [number, number][] = [[FLAT - 18, 0], [FLAT - 26, -4], [FLAT - 26, 4], [FLAT - 34, -7], [FLAT - 34, -1.4], [FLAT - 34, 6]], turn: [number, number][][] = [[[1, 1], [2, -1]], [[3, 1], [4, -1], [5, -1]]];
+        g.put(...spots);
+        for (const wave of turn) {
+            for (const [i] of wave) held.add(i);
+            g.step((i) => ({ punch: wave.find(([k]) => k === i)?.[1] ?? 0, pull: held.has(i), brake: true })).run(0.4, (i) => ({ pull: held.has(i), brake: true }));
+        }
+        const links = () => range(6).map((i) => grapple.front(i)).join();
+        check(`一個拖兩個（${links()}）`, links() === '-1,0,0,1,1,2');
+        for (const dir of [-1, 1]) check('鉤不成一圈', [3, 4, 5].every((j) => grapple.aim(0, dir) !== j));
+        held.delete(1);
+        g.run(0.4, (i) => ({ pull: held.has(i), brake: true }));
+        check(`中間的人放手，只斷自己丟的那一條（${links()}）`, links() === '-1,-1,0,1,1,2');
+        g.step((i) => ({ act: i === 1, pull: held.has(i), brake: true })).run(0.3, (i) => ({ pull: held.has(i), brake: true }));
+        check(`被鉤的人按一下空白鍵，拉著自己的全部解開（${links()}）`, links() === '-1,-1,0,-1,-1,2' && g.count(Fx.UNHOOK) === 3);
+        // 排成一列，前面三台想反過來鉤最後一台：會繞成一圈的都鉤不到
+        const ring = new Stage(3), q = ring.match.grapple;
+        ring.put([FLAT - 30, 0], [FLAT - 37, 0], [FLAT - 44, 0]);
+        ring.step((i) => ({ punch: i ? 1 : 0, pull: i > 0 })).run(0.4, (i) => ({ pull: i > 0 }));
+        check('三台一列', q.front(1) === 0 && q.front(2) === 1);
+        ring.match.put(0, FLAT - 52, 0);
+        check('最前面的人掉頭到最後面，也鉤不成一圈', [-1, 1].every((dir) => q.aim(0, dir) === -1));
+    },
+
+    後面的人踩煞車拉得住快滑出去的前車() {
+        const s = spot('雙線下坡與窄橋', 156), out: string[] = [];
+        /** 0 往左滑、方向打回來；1 在他後面 5 公尺踩著煞車 */
+        const slide = (v: number, rope: boolean) => {
+            const g = new Stage(3), { match } = g;
+            g.put([s, 0], [s - 7.5, 0.4], [s - 30, 0]);
+            if (rope) { g.step((i) => ({ punch: i === 1 ? -1 : 0, pull: i === 1, brake: true })); g.until('鉤住', () => match.grapple.front(1) === 0, 0.5, (i) => ({ pull: i === 1, brake: true })); }
+            g.speed(0, 6).nudge(0, -v);
+            const from = g.t;
+            g.run(3, (i, t) => ({ pull: i === 1 && rope, brake: i > 0, x: !i && t - from < 0.6 ? 0.8 : 0 }));
+            return g;
+        };
+        const lost = slide(6, false), saved = slide(6, true);
+        check('沒有繩子就掉下去', lost.count(Fx.PLUNGE) === 1);
+        check(`鉤著又踩煞車，前車沒有掉（${saved.where()}）`, saved.count(Fx.PLUNGE) + saved.count(Fx.HANG) === 0);
+        // 真的滑出去了：主動抓鉤交給救援接手，掛在崖邊、由鉤著他的人拉回來
+        const fall = slide(9, true), { grapple, crew } = fall.match;
+        check(`滑出去的掛在崖邊，由鉤著他的人拉（${fall.log.map((e) => Fx[e.type]).join(' ')}）`, fall.count(Fx.HANG) === 1 && fall.log.find((e) => e.type === Fx.HANG)!.t > 0 && fall.count(Fx.SAVED) === 1 && fall.count(Fx.PLUNGE) === 0);
+        check('接手之後沒有留下繩子', grapple.lines.every((l) => !l.on && !l.fly) && crew.men[1].saved === 1);
+        out.push('鉤著就沒掉');
+        return out.join('');
+    },
+
+    繩子不會留在不該有的地方() {
+        const tied = () => { const g = new Stage(4), { match } = g; g.put([FLAT - 30, 0], [FLAT - 37, 0], [FLAT - 44, 0], [FLAT - 52, 4]); g.step((i) => ({ punch: i === 1 || i === 2 ? 1 : 0, pull: i === 1 || i === 2 })); g.until('接成一列', () => match.grapple.front(1) === 0 && match.grapple.front(2) === 1, 0.6, (i) => ({ pull: i > 0 })); return g; };
+        const gone = (g: Stage, who: number) => { g.run(0.1, (i) => ({ pull: i > 0 })); return !g.match.grapple.busy(who) && !g.match.grapple.rears(who).length; };
+        const cases: [string, (g: Stage) => void, number][] = [
+            ['車壞了', (g) => g.match.crew.wreck(1, 20), 1], ['離開', (g) => g.match.leave(1), 1], ['復活的車鉤接上來', (g) => g.match.hooks.attach(3, 1), 1],
+            ['重新擺位置', (g) => g.match.place(range(4).map((k) => ({ s: FLAT - k * 6, d: 0 })), g.match.shared, g.match.mine.done), 1],
+        ];
+        for (const [name, act, who] of cases) { const g = tied(); act(g); check(`${name}就收掉`, gone(g, who)); g.run(2, (i) => ({ pull: i > 0 })); check(`${name}之後一直按著也不會自己再丟`, g.count(Fx.THROW) === 2); }
+        const w = atWinch(4);
+        w.step((i) => ({ punch: i ? 1 : 0, pull: true })).run(0.5, () => ({ pull: true }));
+        check('在工作位上不能丟', w.count(Fx.THROW) === 0);
+        const g = tied(), snap = new Float32Array(g.match.size), copy = new Match(ROUTE);
+        g.match.save(snap);
+        copy.load(snap);
+        check('重新連線的人看到同樣的繩子', copy.grapple.front(1) === 0 && copy.grapple.front(2) === 1 && copy.grapple.lines[2].slot === g.match.grapple.lines[2].slot);
     },
 
     超載會過熱() {
@@ -1080,8 +1203,8 @@ const CASES: Record<string, () => string | void> = {
         check('提早放開就不會熄火', cool.count(Fx.SURGE) === 0 && cool.match.carts[0].heat < 0.05);
     },
 
-    拖曳鉤() {
-        const hook = () => { const g = new Stage(3); g.put([FLAT - 40, 0], [FLAT - 45.5, 0], [FLAT - 80, 0]); g.step((i) => ({ act: i === 1 })).run(0.3); check('鉤住了', g.count(Fx.HOOK) === 1 && g.match.hooks.front(1) === 0 && g.match.hooks.rear(0) === 1); return g; };
+    復活的車鉤() {
+        const hook = () => { const g = new Stage(3); g.put([FLAT - 40, 0], [FLAT - 45.5, 0], [FLAT - 80, 0]); g.match.hooks.attach(1, 0); g.run(0.3); check('扣上了', g.match.hooks.front(1) === 0 && g.match.hooks.rear(0) === 1); return g; };
         const a = hook();
         a.run(1.6, (i) => ({ y: i === 0 ? 0.6 : 0 }));
         check(`前車把後車帶起來（${a.match.carts[1].speed.toFixed(1)}）`, a.match.carts[1].speed > 3 && a.match.hooks.ropes[1].on);
@@ -1284,47 +1407,59 @@ const CASES: Record<string, () => string | void> = {
         return `等 ${one.toFixed(1)}、${both.toFixed(1)}、${far.toFixed(1)} 秒`;
     },
 
-    雙鑼要打隊友才能開門() {
-        const { s, group } = TRIAL.gongs[0], stop = TRIAL.stops.findIndex((q) => q.name === '雙鑼開門');
-        const alone = onTrial([s - 10, -7], [s - 10, 7]);
-        alone.run(2, () => ({ y: 1 }));
-        check('自己開進兩邊都不算，門擋得住也不會撞碎', !alone.count(Fx.GONG) && alone.match.carts.slice(0, 2).every((c) => c.at < s && c.hasCart));
-        const edge = onTrial([s - 3.8, -1.9], [s - 2.3, 0.5]);
-        edge.step((i) => ({ punch: i === 0 ? 1 : 0 }));
-        edge.until('靠近門時，車輪碰線就算', () => edge.count(Fx.GONG), 1.2);
-        check('右鑼先響，當下車心還沒進入光帶', edge.match.gongs[0].lights.mask === 2 && edge.match.spots[1].d < TRIAL.gongs[0].side);
-        const g = onTrial([s - 8, -4], [s - 8, -1.3], [s - 8, 1.3], [s - 8, 4]), { match } = g;
-        const ram = (seat: number, dir: number) => g.step((i) => ({ punch: i === seat ? dir : 0 }));
-        ram(1, -1);
-        g.until('左側撞擊', () => g.count(Fx.RAM), 0.4);
+    雙鑼要兩個人各拉一邊才開() {
+        const { s, group } = TRIAL.gongs[0], stop = TRIAL.stops.findIndex((q) => q.name === '雙鑼開門'), place = (n: number) => onTrial(...([[s - 11, -6.2], [s - 11, 6.2], [s - 20, 0], [s - 24, 2]] as [number, number][]).slice(0, n));
+        const pull = (g: Stage, dirs: number[], seconds: number) => { g.step((i) => ({ punch: dirs[i] ?? 0, pull: !!dirs[i] })); return g.run(seconds, (i) => ({ pull: !!dirs[i], y: dirs[i] ? -0.5 : 0 })); };
+        const alone = place(2);
+        for (let k = 0; k < 8; k++) pull(alone, [k % 2 ? 1 : -1], 0.6).run(0.6);
+        check('一個人左右連按開不了', !alone.match.course.live[group] && !alone.match.gongs[0].lights.open);
+        const one = place(2);
+        pull(one, [-1], 1.5);
+        check(`只拉一邊，那一邊搖晃發亮，另一邊暗著（${JSON.stringify(one.match.gongs[0].lights)}）`, one.match.gongs[0].lights.left > 0 && !one.match.gongs[0].lights.right && one.count(Fx.GONG) === 1 && !one.match.course.live[group]);
+        one.run(0.4);
+        check('放手就暗掉，可以重試', !one.match.gongs[0].lights.left && !one.match.grapple.busy(0));
+        const g = place(2), { match } = g;
+        pull(g, [-1, 1], 0.3);
         const snap = new Float32Array(match.size), copy = new Match(TRIAL);
         match.save(snap);
         copy.load(snap);
-        for (let k = 0; k < 90; k++) copy.step(range(SEATS).map(() => IDLE));
-        g.run(1.5);
-        check('撞到左鑼只亮左邊，飛行中重連也一樣', match.gongs[0].lights.mask === 1 && copy.gongs[0].lights.mask === 1 && !match.course.live[group]);
-        ram(2, 1);
-        g.until('右鑼開門', () => match.course.live[group], 1);
-        check('兩側各算一次，紀錄出手者與被打者', g.log.filter((e) => e.type === Fx.GONG).map((e) => [e.a, e.b, e.p, e.q].join('/')).join(' ') === '1/0/-1/1 2/3/1/3');
+        for (let k = 0; k < 90; k++) copy.step(range(SEATS).map((i) => ({ ...IDLE, pull: i < 2, y: i < 2 ? -0.5 : 0 })));
+        g.until('兩人同時拉緊就開門', () => match.course.live[group], 2, (i) => ({ pull: i < 2, y: i < 2 ? -0.5 : 0 }));
+        const open = g.log.filter((e) => e.type === Fx.GONG && !e.p);
+        check('記得是哪兩位開的', open.length === 1 && open[0].a === 0 && open[0].b === 1);
+        g.run(0.2, () => ({ pull: true }));
+        check('開門之後繩子自己收掉', match.grapple.lines.every((l) => !l.on && !l.fly));
+        check('拉到一半重新連線的人也看到門開', copy.course.live[group]);
+        // 途中有人離開：門沒開，補位的人再拉一次就好
+        const swap = place(3);
+        pull(swap, [-1, 0, 0], 0.8);
+        swap.match.leave(0);
+        swap.run(0.3);
+        check('拉著的人離開，那一邊就暗掉', !swap.match.gongs[0].lights.left && !swap.match.course.live[group]);
+        swap.match.put(2, s - 11, -6.2);
+        swap.run(0.3);
+        pull(swap, [0, 1, -1], 0.4);
+        swap.until('補位的人拉得開', () => swap.match.course.live[group], 2, (i) => ({ pull: i > 0, y: i ? -0.5 : 0 }));
         match.begin([0, 1], stop);
-        check('從雙鑼存點開始能重玩', !match.gongs[0].lights.mask && !match.course.live[group]);
+        check('從雙鑼存點開始能重玩', !match.gongs[0].lights.open && !match.course.live[group]);
         match.begin([0, 1], stop + 1);
-        check('從下一站開始，身後的門保持開啟', match.gongs[0].lights.mask === 3 && match.course.live[group]);
+        check('從下一站開始，身後的門保持開啟', match.gongs[0].lights.open && match.course.live[group]);
     },
 
-    雙鑼單機先讓玩家出手() {
+    雙鑼單機留一邊給玩家拉() {
         for (let n = 2; n <= SEATS; n++) {
-            const practice = new Practice();
+            const practice = new Practice(), { stops, gongs: [q] } = TRIAL;
             practice.route = ROUTES.indexOf(TRIAL);
-            practice.start(n, TRIAL.stops.findIndex((q) => q.name === '雙鑼開門'));
+            practice.start(n, stops.findIndex((p) => p.name === '雙鑼開門'));
             const { match } = practice, game = match.gongs[0];
-            for (let k = 0; k < 840; k++) {
-                const punch = k >= 165 && k % 21 === 0 && !match.carts[0].cooldown ? game.lights.right ? -1 : 1 : 0;
-                practice.frame(0, DT, () => ({ ...IDLE, yaw: match.spots[0].yaw, y: +(k < 80), punch }));
-                if (k === 164) check(`${n} 人練習不會先把門打開`, !game.lights.mask);
-                if (match.course.live[game.gate.group]) break;
+            let took = 0;
+            for (let k = 0; k < 1500 && !game.lights.open; k++) {
+                const at = match.spots[0], c = match.carts[0], side = at.d > 0 ? 1 : -1, wait = k < 480, ds = q.s - 11 - at.s, dd = side * 6.2 - at.d, away = Math.hypot(ds, dd), near = away < 1.2 && c.speed < 1.5;
+                practice.frame(0, DT, () => ({ ...IDLE, yaw: at.yaw, ...(wait || near ? {} : { x: dd / away * 0.5, y: ds / away * 0.5, brake: c.speed > Math.max(1, away) }), punch: !wait && near && match.grapple.ready(0) ? side : 0, pull: !wait && near }));
+                if (wait) check(`${n} 人練習：玩家還沒動，門不會自己開`, !game.lights.open);
+                took = k * DT;
             }
-            check(`${n} 人練習能用原本的撥人鍵過關`, match.course.live[game.gate.group]);
+            check(`${n} 人練習拉得開（${match.roster.map((i) => `${match.spots[i].s.toFixed(0)}/${match.spots[i].d.toFixed(1)}`).join(' ')}，${JSON.stringify(game.lights)}，${took.toFixed(0)} 秒）`, game.lights.open);
         }
     },
 
@@ -1333,9 +1468,9 @@ const CASES: Record<string, () => string | void> = {
         for (const n of range(SEATS - 1).map((k) => k + 2)) {
             const g = new Stage(n, 0, TRIAL), { match } = g, { team } = match;
             const t = g.until(`${n} 個人走完`, () => match.shared === match.last, 400, (i) => g.think(i)), pairs = g.log.filter((e) => e.type === Fx.LEASH);
-            check(`${n} 個人：每座彎橋都有人綁在一起`, [0, 1].every((k) => pairs.some((e) => e.q === k)));
+            check(`${n} 個人：每座彎橋都有人綁在一起（${pairs.map((e) => `${e.t.toFixed(0)}秒 ${e.a}${e.b} ${e.q}`).join('、')}；${g.log.filter((e) => [Fx.HANG, Fx.PLUNGE, Fx.RESET, Fx.WRECK, Fx.LEASH, Fx.FREED, Fx.GONG, Fx.REJOIN].includes(e.type)).map((e) => `${Fx[e.type]}@${e.t.toFixed(0)}`).join(' ')}）`, [0, 1].every((k) => pairs.some((e) => e.q === k)));
             check(`${n} 個人：繩子都解開了`, !match.tie.lines.length);
-            check(`${n} 個人：左右各敲一鑼`, g.count(Fx.GONG) === 2 && match.gongs[0].lights.mask === 3);
+            check(`${n} 個人：兩個人各拉一鑼`, g.log.some((e) => e.type === Fx.GONG && !e.p && e.a !== e.b && e.b >= 0) && match.gongs[0].lights.open);
             check(`${n} 個人：綁著 ${(team.roped / t * 100).toFixed(0)}%、合作 ${(team.joint / t * 100).toFixed(0)}%`, team.roped / t > 0.08 && team.roped / t < 0.35 && team.joint / t < 0.2);
             said.push(`${t.toFixed(0)} 秒（綁 ${(team.roped / t * 100).toFixed(0)}%）`);
         }
@@ -1529,7 +1664,7 @@ const CASES: Record<string, () => string | void> = {
             run(0.7, () => ({}));
             check(`${players} 個人：還沒動就跑掉或被撞`, n === 3 || n === 4 || match.roster.every((i) => Math.abs(carts[i].at - at[i]) < 1 && carts[i].grounded));
             const act = (kind: string) => (match.crew.option(0)?.kind === kind ? { act: true, hold: true } : {});
-            took.push((n === 0 ? run(2, () => (match.aim(0) >= 0 ? { punch: 1 } : {}), () => seen.has(Fx.HIT))
+            took.push((n === 0 ? run(2, () => (match.grapple.aim(0, -1) >= 0 ? { punch: -1, pull: true } : { pull: true }), () => seen.has(Fx.HOOK))
                 : n === 1 ? run(5, () => ({ y: 1 }), () => seen.has(Fx.CRASH) || seen.has(Fx.JOIN))
                 : n === 2 ? run(5, () => ({ x: 1, y: 0.2 }), () => match.pair(0))
                 : n === 3 ? run(12, () => ({}), () => seen.has(Fx.REJOIN))

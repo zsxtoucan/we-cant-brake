@@ -18,6 +18,8 @@ const PRESS = 5.6, HUNG = 8.2, TIP = 2.7, FALLING = 30, DROP = 14;
 const ROPE = 9;
 /** 門打開要多少時間：線路剛通電到規則認為打開，正好滑到底 */
 const OPEN = 0.5;
+/** 雙鑼的拉環：頂端離地多高、在門前幾公尺（要和 sim/Gong 的位置對得上） */
+const HANDLE = 1.9, AHEAD = 1.4;
 /** 踏板的光線每隔幾公尺一節 */
 const WIRE = 3.6;
 /** 整條車道的危險（蒸氣、滾輪）比這個長；兩側用光條表示能不能走 */
@@ -234,7 +236,7 @@ export class HazardView extends Component {
         };
     }
 
-    /** 兩面鑼和發光箭頭。亮燈跟著快照，搖擺按命中時刻算，回到場內不用重播。 */
+    /** 兩面鑼、垂下來的拉環和發光箭頭。有人拉緊的那一邊搖晃、發亮，鬆手就暗掉；搖擺按拉緊的時刻算，回到場內不用重播。 */
     private *gongs(rig: Rig, k: number): Generator<void, Step> {
         const { s, half, side, long } = this.match.gongs[k].gate;
         stand(rig.node, this.match.course.path, s, 0);
@@ -246,6 +248,9 @@ export class HazardView extends Component {
             yield* rig.build(work, disk);
             const bulb = rig.add('Bulb', disk, 0, 0, 0.59);
             bulb.setScale(1.8, 1.8, 1.8);
+            const ring = rig.add('PullRing', rig.node, x, HANDLE, AHEAD), chain = rig.add('Chain', rig.node, x, 2.72, AHEAD);
+            chain.setScale(0.5, 0.2, 0.5);
+            let tug = 0;
             const bars: Node[] = [];
             const bar = (d: number, z: number, w: number, length: number, turn = 0) => {
                 const node = rig.add('Bar', rig.node, d * dir, 0.055, z);
@@ -261,7 +266,7 @@ export class HazardView extends Component {
             }
             yield;
             animate.push(() => {
-                const { lights, gate } = this.match.gongs[k], hit = dir < 0 ? lights.left : lights.right;
+                const { lights, gate } = this.match.gongs[k], hit = lights.open ? -1 : dir < 0 ? lights.left : lights.right;
                 const age = hit > 0 ? Math.max(0, this.match.team.time - hit - this.late) : 10;
                 const slide = smooth(this.match.gangs[gate.group].stop / OPEN), shake = Math.exp(-age * 4);
                 disk.setPosition(x + dir * (half + 0.5) * 0.94 * slide, 2.65, 0.72 + 0.35 * shake);
@@ -269,7 +274,11 @@ export class HazardView extends Component {
                 const scale = 1 + 0.18 * shake;
                 disk.setScale(scale, scale, scale);
                 const mat = hit ? this.good : this.waiting;
+                tug += ((hit > 0 ? 1 : 0) - tug) * 0.25; // 被拉住：拉環往玩家那邊翹起來
                 this.paint(bulb, mat);
+                ring.active = chain.active = slide < 1;
+                ring.setPosition(x, HANDLE + 0.12 * tug, AHEAD + 0.35 * tug);
+                ring.setRotationFromEuler(-50 * tug + 4 * Math.sin(this.clock * 1.7 + dir), 0, 3 * Math.sin(this.clock * 1.3 + dir));
                 for (const bar of bars) {
                     bar.active = slide < 1;
                     this.paint(bar, mat);

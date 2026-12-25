@@ -3,6 +3,7 @@ import { CART_RADIUS, Course, Prop, Slab } from './Course';
 import { Fx, GameEvent, RESET_ASKED, RESET_FELL } from './Events';
 import { Hooks } from './Hook';
 import { GongGame } from './Gong';
+import { Grapple } from './Grapple';
 import { Blast, Current, Flow, Harm, Plate, Route } from './Layout';
 import { Spot } from './Path';
 import { Rescue } from './Rescue';
@@ -140,14 +141,12 @@ export class Runner {
 }
 
 /** 一次出手打中了誰，要讓他們的速度變多少。 */
-interface Blow { i: number; j: number; hit: Cart[]; push: { x: number; z: number }[]; up: number; back: number; force: number; ram: boolean; dir: number }
-
 /** 沿路某一格附近有什麼：在路線裡是第幾個。 */
 interface Zone { plates: Plate[]; sweepers: number[]; blasts: number[]; currents: Current[] }
 const EMPTY: Zone = { plates: [], sweepers: [], blasts: [], currents: [] };
 
 /**
- * 多人互動的唯一裁判：每一步依固定順序推進每台車，判定撥人、追撞、合車、拉扯分離、採礦機與存點；墜落救援與搭便車在 Rescue，全員合作的機關在 Work。
+ * 多人互動的唯一裁判：每一步依固定順序推進每台車，判定丟繩子、追撞、合車、拉扯分離、採礦機與存點；墜落救援與搭便車在 Rescue，全員合作的機關在 Work。
  * 不碰引擎、瀏覽器與網路：伺服器用它判定，每台電腦用同一份先算出畫面，再依伺服器的快照校正。
  */
 export class Match {
@@ -164,6 +163,7 @@ export class Match {
     readonly pairings: Pairing[];
     readonly gongs: GongGame[];
     readonly hooks = new Hooks(this);
+    readonly grapple = new Grapple(this);
     readonly crew = new Rescue(this);
     readonly tower = new Tower(this);
     readonly tie = new Tie(this);
@@ -193,8 +193,8 @@ export class Match {
         this.gongs = route.gongs.map((q) => new GongGame(q, this));
         this.chart();
         this.work = new Work(this);
-        this.parts = [...this.carts, ...this.crew.men, ...this.tower.sways, ...this.work.hands, ...this.bonds, ...this.hooks.ropes, ...this.tie.knots, ...this.gangs, ...this.slides, ...this.scales, ...this.runners, ...this.pairings, this.work.state, this.mine, this.team, this.pace];
-        for (const game of this.gongs) this.parts.push(game.lights, ...game.shots);
+        this.parts = [...this.carts, ...this.crew.men, ...this.tower.sways, ...this.work.hands, ...this.bonds, ...this.hooks.ropes, ...this.grapple.lines, ...this.tie.knots, ...this.gangs, ...this.slides, ...this.scales, ...this.runners, ...this.pairings, this.work.state, this.mine, this.team, this.pace];
+        for (const game of this.gongs) this.parts.push(game.lights);
         this.size = sizeOf(this.parts);
         this.begin([]);
     }
@@ -251,7 +251,7 @@ export class Match {
         road.boost = this.boost(i);
         road.wind = this.pace.wind;
         road.ice = this.under[i]?.ice ?? 0;
-        road.towed = this.hooks.front(i) >= 0;
+        road.towed = this.hooks.front(i) >= 0 || this.grapple.front(i) >= 0;
         road.hold = 1 - Math.max(...this.body(i).map((c) => c.loose)) * (1 - road.ice);
         road.safe = this.work.calm(this.carts[i]);
         road.cruise = this.rolls(i);
@@ -342,11 +342,12 @@ export class Match {
         for (const b of this.bonds) this.unlink(b);
         for (const p of route.plates) if (p.guard >= 0 && p.s > route.stops[shared].s) mine.raised &= ~(1 << p.guard);
         for (const part of [...this.slides, ...this.scales, ...this.runners, ...this.pairings, ...this.hooks.ropes]) wipe(part);
+        this.grapple.reset();
         this.muster();
         this.roster.forEach((i, k) => {
             const c = this.carts[i];
             const s = route.stops[shared].s, mid = Math.floor((this.roster.length - 1) / 2);
-            // 直接練雙鑼時由中央往兩邊排，第一對能各往一側出拳。
+            // 直接練雙鑼時由中央往兩邊排，前兩位各在一側的拉環前面。
             const rank = this.gongs.some((g) => g.near(s)) ? mid + (k % 2 ? (k + 1) / 2 : -k / 2) : k;
             this.put(i, s, this.slot(rank));
             c.cooldown = c.retry = 0;
@@ -369,6 +370,7 @@ export class Match {
     place(list: { s: number; d: number }[], checkpoint = this.passed(Math.min(...list.map(({ s }) => s))).stop, done = this.passed(Math.min(...list.map(({ s }) => s))).done) {
         for (const b of this.bonds) this.unlink(b);
         for (const r of this.hooks.ropes) wipe(r);
+        this.grapple.reset();
         this.mine.done = done;
         for (const g of this.gongs) g.reset(Math.min(...list.map((q) => q.s)));
         this.muster();
@@ -407,9 +409,9 @@ export class Match {
         if (bond) this.unlink(bond);
         this.hooks.drop(i);
         wipe(this.hooks.ropes[i]);
+        wipe(this.grapple.lines[i]);
         wipe(this.tie.knots[i]);
         this.crew.forget(i);
-        for (const g of this.gongs) g.forget(i);
         for (const q of this.carts) if (q.swing > 0 && q.swingAt === i) q.swing = 0;
         wipe(c);
         wipe(this.crew.men[i]);
@@ -444,7 +446,6 @@ export class Match {
         const men = this.roster;
         const thrown = men.filter((i) => carts[i].swing > 0 && (carts[i].swing -= dt) < 1e-6);
         for (const i of thrown) if (carts[i].role === Role.RIDE) crew.knock(i);
-        this.strike(thrown.filter((i) => carts[i].role === Role.DRIVE));
         for (const i of men) {
             const c = carts[i];
             if (c.reach > 0 && (c.reach -= dt) < 1e-6) crew.grasp(i);
@@ -458,7 +459,6 @@ export class Match {
             const c = carts[i];
             c.cooldown = Math.max(0, c.cooldown - dt);
             c.immune = Math.max(0, c.immune - dt);
-            c.shield = Math.max(0, c.shield - dt);
             if (c.shy > 0 && (c.shy = Math.max(0, c.shy - dt)) === 0) c.ex = 0;
             this.under[i] = null;
             if (!free(c)) continue;
@@ -466,7 +466,7 @@ export class Match {
             if (c.grounded) this.under[i] = course.under;
         }
         this.machines(dt);
-        for (const g of this.gongs) g.step();
+        for (const g of this.gongs) g.step(dt);
         this.slipstream(dt);
         if (!work.carrying) {
             for (const b of this.bonds) if (b.on) {
@@ -483,6 +483,7 @@ export class Match {
             for (const i of men) if (free(carts[i]) && !this.pair(i)) this.drive(i, dt);
             this.contact(dt);
             this.hooks.step(dt);
+            this.grapple.step(dt);
             this.tie.step(dt);
             this.hazards();
         }
@@ -665,94 +666,19 @@ export class Match {
         return j < 0 ? [this.carts[i]] : [this.carts[i], this.carts[j]];
     }
 
-    // ---------- 撥人 ----------
-
-    private hittable(q: Cart) {
-        return q.here && q.flip <= 0 && q.bounced <= 0 && q.shield <= 0 && (q.role === Role.DRIVE || q.role === Role.FOOT) && !this.work.calm(q);
-    }
-
-    /** 找離第 i 位最近、又符合條件的人；沒有就 -1。forward、side 是在他視角裡的前方、右方幾公尺。 */
-    private nearest(i: number, ok: (forward: number, side: number, far: number) => boolean) {
-        const p = this.carts[i], fx = Math.sin(p.look), fz = -Math.cos(p.look), mate = this.mate(i);
-        let best = Infinity, found = -1;
-        for (const j of this.roster) {
-            const q = this.carts[j], dx = q.x - p.x, dz = q.z - p.z, d = Math.hypot(dx, dz);
-            if (j === i || j === mate || d >= best || !ok(dx * fx + dz * fz, dz * fx - dx * fz, d) || !this.hittable(q) || !this.sees(i, j)) continue;
-            best = d;
-            found = j;
-        }
-        return found;
-    }
-
-    /** 往前撥會打中誰；沒有就 -1。介面也用它顯示提示。 */
-    aim(i: number) {
-        return this.nearest(i, (forward, side, far) => forward > 0.65 && far <= TUNE.punchRange && Math.abs(side) < TUNE.punchWidth);
-    }
-
-    /** dir 那一側並排的是誰，按下去會側撞他；沒有就 -1。 */
-    beside(i: number, dir: number) {
-        return this.nearest(i, (forward, side) => Math.abs(forward) <= TUNE.ramLong && side * dir > 0.3 && side * dir <= TUNE.ramSide);
-    }
-
-    /** dir：-1 左、1 右（以揮拳者的視角）。那一側有車並排就側撞，沒有才往前撥。 */
+    /** 按下左右鍵：坐在頭上是敲頭，合著的時候是鬆鉤，自己開車是把連接繩往左前（-1）或右前（1）丟出去。 */
     private punch(i: number, dir: number) {
         const c = this.carts[i];
         if (c.role === Role.RIDE) { this.crew.slap(i, dir); return; }
         if (c.role !== Role.DRIVE || c.flip > 0 || c.bounced > 0) return;
         const bond = this.pair(i);
-        if (bond) { // 合著的時候按一下是鬆鉤，不會打到人；磁力區裡要開出去才分得開
+        if (bond) { // 磁力區裡要開出去才分得開
             if (bond.magnet) this.fx(Fx.COUPLED, i);
             else if (!bond.free) { bond.free = bond.age + this.pace.wind; bond.by = i + 1; }
             return;
         }
         if (this.work.calm(c)) { this.fx(Fx.PEACE, i); return; }
-        if (c.cooldown > 0) return;
-        c.cooldown = TUNE.punchCooldown;
-        c.swingAt = this.beside(i, dir);
-        c.ram = c.swingAt >= 0;
-        if (!c.ram) c.swingAt = this.aim(i);
-        c.swingDir = dir;
-        c.swingYaw = c.look;
-        c.swing = c.swingAt < 0 ? 0 : this.pace.wind;
-        this.fx(Fx.SWING, i, c.swingAt, dir, c.look);
-        if (c.swingAt < 0) this.fx(Fx.MISS, i);
-    }
-
-    /** 拳套伸到底、車身頂到底：目標還搆得到才算打中。同一步有好幾個人出手就先全部算好再一起生效，誰坐第幾位都一樣。 */
-    private strike(list: readonly number[]) {
-        const blows = list.map((i) => this.blow(i));
-        for (const b of blows) {
-            if (!b) continue;
-            const { i, j, hit, push, up, back, force, ram, dir } = b, c = this.carts[i], q = this.carts[j], fx = Math.sin(c.swingYaw), fz = -Math.cos(c.swingYaw), k = 1 / hit.length;
-            hit.forEach((p, n) => {
-                p.vx += push[n].x;
-                p.vz += push[n].z;
-                p.vy = Math.max(p.vy, up * k);
-                p.knock((ram ? 0.24 : 0.31) * k, (ram ? 0.4 : 0.47) * k, 0.5 * k);
-                p.immune = 0.57;
-                p.shield = TUNE.shieldTime;
-            });
-            c.vx += dir * fz * back;
-            c.vz -= dir * fx * back;
-            this.protect(i, 0.43);
-            c.punches++;
-            for (const g of this.gongs) g.launch(i, j);
-            this.fx(ram ? Fx.RAM : Fx.HIT, i, j, dir, force, q.x - fx * 0.7 + dir * fz * 0.7, q.y + 1.3, q.z - fz * 0.7 - dir * fx * 0.7, ram ? 0.5 : 0.35);
-        }
-    }
-
-    /** 第 i 位這一下打中了誰、要推多少；打不到就是 null。打中雙人車時兩台一起被推開，效果打折。 */
-    private blow(i: number): Blow | null {
-        const c = this.carts[i], { swingDir: dir, ram, swingAt: j } = c, fx = Math.sin(c.swingYaw), fz = -Math.cos(c.swingYaw), q = this.carts[j];
-        c.swing = 0;
-        if (this.pair(i) || !this.hittable(q) || Math.hypot(q.x - c.x, q.z - c.z) > (ram ? TUNE.ramSide : TUNE.punchRange) + 1) { this.fx(Fx.MISS, i); return null; }
-        const force = ram ? TUNE.ramForce : TUNE.punchForce + Math.min(2.5, c.speed * 0.2), carry = clamp((q.vx * fx + q.vz * fz) * 0.55 + 5.8, 4, 11), hit = this.body(j), k = 1 / hit.length;
-        const push = hit.map((p) => {
-            if (!ram) return { x: (fx * carry - dir * fz * force - p.vx) * k, z: (fz * carry + dir * fx * force - p.vz) * k };
-            const add = Math.max(0, force - (p.vz * fx - p.vx * fz) * dir) * k; // 側撞只改橫向，往前的速度留著
-            return { x: -dir * fz * add, z: dir * fx * add };
-        });
-        return { i, j, hit, push, up: ram ? 2.8 : 4.5, back: ram ? TUNE.ramBack : 0, force, ram, dir };
+        this.grapple.launch(i, dir);
     }
 
     // ---------- 碰撞、合車、分離 ----------
@@ -794,7 +720,7 @@ export class Match {
         if (one && one === two) return;
         const u = a.vx * nx + a.vz * nz, v = b.vx * nx + b.vz * nz, closing = u - v;
         if (h > TOUCH + Math.max(0, closing) * dt) return;
-        const headOn = u > 2.2 && v < -2.2, paired = !!(one || two), ex = this.estranged(i, j) || this.gongs.some((g) => g.near(a.at) || g.near(b.at)), still = a.immune > 0 || b.immune > 0 || work.calm(a) || work.calm(b) || this.hooks.joined(i, j);
+        const headOn = u > 2.2 && v < -2.2, paired = !!(one || two), ex = this.estranged(i, j) || this.grapple.joined(i, j) || this.gongs.some((g) => g.near(a.at) || g.near(b.at)), still = a.immune > 0 || b.immune > 0 || work.calm(a) || work.calm(b) || this.hooks.joined(i, j);
         const scrape = !still && !paired && closing < TUNE.scrapeSpeed && !(this.magnetic(i) && this.magnetic(j)); // 磁力區裡輕輕碰到也會吸上
         if (still || (paired || ex || scrape) && closing <= TUNE.crashSpeed) { // 剛互動完、在工作區、用車鉤接在同一列、輕輕碰到雙人車，或只是擦到：補到剛好能分開的速度就停，不會越推越快
             const push = Math.max(0, closing + Math.min(5, Math.max(0, TOUCH - h) * 8) + (scrape ? TUNE.scrapePush : 0)) / 2;
@@ -846,7 +772,6 @@ export class Match {
         for (const c of from ? second : first) { c.vy = 1.8; c.kick = 0.15; }
         for (const c of [...first, ...second]) c.immune = 0.75;
         this.team.crashes++;
-        for (const g of this.gongs) g.launch(from ? j : i, from ? i : j);
         this.team.streak = this.team.hot > 0 ? this.team.streak + 1 : 1;
         this.team.chain = Math.max(this.team.chain, this.team.streak);
         this.team.hot = CHAIN;

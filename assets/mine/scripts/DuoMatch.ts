@@ -1,23 +1,26 @@
 import { _decorator, Component, EventKeyboard, EventMouse, input, Input, KeyCode, Node, Vec3 } from 'cc';
 import { CartController, Seat, setGround } from './CartController';
 import { CouplerVisual } from './CouplerVisual';
+import { offFocusLost, onFocusLost } from './FocusLost';
 import { GateView } from './GateView';
 import { HazardView } from './HazardView';
 import { HitBurst } from './HitBurst';
 import { follow, home } from './Home';
+import { HookShot } from './HookShot';
 import { chaser, gapAhead } from './Lookout';
 import { MineStage } from './MineStage';
 import { narrate } from './Narrator';
 import { platform } from './Platform';
 import { Practice } from './net/Practice';
 import type { Session, Shown } from './net/Session';
-import { PunchGloves } from './PunchGloves';
 import { RescueVisual } from './RescueVisual';
 import { RoadView } from './RoadView';
 import { Scenery } from './Scenery';
 import { clamp, Drive, IDLE, Role } from './sim/Cart';
 import { Fx, GameEvent } from './sim/Events';
+import { Pull } from './sim/Grapple';
 import { Match, SEATS } from './sim/Match';
+import { TUNE } from './sim/Tuning';
 import { SplitView } from './SplitView';
 const { ccclass, property } = _decorator;
 
@@ -38,6 +41,8 @@ const TALL = 0.75, TALL_RISE = 0.28, TALL_LOOK = 0.62, DOOM = 1.5;
 /** 頭上有橫樑時鏡頭最多抬到樑的下面：平常的鏡頭離路面多高（含留給樑的空隙）、每多疊一個人因為退得更遠而高多少、要看車後幾公尺 */
 const EYE = 4.15, EYE_MORE = 0.22, TRAIL = 10;
 /** 前五項練習的快速鍵；和超載撞在一起時讓給超載 */
+/** 繩子每繃緊一段，車身往繩子那邊歪幾度 */
+const LEAN = 5;
 const DRILL_KEYS = [KeyCode.KEY_G, KeyCode.KEY_T, KeyCode.KEY_B, KeyCode.KEY_Y, KeyCode.KEY_U];
 
 /**
@@ -52,8 +57,8 @@ export class DuoMatch extends Component {
     screens: SplitView = null!;
     @property({ type: [CartController], tooltip: '每個座位一台，順序要和 MineStage 的 visuals 相同' })
     carts: CartController[] = [];
-    @property([PunchGloves])
-    gloves: PunchGloves[] = [];
+    @property({ type: [HookShot], tooltip: '每台車的鉤子與繩子，順序和 carts 相同' })
+    shots: HookShot[] = [];
     @property({ type: [Node], tooltip: '每台車的 Parts 節點，車鉤夾在上面' })
     bodies: Node[] = [];
     @property({ type: [CouplerVisual], tooltip: '每一對雙人車一組，順序和規則的 bonds 相同' })
@@ -94,11 +99,17 @@ export class DuoMatch extends Component {
     private messageWeight = 0;
     /** 每個畫面跟著誰 */
     private panes = [0, 1];
-    /** 每組車鉤現在扣著哪兩台、每台車哪一側的拳套收起來；null 是還沒擺好 */
+    /** 每個座位的左、右鍵現在鉤得到第幾位；鉤不到是 -1。只算這台電腦前面的人 */
+    readonly aims = Array.from({ length: SEATS }, () => [-1, -1]);
+    /** 每組車鉤現在扣著哪兩台、每台車哪一側的鉤子收起來；null 是還沒擺好 */
     private readonly linked: (number | null)[] = [];
     private readonly tucked: (number | null)[] = [];
     /** 按下但規則還沒讀到的動作 */
     private readonly pressed = Array.from({ length: SEATS }, () => ({ ...IDLE }));
+    /** 每個座位正按住哪一邊的鍵：-1 左、1 右；先按住的那一邊放開之前，另一邊不會搶 */
+    private readonly grips = Array.from({ length: SEATS }, () => 0);
+    /** 這一下是敲頭時先記著的；回到車上就作廢，不會變成丟鉤子 */
+    private readonly eager = Array.from({ length: SEATS }, () => false);
     private readonly ride = new Vec3();
     private readonly focus = new Vec3();
     /** 每台車顯示的大小；擋住鏡頭時縮到看不見 */
@@ -135,7 +146,7 @@ export class DuoMatch extends Component {
     }
 
     start() {
-        this.stage.extras.push({ present: (dt) => this.crew.present(this, dt) }, ...this.gloves, ...this.couplers, this.burst, ...this.crew.debris);
+        this.stage.extras.push({ present: (dt) => this.crew.present(this, dt) }, ...this.shots, ...this.couplers, this.burst, ...this.crew.debris);
         this.open(this.practice, -1);
     }
 
@@ -144,7 +155,10 @@ export class DuoMatch extends Component {
         input.on(Input.EventType.MOUSE_DOWN, this.wakeGong, this);
         input.on(Input.EventType.TOUCH_END, this.wakeGong, this);
         input.on(Input.EventType.KEY_DOWN, this.down, this);
+        input.on(Input.EventType.KEY_UP, this.up, this);
         input.on(Input.EventType.MOUSE_DOWN, this.click, this);
+        input.on(Input.EventType.MOUSE_UP, this.unclick, this);
+        onFocusLost(this.drop, this);
     }
 
     onDisable() {
@@ -152,7 +166,10 @@ export class DuoMatch extends Component {
         input.off(Input.EventType.MOUSE_DOWN, this.wakeGong, this);
         input.off(Input.EventType.TOUCH_END, this.wakeGong, this);
         input.off(Input.EventType.KEY_DOWN, this.down, this);
+        input.off(Input.EventType.KEY_UP, this.up, this);
         input.off(Input.EventType.MOUSE_DOWN, this.click, this);
+        input.off(Input.EventType.MOUSE_UP, this.unclick, this);
+        offFocusLost(this.drop, this);
     }
 
     /** 換一場。me 是連線時這台電腦的座位，單機傳 -1（人數與出發點先寫在 practice 裡）。 */
@@ -202,7 +219,7 @@ export class DuoMatch extends Component {
         this.menu = on;
         const chase = this.stage.chases[0];
         chase.hold = on;
-        this.pressed.forEach((p) => Object.assign(p, IDLE));
+        this.drop();
         if (on) chase.freeMouse();
         else chase.grabMouse();
     }
@@ -222,37 +239,68 @@ export class DuoMatch extends Component {
     // ---------- 操作 ----------
 
     /** 觸控或選單的按鈕按下的動作，和按鍵走同一條路。 */
-    press(action: Partial<Pick<Drive, 'punch' | 'act' | 'retry'>>) {
+    press(action: Partial<Pick<Drive, 'act' | 'retry'>>) {
         if (!this.menu) Object.assign(this.pressed[this.who(0)], action);
+    }
+
+    /** 按下左（-1）或右（1）鍵：丟鉤子、鬆鉤或敲頭；按著不放就一直連著。 */
+    grab(dir: number, i = this.who(0)) {
+        if (this.menu) return;
+        this.pressed[i].punch = dir;
+        this.eager[i] = false;
+        if (!this.grips[i]) this.grips[i] = dir;
+    }
+
+    /** 放開那一邊的鍵：繩子平順解開。 */
+    letGo(dir: number, i = this.who(0)) {
+        if (this.grips[i] === dir) this.grips[i] = 0;
+    }
+
+    /** 打開選單、切到別的視窗：按著的全部放開。 */
+    private drop() {
+        this.pressed.forEach((p) => Object.assign(p, IDLE));
+        this.grips.fill(0);
     }
 
     private down(e: EventKeyboard) {
         if (this.menu) return;
         const k = e.keyCode;
         if (k === platform.turboKey) return; // 超載是按住的，由 CartController 讀
-        if (k === KeyCode.KEY_Z || k === KeyCode.KEY_X) this.press({ punch: k === KeyCode.KEY_Z ? -1 : 1 });
+        if (k === KeyCode.KEY_Z || k === KeyCode.KEY_X) this.grab(k === KeyCode.KEY_Z ? -1 : 1);
         else if (k === KeyCode.SPACE) this.press({ act: true });
         else if (k === KeyCode.KEY_R) this.press({ retry: true });
         else if (!this.online) this.practiceKey(k);
     }
 
+    private up(e: EventKeyboard) {
+        const k = e.keyCode;
+        if (k === KeyCode.KEY_Z || k === KeyCode.KEY_X) this.letGo(k === KeyCode.KEY_Z ? -1 : 1);
+        else if (k === KeyCode.KEY_N || k === KeyCode.KEY_M) this.letGo(k === KeyCode.KEY_N ? -1 : 1, 1);
+    }
+
     private click(e: EventMouse) {
         const b = e.getButton(), left = b === EventMouse.BUTTON_LEFT;
-        if ((left || b === EventMouse.BUTTON_RIGHT) && this.stage.chases[0].mouseReady) this.press({ punch: left ? -1 : 1 });
+        if ((left || b === EventMouse.BUTTON_RIGHT) && this.stage.chases[0].mouseReady) this.grab(left ? -1 : 1);
+    }
+
+    private unclick(e: EventMouse) {
+        const b = e.getButton();
+        if (b === EventMouse.BUTTON_LEFT || b === EventMouse.BUTTON_RIGHT) this.letGo(b === EventMouse.BUTTON_LEFT ? -1 : 1);
     }
 
     /** 規則要推進新的一步時才會呼叫；按下的動作只交出去一次。 */
     private readonly hand = (i: number): Drive => {
-        const drive = this.carts[i].read(), { punch, act, retry } = this.pressed[i], { pad } = this, { role, cooldown } = this.rules.carts[i];
+        const drive = this.carts[i].read(), { act, retry } = this.pressed[i], { pad } = this, { role, cooldown } = this.rules.carts[i], atop = role === Role.RIDE, punch = this.eager[i] && !atop ? 0 : this.pressed[i].punch;
         Object.assign(this.pressed[i], IDLE);
-        if (role === Role.RIDE && cooldown > 0 && cooldown < EAGER) this.pressed[i].punch = punch; // 左右連敲按得太快：手一收回來就接著敲，不會白按
+        this.eager[i] = atop && !!punch && cooldown > 0 && cooldown < EAGER;
+        if (this.eager[i]) this.pressed[i].punch = punch; // 左右連敲按得太快：手一收回來就接著敲，不會白按
         if (i === this.who(0)) {
             if (pad.x || pad.y) { drive.x = pad.x; drive.y = pad.y; }
             drive.brake ||= pad.brake;
             drive.hold ||= pad.hold;
             drive.turbo ||= pad.turbo;
         }
-        return this.menu ? { ...IDLE, yaw: drive.yaw } : { ...drive, punch, act, retry };
+        return this.menu ? { ...IDLE, yaw: drive.yaw } : { ...drive, punch, act, retry, pull: this.grips[i] !== 0 };
     };
 
     update(dt: number) {
@@ -273,7 +321,7 @@ export class DuoMatch extends Component {
         for (const s of session.take()) this.show(s);
         this.couple();
         this.rub(dt);
-        this.poise();
+        this.reel();
         this.frame();
         if (!lineup) this.unblock(dt);
         this.road.present(viewers, this.focus.set(main.x, main.y, main.z), view.late, dt);
@@ -323,7 +371,7 @@ export class DuoMatch extends Component {
     private show({ event, age, play, sure }: Shown) {
         if (age > STALE) return;
         if (play) this.perform(event, age);
-        if (sure && event.type === Fx.GONG) this.ring(event.p);
+        if (sure && event.type === Fx.GONG) for (const dir of event.p ? [event.p] : [-1, 1]) this.ring(dir); // 門打開時兩面一起響
         if (sure) narrate(this, event);
     }
 
@@ -331,8 +379,7 @@ export class DuoMatch extends Component {
         const { visuals } = this.stage, cart = this.carts[a], struck = this.carts[b];
         if (cart?.node.active) {
             const { vx, vy, vz, at } = cart.state;
-            if (type === Fx.SWING) this.gloves[a].punch({ dir: p, fx: Math.sin(q), fz: -Math.cos(q), origin: visuals[a].node, target: b < 0 ? null : visuals[b].node, wind: this.rules.pace.wind }, age);
-            else if (type === Fx.WRECK) this.crew.debris[a].play(visuals[a].node, new Vec3(vx, vy, vz), 4.2, at);
+            if (type === Fx.WRECK) this.crew.debris[a].play(visuals[a].node, new Vec3(vx, vy, vz), 4.2, at);
             else if (type === Fx.DROP) this.crew.debris[a].play(visuals[a].node, Vec3.ZERO, 1.6, at);
             else if (type === Fx.REJOIN) visuals[a].settle();
         }
@@ -346,7 +393,7 @@ export class DuoMatch extends Component {
         if (power >= 0) this.burst.play(x - home.x, y, z - home.z, power);
     }
 
-    /** 車鉤與內側拳套跟著狀態走，不跟著事件；連線校正之後才不會對不起來。 */
+    /** 車鉤與內側的鉤子跟著狀態走，不跟著事件；連線校正之後才不會對不起來。 */
     private couple() {
         const { carts, bodies } = this, sides = carts.map(() => 0);
         this.rules.bonds.forEach(({ locked, left, right, free }, k) => {
@@ -359,7 +406,7 @@ export class DuoMatch extends Component {
             this.linked[k] = pair;
             this.couplers[k].link(on ? bodies[left] : null, on ? bodies[right] : null);
         });
-        sides.forEach((side, i) => { if (side !== this.tucked[i]) this.gloves[i].tuck(this.tucked[i] = side); });
+        sides.forEach((side, i) => { if (side !== this.tucked[i]) this.shots[i].tuck(this.tucked[i] = side); });
     }
 
     /** 兩台車擦在一起：接觸的地方噴火花，兩個人一起晃。只看畫面上的位置，不影響規則。 */
@@ -376,12 +423,34 @@ export class DuoMatch extends Component {
         }
     }
 
-    /** 自己的拳套：打得到人的那一側會動，提醒現在可以出手。 */
-    private poise() {
-        const { rules } = this;
-        this.gloves.forEach((g, i) => {
-            const c = rules.carts[i], free = this.here(i) && !this.menu && c.role === Role.DRIVE && c.cooldown <= 0 && c.flip <= 0 && !rules.pair(i) && !rules.work.calm(c);
-            g.hint = !free ? 0 : rules.beside(i, -1) >= 0 ? -1 : rules.beside(i, 1) >= 0 ? 1 : rules.aim(i) >= 0 ? 2 : 0;
+    /** 連接繩：每一條都照規則現在的狀態擺，不跟著事件，連線校正之後才不會對不起來。
+     *  自己鉤得到人的時候，那一側的鉤子會探頭、對方車尾會用到的鉤環會亮。 */
+    private reel() {
+        const { rules, shots, carts, aims } = this, { visuals } = this.stage, { grapple } = rules;
+        shots.forEach((h, i) => { h.lit = h.hint = 0; visuals[i].tugX = visuals[i].tugZ = 0; });
+        shots.forEach((h, i) => {
+            const l = grapple.lines[i], busy = grapple.busy(i), j = l.to - 1, { x, y, z } = rules.carts[i];
+            h.dir = busy ? l.dir : 0;
+            for (const n of [0, 1]) aims[i][n] = this.here(i) && !this.menu ? grapple.aim(i, n * 2 - 1) : -1;
+            if (busy) {
+                const far = grapple.length(i), p = l.post ? grapple.ring(l.post) : null;
+                h.target = j >= 0 && carts[j].node.active ? visuals[j].node : null;
+                h.slot = l.slot || (j >= 0 ? grapple.socket(i, j) : 0);
+                h.reach = l.on ? 1 : 1 - l.fly / l.span;
+                h.level = grapple.pull(i);
+                h.loose = far ? TUNE.lineLength - far.far : 0;
+                if (p) h.spot.set(p.x - home.x, p.y, p.z - home.z);
+                else if (j >= 0) h.spot.set(carts[j].node.worldPosition);
+                else h.spot.set(x + Math.sin(l.yaw) * TUNE.throwRange - home.x, y + 0.9, z - Math.cos(l.yaw) * TUNE.throwRange - home.z);
+                if (h.level >= Pull.TIGHT && far) for (const [k, side] of [[i, 1], [j, -1]]) if (k >= 0) { // 繃緊了：兩台車都往繩子那邊歪
+                    visuals[k].tugX += far.x / far.far * side * LEAN * (h.level - 1);
+                    visuals[k].tugZ += far.z / far.far * side * LEAN * (h.level - 1);
+                }
+                return;
+            }
+            const sides = aims[i].map((k, n) => k >= 0 || this.here(i) && !this.menu && grapple.grip(i, n * 2 - 1) > 0);
+            h.hint = sides[0] ? sides[1] ? 2 : -1 : sides[1] ? 1 : 0;
+            for (const k of aims[i]) if (k >= 0) shots[k].lit |= 1 << grapple.socket(i, k) - 1;
         });
     }
 
@@ -422,7 +491,7 @@ export class DuoMatch extends Component {
         else if (k === KeyCode.KEY_P) this.setBot(!practice.botOn);
         else if (k === KeyCode.DIGIT_0 || k === KeyCode.DIGIT_1 || k === KeyCode.DIGIT_2) this.screens.show(k - KeyCode.DIGIT_0);
         else if (practice.botOn) return;
-        else if (k === KeyCode.KEY_N || k === KeyCode.KEY_M) second.punch = k === KeyCode.KEY_N ? -1 : 1;
+        else if (k === KeyCode.KEY_N || k === KeyCode.KEY_M) this.grab(k === KeyCode.KEY_N ? -1 : 1, 1);
         else if (k === KeyCode.ENTER || k === KeyCode.NUM_ENTER) second.act = true;
     }
 
@@ -433,7 +502,7 @@ export class DuoMatch extends Component {
         this.pressed.forEach((p) => Object.assign(p, IDLE)); // 同一幀先按了 R 的話，重來會把剛擺好的位置蓋掉
         this.practice.exercise(n);
         this.say([
-            touch ? '撥人練習：按箭頭把前車撥開' : '撥人練習：左鍵 ↖　撥開前車　↗ 右鍵',
+            touch ? '抓鉤練習：隊友在左前方，按住左邊的鉤子連著他，放開就解開' : '抓鉤練習：隊友在左前方，按住左鍵連著他，放開就解開；右前方換右鍵',
             '追撞練習：前車停住了，直接撞上去',
             '合車練習：往右貼上去',
             touch ? '復活練習：車沒了，先坐在隊友頭上。按「敲」敲他的頭，8 秒後自己的車會追上來' : '復活練習：車沒了，先坐在隊友頭上。左右鍵敲他的頭，8 秒後自己的車會追上來',

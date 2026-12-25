@@ -1,6 +1,7 @@
 import { clamp, Drive, IDLE, Role } from './Cart';
 import { Look, Prop, Rail } from './Course';
 import { Fx, GameEvent } from './Events';
+import { Pull } from './Grapple';
 import { Harm, Job, Task } from './Layout';
 import type { Match } from './Match';
 import { Spot } from './Path';
@@ -161,15 +162,15 @@ interface Line { far: number[]; d: number[]; curve: number[]; free: number[]; ce
 
 /**
  * 電腦駕駛：一個人練習時的隊友，也拿來自動測試「幾個人都開得完整條路」。
- * 先把這一區的最佳路線算好，再一邊看彎度與路障減速、算準岩漿和採礦機的時間、等落後的人；會救人、搭車、操作機關，被撥了會撥回去。
+ * 先把這一區的最佳路線算好，再一邊看彎度與路障減速、算準岩漿和採礦機的時間、等落後的人；會救人、搭車、操作機關；隊友快滑出去會丟繩子拉住，偶爾也鉤一下前車借力。
  * 它和真人一樣只能送出操作，不能直接改車的位置或速度。
  */
 export class Bot {
     private clock = 0;
-    /** 剛才撥我的人、還手的剩餘秒數；坐在別人頭上時，過幾秒會手癢敲一下 */
-    private rival = -1;
-    private revenge = 0;
+    /** 坐在別人頭上時，過幾秒會手癢敲一下；開車時，再過幾秒會想鉤一下前車。手上這條繩子拉了幾秒 */
     private itch = 2;
+    private urge = 0;
+    private towing = 0;
     /** 開不動多久了；倒車脫困的剩餘秒數 */
     private jam = 0;
     private back = 0;
@@ -193,19 +194,17 @@ export class Bot {
     constructor(private readonly me: number, private readonly lane = 0, private readonly pace = 14.9, private readonly rash = false, private readonly practice = false) {}
 
     reset() {
-        this.revenge = this.jam = this.back = this.idle = this.hug = this.fails = 0;
+        this.jam = this.back = this.idle = this.hug = this.fails = 0;
     }
 
-    /** 剛才發生的事：被撥會想撥回去。 */
+    /** 剛才發生的事。 */
     hear(e: GameEvent) {
         if (e.type === Fx.RESET) this.reset();
-        if (e.type === Fx.HIT && e.b === this.me) { this.rival = e.a; this.revenge = 5; }
     }
 
     think(match: Match, dt: number): Drive {
         const me = match.carts[this.me], at = match.spots[this.me], out: Drive = { ...IDLE, yaw: at.yaw }, { work, crew, tie } = match, { task } = work;
         this.clock += dt;
-        this.revenge = Math.max(0, this.revenge - dt);
         this.back = Math.max(0, this.back - dt);
         this.charge = Math.max(0, this.charge - dt);
         if (work.carrying) { this.operate(match, out); return out; }
@@ -238,40 +237,30 @@ export class Bot {
             this.jam = !work.busy(this.me) && me.speed < 0.6 && !out.brake && Math.hypot(out.x, out.y) > 0.3 ? this.jam + dt : 0; // 被停著的車擋住：倒退一下再繞過去
             if (this.jam > 1.6) { this.jam = 0; this.back = 0.8; }
         } else this.cruise(match, dt, out);
-        this.punch(match, out);
+        this.rope(match, dt, out);
         return out;
     }
 
-    /** 敲鑼靠真的走位和出拳。前車等人打，後車對準光帶，亮一邊就交換。 */
+    /** 雙鑼：前兩台各去一側，停在拉得緊的地方，鉤住拉環不放，等另一邊也拉緊。練習時由第二台陪玩家，另一側留給玩家拉。 */
     private gong(match: Match, out: Drive) {
-        const { carts, spots, roster } = match, i = this.me, me = carts[i], at = spots[i];
-        const game = match.gongs.find((g) => g.near(at.s));
-        if (!game) return false;
+        const { carts, spots, roster, grapple } = match, i = this.me, me = carts[i], at = spots[i], game = match.gongs.find((g) => g.near(at.s));
+        if (!game) return this.file(match, out);
         if (match.pair(i)) { out.punch = 1; return true; }
         if (match.hooks.front(i) >= 0) { out.act = true; return true; }
-        const { gate, lights } = game, mask = lights.mask;
-        if (this.practice && !mask) {
-            // 讓玩家先撥。車開到門邊也能並排側撞，其他隊友在後面留位置。
-            const player = spots[0], first = i === 1, d = player.d > 0.65 ? -1 : 1;
-            const s = first ? clamp(player.s + 3.2, gate.s - 8, gate.s - 2.3) : gate.s - 14 - i * 2;
-            this.goto(match, s, first ? clamp(player.d + d * 2.4, -5, 5) : (i % 2 ? 1 : -1) * (i > 3 ? 8 : 5), 8, out);
-            return true;
-        }
-        if (this.practice && i === 1 && mask && game.near(spots[0].s)) {
-            // 第二鑼由電腦繞到玩家後方助攻，玩家決定站位。
-            const dir = mask === 1 ? 1 : -1, player = spots[0];
-            this.goto(match, Math.max(gate.s - gate.long - 2, player.s - 3.3), player.d - dir * 0.7, 9, out);
-            if (match.aim(i) === 0 && player.s >= gate.s - gate.long && me.cooldown <= 0) out.punch = dir;
-            return true;
-        }
-        const drivers = roster.filter((j) => carts[j].role === Role.DRIVE && spots[j].s > gate.s - 48);
-        const rank = drivers.indexOf(i), pair = Math.floor(rank / 2);
-        const dir = mask ? (mask === 1 ? 1 : -1) : pair % 2 ? 1 : -1;
-        const front = rank % 2 === (mask ? 0 : 1), row = gate.s - 4 - pair * 3.5;
-        this.goto(match, front ? row : row - 3.5, dir * (front ? 2.3 : 1.3), 10, out);
-        if (me.cooldown > 0 || me.kick > 0 || me.bounced > 0) return true;
-        const side = match.beside(i, dir), j = side >= 0 ? side : match.aim(i);
-        if (j >= 0 && spots[j].s >= gate.s - gate.long && dir * spots[j].d >= -0.4 && (!front || side >= 0)) out.punch = dir;
+        const { gate } = game, line = grapple.lines[i], drivers = roster.filter((j) => carts[j].role === Role.DRIVE && spots[j].s > gate.s - 48), rank = drivers.indexOf(i), post = grapple.lines[0].post;
+        const dir = !this.practice ? (rank === 0 ? -1 : rank === 1 ? 1 : 0) : i !== 1 ? 0 : post ? (post % 2 ? 1 : -1) : line.dir || (spots[0].d > 0 ? -1 : 1); // 奇數是左邊的拉環
+        if (!dir) { this.goto(match, gate.s - 15 - (i >> 1) * 3.2, (i % 2 ? 1 : -1) * 2.2, 9, out); return true; }
+        const far = this.goto(match, gate.s - 11, dir * 6.2, 10, out);
+        out.pull = grapple.busy(i) && line.dir === dir;
+        if (!grapple.busy(i) && far < 1.2 && me.speed < 1.5 && grapple.ready(i)) { out.punch = dir; out.pull = true; }
+        return true;
+    }
+
+    /** 雙鑼門開了：前後差不多的人照順序一台一台出發，不會一起往中間擠。玩家不動的時候不等他。 */
+    private file(match: Match, out: Drive) {
+        const { carts, spots, roster } = match, i = this.me, at = spots[i], open = match.gongs.find(({ gate }) => at.s > gate.s - 24 && at.s < gate.s + 4);
+        if (!open || !roster.some((j) => j < i && (j || !this.practice) && carts[j].role === Role.DRIVE && spots[j].s > open.gate.s - 24 && spots[j].s < at.s + 8)) return false;
+        this.push(match, 0, 0, out);
         return true;
     }
 
@@ -598,17 +587,40 @@ export class Bot {
         return true;
     }
 
-    /** 想還手，而且對方就在搆得到的地方。 */
-    private punch(match: Match, out: Drive) {
-        const me = match.carts[this.me], you = match.carts[this.rival];
-        if (this.revenge <= 0 || this.revenge > 4 || !you?.here || me.cooldown > 0 || me.kick > 0) return;
-        const yaw = Math.atan2(you.x - me.x, me.z - you.z), at = match.spots[this.me];
-        if (Math.hypot(you.x - me.x, you.z - me.z) > 4.2) return;
-        const x = out.x, y = out.y, turn = at.yaw - yaw;
-        out.yaw = yaw;
-        out.x = x * Math.cos(turn) + y * Math.sin(turn);
-        out.y = y * Math.cos(turn) - x * Math.sin(turn);
-        out.punch = you.x * at.rx + you.z * at.rz > me.x * at.rx + me.z * at.rz ? 1 : -1;
-        this.revenge = 0;
+    /** 照現在的速度，第 i 位再過 time 秒就沒有路了。 */
+    private doomed(match: Match, i: number, time: number) {
+        const { x, y, z, vx, vz, at, speed } = match.carts[i];
+        return speed > 3 && match.course.ground(x + vx * time, y + 1, z + vz * time, 4, at) === null;
+    }
+
+    /** 第 i 位前面一段路夠寬，兩台車左右晃也不會掉下去；窄路和橋前面不鉤著玩。 */
+    private roomy(match: Match, i: number) {
+        const { s, d } = match.spots[i];
+        return [0, 9, 18, 27].every((far) => [-3.4, 3.4].every((side) => match.course.top(s + far, clamp(d, -2, 2) + side) !== null));
+    }
+
+    /** 連接繩：隊友被撞飛、快滑出去，就鉤住他踩煞車；平常隔一陣子鉤一下前面的車借力，拉太緊、路變窄就放手。自己快被別人拖下去時按空白鍵甩掉。 */
+    private rope(match: Match, dt: number, out: Drive) {
+        const { grapple, carts, spots } = match, i = this.me, j = grapple.front(i);
+        this.urge = Math.max(0, this.urge - dt);
+        if (grapple.rears(i).length && carts[i].grounded && this.doomed(match, i, 0.5) && carts[i].reach <= 0) out.act = true;
+        if (grapple.busy(i)) {
+            this.towing += dt;
+            const save = j >= 0 && (carts[j].bounced > 0 || !carts[j].grounded || this.doomed(match, j, 0.8));
+            out.pull = j < 0 || save && this.towing < 5 || this.towing < 1.8 && grapple.pull(i) < Pull.TIGHT && this.roomy(match, i) && !this.doomed(match, i, 0.6);
+            if (save) { out.brake = true; out.y = 0; }
+            return;
+        }
+        this.towing = 0;
+        for (const dir of [-1, 1]) {
+            const k = grapple.aim(i, dir);
+            if (k < 0) continue;
+            const save = carts[k].bounced > 0 || this.doomed(match, k, 0.6);
+            if (!save && (this.urge > 0 || spots[k].s - spots[i].s < 6 || carts[i].speed < 6 || !this.roomy(match, i) || !this.roomy(match, k))) continue;
+            this.urge = 14 + 9 * Math.abs(Math.sin(this.clock * 2.3 + i * 1.7));
+            out.punch = dir;
+            out.pull = true;
+            return;
+        }
     }
 }

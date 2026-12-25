@@ -1,0 +1,184 @@
+{
+  "ver": "2.3.13",
+  "importer": "gltf",
+  "imported": true,
+  "uuid": "8e950fd0-7077-4084-84b3-736d3a4721ef",
+  "files": [],
+  "subMetas": {
+    "29585": {
+      "importer": "gltf-mesh",
+      "uuid": "8e950fd0-7077-4084-84b3-736d3a4721ef@29585",
+      "displayName": "",
+      "id": "29585",
+      "name": "HookMount.mesh",
+      "userData": {
+        "gltfIndex": 0,
+        "triangleCount": 2588
+      },
+      "ver": "1.1.1",
+      "imported": true,
+      "files": [
+        ".bin",
+        ".json"
+      ],
+      "subMetas": {}
+    },
+    "65753": {
+      "importer": "gltf-material",
+      "uuid": "8e950fd0-7077-4084-84b3-736d3a4721ef@65753",
+      "displayName": "",
+      "id": "65753",
+      "name": "Steel.material",
+      "userData": {
+        "gltfIndex": 0
+      },
+      "ver": "1.0.14",
+      "imported": true,
+      "files": [
+        ".json"
+      ],
+      "subMetas": {}
+    },
+    "60b27": {
+      "importer": "gltf-mesh",
+      "uuid": "8e950fd0-7077-4084-84b3-736d3a4721ef@60b27",
+      "displayName": "",
+      "id": "60b27",
+      "name": "HookHead.mesh",
+      "userData": {
+        "gltfIndex": 1,
+        "triangleCount": 988
+      },
+      "ver": "1.1.1",
+      "imported": true,
+      "files": [
+        ".bin",
+        ".json"
+      ],
+      "subMetas": {}
+    },
+    "82ef0": {
+      "importer": "gltf-mesh",
+      "uuid": "8e950fd0-7077-4084-84b3-736d3a4721ef@82ef0",
+      "displayName": "",
+      "id": "82ef0",
+      "name": "TailRing.mesh",
+      "userData": {
+        "gltfIndex": 2,
+        "triangleCount": 836
+      },
+      "ver": "1.1.1",
+      "imported": true,
+      "files": [
+        ".bin",
+        ".json"
+      ],
+      "subMetas": {}
+    },
+    "e0837": {
+      "importer": "gltf-mesh",
+      "uuid": "8e950fd0-7077-4084-84b3-736d3a4721ef@e0837",
+      "displayName": "",
+      "id": "e0837",
+      "name": "PullRing.mesh",
+      "userData": {
+        "gltfIndex": 3,
+        "triangleCount": 1824
+      },
+      "ver": "1.1.1",
+      "imported": true,
+      "files": [
+        ".bin",
+        ".json"
+      ],
+      "subMetas": {}
+    },
+    "8521c": {
+      "importer": "gltf-material",
+      "uuid": "8e950fd0-7077-4084-84b3-736d3a4721ef@8521c",
+      "displayName": "",
+      "id": "8521c",
+      "name": "Cloth.material",
+      "userData": {
+        "gltfIndex": 1
+      },
+      "ver": "1.0.14",
+      "imported": true,
+      "files": [
+        ".json"
+      ],
+      "subMetas": {}
+    },
+    "0abc5": {
+      "importer": "gltf-material",
+      "uuid": "8e950fd0-7077-4084-84b3-736d3a4721ef@0abc5",
+      "displayName": "",
+      "id": "0abc5",
+      "name": "Paint.material",
+      "userData": {
+        "gltfIndex": 2
+      },
+      "ver": "1.0.14",
+      "imported": true,
+      "files": [
+        ".json"
+      ],
+      "subMetas": {}
+    },
+    "73f18": {
+      "importer": "gltf-scene",
+      "uuid": "8e950fd0-7077-4084-84b3-736d3a4721ef@73f18",
+      "displayName": "",
+      "id": "73f18",
+      "name": "Grapple.prefab",
+      "userData": {
+        "gltfIndex": 0
+      },
+      "ver": "1.0.14",
+      "imported": true,
+      "files": [
+        ".json"
+      ],
+      "subMetas": {}
+    }
+  },
+  "userData": {
+    "imageMetas": [],
+    "lods": {
+      "enable": false,
+      "hasBuiltinLOD": false,
+      "options": [
+        {
+          "screenRatio": 0.25,
+          "faceCount": 1
+        },
+        {
+          "screenRatio": 0.125,
+          "faceCount": 0.25
+        },
+        {
+          "screenRatio": 0.01,
+          "faceCount": 0.1
+        }
+      ]
+    },
+    "assetFinder": {
+      "meshes": [
+        "8e950fd0-7077-4084-84b3-736d3a4721ef@29585",
+        "8e950fd0-7077-4084-84b3-736d3a4721ef@60b27",
+        "8e950fd0-7077-4084-84b3-736d3a4721ef@82ef0",
+        "8e950fd0-7077-4084-84b3-736d3a4721ef@e0837"
+      ],
+      "skeletons": [],
+      "textures": [],
+      "materials": [
+        "8e950fd0-7077-4084-84b3-736d3a4721ef@65753",
+        "8e950fd0-7077-4084-84b3-736d3a4721ef@8521c",
+        "8e950fd0-7077-4084-84b3-736d3a4721ef@0abc5"
+      ],
+      "scenes": [
+        "8e950fd0-7077-4084-84b3-736d3a4721ef@73f18"
+      ]
+    }
+  }
+}

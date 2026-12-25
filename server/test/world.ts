@@ -25,13 +25,14 @@ interface Mail { at: number; run: () => void }
 
 const turnTo = (from: number, to: number) => Math.atan2(Math.sin(to - from), Math.cos(to - from));
 
-/** 模擬真人：一半時間沿路開，其他時候亂開，或盯著最近的隊友追過去；會轉鏡頭、煞車、撥得到人就撥、能互動就互動。到了機關就認真合作。 */
+/** 模擬真人：一半時間沿路開，其他時候亂開，或盯著最近的隊友追過去；會轉鏡頭、煞車、鉤得到人就鉤、能互動就互動。到了機關就認真合作。 */
 export class Human {
     private readonly d: Drive = { ...IDLE };
     private readonly bot: Bot;
     private next = 0;
     private last = 0;
     private turn = 0;
+    private grip = 0;
     private mood: 'road' | 'chase' | 'wild' = 'wild';
     constructor(private readonly me: number, private readonly rnd: () => number) {
         this.bot = new Bot(me, Math.round(rnd() * 8 - 4) / 5, 13.2 + rnd() * 2.2);
@@ -55,7 +56,7 @@ export class Human {
         if (mood === 'road' || match.work.calm(match.carts[this.me]) || match.work.carrying) {
             d.yaw += Math.max(-0.12, Math.min(0.12, turnTo(d.yaw, road.yaw))); // 手轉滑鼠的速度有限
             const off = d.yaw - road.yaw, c = Math.cos(off), s = Math.sin(off);
-            return { ...road, yaw: d.yaw, x: road.x * c + road.y * s, y: road.y * c - road.x * s, punch: 0 };
+            return { ...road, yaw: d.yaw, x: road.x * c + road.y * s, y: road.y * c - road.x * s, punch: match.gongs.some((g) => g.near(match.spots[this.me].s)) ? road.punch : 0 };
         }
         const you = match.roster.filter((j) => j !== this.me).map((j) => view.carts[j]).sort((a, b) => Math.hypot(a.x - me.x, a.z - me.z) - Math.hypot(b.x - me.x, b.z - me.z))[0];
         if (mood === 'chase' && you) d.yaw += Math.max(-0.12, Math.min(0.12, turnTo(d.yaw, Math.atan2(you.x - me.x, me.z - you.z)) * 0.2));
@@ -68,8 +69,9 @@ export class Human {
             const o = match.outward(this.me), c = Math.cos(d.yaw), s = Math.sin(d.yaw);
             return { ...d, x: o.x * c + o.z * s, y: o.x * s - o.z * c, brake: false, punch: 0, act: false };
         }
-        const punch = match.aim(this.me) >= 0 && match.carts[this.me].cooldown <= 0 && rnd() < 0.1 ? (rnd() < 0.5 ? -1 : 1) : 0;
-        return { ...d, punch, act: rnd() < 0.08 && !!match.crew.option(this.me), retry: false };
+        const dir = rnd() < 0.5 ? -1 : 1, punch = match.grapple.aim(this.me, dir) >= 0 && rnd() < 0.1 ? dir : 0; // 看到人就丟鉤子，按住一陣子再放開
+        if (punch) this.grip = now + 300 + rnd() * 3500;
+        return { ...d, punch, pull: now < this.grip, act: rnd() < 0.08 && !!match.crew.option(this.me), retry: false };
     }
 }
 

@@ -15,8 +15,10 @@ export interface Drive {
     /** 鏡頭朝向（弧度，0 = -Z，順時針為正） */
     yaw: number;
     brake: boolean;
-    /** 這一步按下撥人：-1 左、1 右、0 沒有 */
+    /** 這一步按下左右鍵：-1 左、1 右、0 沒有。開車時是丟連接繩，坐在頭上時是敲頭 */
     punch: number;
+    /** 丟繩子的那個鍵還按著；放開就鬆手 */
+    pull: boolean;
     /** 這一步按下情境互動（救人、搭車、跳車） */
     act: boolean;
     /** 這一步按下重來 */
@@ -32,7 +34,7 @@ export interface Footing { down: number; boost: number; wind: number; ice: numbe
 const FLAT: Footing = { down: 0, boost: 1, wind: 0, ice: 0, hold: 1, safe: false, cruise: false, towed: false, fx: 0, fz: -1 };
 
 /** 什麼都沒按。 */
-export const IDLE: Readonly<Drive> = { x: 0, y: 0, yaw: 0, brake: false, punch: 0, act: false, retry: false, hold: false, turbo: false };
+export const IDLE: Readonly<Drive> = { x: 0, y: 0, yaw: 0, brake: false, punch: 0, pull: false, act: false, retry: false, hold: false, turbo: false };
 
 export const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 export const clamp = (v: number, low: number, high: number) => Math.max(low, Math.min(high, v));
@@ -68,8 +70,9 @@ export class Cart {
     stickX = 0; stickY = 0;
     wishX = 0; wishZ = 0;
     wantBrake = false;
-    /** 空白鍵按著 */
+    /** 空白鍵按著；丟繩子的鍵按著 */
     grip = false;
+    wantPull = false;
 
     /** 翻滾剩餘秒數；翻車次數與最近一次的起煞速度，裁判據此判斷輕重 */
     flip = 0;
@@ -97,7 +100,7 @@ export class Cart {
     surge = 0;
     stall = 0;
 
-    /** 被撞、被撥之後失去控制的剩餘秒數 */
+    /** 被撞之後失去控制的剩餘秒數 */
     kick = 0;
     /** 被撞飛的演出：剩餘秒數、總長、方向、力道 0～1，外觀據此旋轉、側傾 */
     bounced = 0;
@@ -105,19 +108,16 @@ export class Cart {
     bounceX = 0; bounceZ = 0;
     bouncePower = 0;
 
-    /** 拳套冷卻；剛互動完的免疫秒數，期間不會再次撞擊或合車；剛被打中，幾秒內不會再被打 */
+    /** 左右鍵還要休息幾秒；剛互動完的免疫秒數，期間不會再次撞擊或合車 */
     cooldown = 0;
     immune = 0;
-    shield = 0;
     /** 剛和第幾位平順分開（從 1 算起，0 是沒有）；還有幾秒不會又和他黏上 */
     ex = 0;
     shy = 0;
-    /** 揮出去的拳：還有幾秒打到、方向、目標、揮拳時的朝向；ram 是並排時用車身側撞。坐在別人頭上時是敲正下方的人 */
+    /** 坐在別人頭上時舉起來的手：還有幾秒敲到、哪一隻手、敲誰 */
     swing = 0;
     swingDir = 0;
     swingAt = -1;
-    swingYaw = 0;
-    ram = false;
     /** 情境互動的預備動作：還有幾秒做到、要做哪一種（Rescue 的 KINDS）、對誰做、按下時按著哪一邊、跳車往哪個方向 */
     reach = 0;
     reachFor = 0;
@@ -132,8 +132,8 @@ export class Cart {
     checkpoint = 0;
     /** 每次回存點加一，鏡頭與外觀據此重設 */
     respawns = 0;
-    /** 撥中隊友幾次、自己飛出去幾次，過關畫面用；這一次飛了幾公尺、最遠飛過幾公尺 */
-    punches = 0;
+    /** 鉤中隊友幾次、自己飛出去幾次，過關畫面用；這一次飛了幾公尺、最遠飛過幾公尺 */
+    hooked = 0;
     thrown = 0;
     flight = 0;
     farthest = 0;
@@ -146,6 +146,7 @@ export class Cart {
         this.stickY = d.y;
         this.wantBrake = d.brake;
         this.grip = d.hold;
+        this.wantPull = d.pull;
         this.wantTurbo = d.turbo;
         this.wishX = (s * d.y + c * d.x) * k;
         this.wishZ = (s * d.x - c * d.y) * k;
@@ -231,7 +232,7 @@ export class Cart {
         this.mode = this.bounced > 0 ? Mode.THROWN : !this.grounded ? Mode.AIR : Math.hypot(this.wishX, this.wishZ) > 0.05 ? Mode.RUN : Mode.STAND;
     }
 
-    /** 被撞或被撥：時間內不能控制，翻車與煞車判定取消。count 是要不要算成一次「自己飛出去」。 */
+    /** 被撞：時間內不能控制，翻車與煞車判定取消。count 是要不要算成一次「自己飛出去」。 */
     knock(kick: number, bounced: number, power: number, count = true) {
         this.kick = kick;
         if (count) this.thrown++;

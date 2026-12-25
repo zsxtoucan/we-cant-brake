@@ -11,7 +11,7 @@ import { View } from './View';
 /** 每位電腦隊友喜歡靠哪邊開、平常開多快 */
 const HABITS = [[0, 14.4], [-0.55, 14.9], [0.55, 14.4], [-0.25, 13.9], [0.3, 14.2], [0.85, 13.7]];
 /** 練習時，玩家做到了這些事，電腦隊友就不必再停著等 */
-const DONE = new Set([Fx.HIT, Fx.CRASH, Fx.SWIPE, Fx.JOIN, Fx.SAVED, Fx.FISHED, Fx.SLIP, Fx.ROPED, Fx.RESET]);
+const DONE = new Set([Fx.HOOK, Fx.CRASH, Fx.SWIPE, Fx.JOIN, Fx.SAVED, Fx.FISHED, Fx.SLIP, Fx.ROPED, Fx.RESET]);
 /** 玩家開到所有隊友前面這麼遠，也不用再等 m */
 const PAST = 8;
 /** 練習的場面擺在哪裡：平直沒有障礙的一段、左半邊斷掉的地方；機關前面幾公尺 */
@@ -19,7 +19,7 @@ const FLAT = 582, GAP = 720, BEFORE = 12;
 /** 安全繩練習：隊友在橋上被往旁邊撞多快 m/s、離玩家幾公尺以內才撞、沒掉下去的話隔幾秒再撞；路兩邊多遠都是空的才算吊橋；玩家要離門幾公尺，門樑才不會擋住鏡頭；前後幾公尺內沒有別的車才算淨空 */
 const SHOVE = 11, CLOSE = 8, AGAIN = 3, NARROW = 4.6, PASSED = 13, CLEAR = 3.8;
 /** 練習項目：前五項兩個人就能練；接著六項是全員合作的機關，最後一項是崩落橋 */
-export const DRILLS = ['撥人', '追撞', '合車', '復活', '救援', '開橋', '渡台', '接力', '報路', '安全繩', '撞牆', '崩落橋'];
+export const DRILLS = ['抓鉤', '追撞', '合車', '復活', '救援', '開橋', '渡台', '接力', '報路', '安全繩', '撞牆', '崩落橋'];
 const JOBS = [Job.WINCH, Job.FERRY, Job.RELAY, Job.SCOUT, Job.ROPE, Job.RAM];
 
 /** 電腦隊友在等什麼：沒有、等玩家先動一下、停在原地給玩家練習 */
@@ -107,7 +107,7 @@ export class Practice implements Session {
         this.drilled = true;
         this.mishap = JOBS[n - 5] === Job.ROPE ? 0 : -1;
         const at = (s: number, d = 0) => ({ s, d });
-        if (n === 0) this.drill([at(FLAT), at(FLAT + 3.8)], FLAT - 12);
+        if (n === 0) this.drill([at(FLAT), at(FLAT + 11, -2.6)], FLAT - 12);
         else if (n === 1) this.drill([at(FLAT), at(FLAT + 11.4)], FLAT - 12);
         else if (n === 2) this.drill([at(FLAT, -1.3), at(FLAT, 1.3)], FLAT - 12);
         else if (n === 3) { // 你的車解體，彈到隊友頭上；他繼續開，8 秒後你的空車會追上來

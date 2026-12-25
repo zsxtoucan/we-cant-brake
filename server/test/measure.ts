@@ -8,9 +8,9 @@ import { dice, fxName, Line, Player, World } from './world';
 
 const range = (n: number) => Array.from({ length: n }, (_, i) => i);
 export const quantile = (list: number[], q: number) => { const s = [...list].sort((a, b) => a - b); return s.length ? s[Math.min(s.length - 1, Math.floor(s.length * q))] : 0; };
-/** 撞擊、合車、拉人、上下車大家應該同時看到；揮拳的起手是按下就播，別人最快也要等消息送到，所以分開看 */
-const IMPACT = new Set([Fx.HIT, Fx.CRASH, Fx.SWIPE, Fx.JOIN, Fx.SNAP, Fx.PART, Fx.WRECK, Fx.HANG, Fx.PLUNGE, Fx.SAVED, Fx.RESET, Fx.GRAB, Fx.BOARD, Fx.SCOOP, Fx.JUMP, Fx.CALL, Fx.SWEPT, Fx.BRIDGE, Fx.SAIL, Fx.SHIFT, Fx.SLIDE, Fx.DOCK,
-    Fx.RAM, Fx.HOOK, Fx.UNHOOK, Fx.SNAPPED, Fx.BLAST, Fx.RELAY, Fx.CROSSED, Fx.SHUT, Fx.WRONG, Fx.TIED, Fx.CRUMBLE, Fx.CRACK, Fx.BREAK, Fx.GIANT, Fx.ROLLED, Fx.READY, Fx.SUNK, Fx.OPENED, Fx.SLIP, Fx.ROPED, Fx.KNOCK, Fx.CLASP, Fx.REJOIN, Fx.FLUNG, Fx.LEASH, Fx.FREED, Fx.NET, Fx.GONG]), DIRECT = new Set([Fx.SWING]);
+/** 撞擊、合車、拉人、上下車大家應該同時看到；丟鉤子的起手是按下就播，別人最快也要等消息送到，所以分開看 */
+const IMPACT = new Set([Fx.CRASH, Fx.SWIPE, Fx.JOIN, Fx.SNAP, Fx.PART, Fx.WRECK, Fx.HANG, Fx.PLUNGE, Fx.SAVED, Fx.RESET, Fx.GRAB, Fx.BOARD, Fx.SCOOP, Fx.JUMP, Fx.CALL, Fx.SWEPT, Fx.BRIDGE, Fx.SAIL, Fx.SHIFT, Fx.SLIDE, Fx.DOCK,
+    Fx.HOOK, Fx.UNHOOK, Fx.SNAPPED, Fx.BLAST, Fx.RELAY, Fx.CROSSED, Fx.SHUT, Fx.WRONG, Fx.TIED, Fx.CRUMBLE, Fx.CRACK, Fx.BREAK, Fx.GIANT, Fx.ROLLED, Fx.READY, Fx.SUNK, Fx.OPENED, Fx.SLIP, Fx.ROPED, Fx.KNOCK, Fx.CLASP, Fx.REJOIN, Fx.FLUNG, Fx.LEASH, Fx.FREED, Fx.NET, Fx.GONG]), DIRECT = new Set([Fx.THROW]);
 /** 各場輪流從這幾段的開頭出發，八個礦區、每一種路況與機關都會測到；每種線路從不同的地方輪起 */
 const STARTS = [1, 18, 9, 27, 40, 4, 34, 46, 13, 28, 37, 11, 20, 32, 17, 23].map((k) => ROUTE.stops.findIndex((s) => s.name === (k > 1 ? `第 ${k - 1} 段` : '起點')));
 
@@ -78,7 +78,7 @@ export function report(name: string, lines: Line[], seconds: number, games: numb
     }
     const row = { p50: quantile(diffs, 0.5), p95: quantile(diffs, 0.95), p99: quantile(diffs, 0.99), hit: quantile(impact, 0.5), hit95: quantile(impact, 0.95), alone: alone.length / Math.max(1, impact.length), ghosts };
     const f = (v: number, d = 1, w = 5) => v.toFixed(d).padStart(w);
-    console.log(`${name}（${n} 人）\n   位置差 cm：中位 ${f(row.p50)}　95% ${f(row.p95)}　99% ${f(row.p99)}　超過 0.5 m 的時間 ${f(diffs.filter((d) => d > 50).length / diffs.length * 100, 2)}%　車頭方向差：中位 ${f(quantile(turns, 0.5))}°　95% ${f(quantile(turns, 0.95))}°\n   撞擊、拉人、上下車、機關 ${impact.length} 件，兩邊差 ms：中位 ${f(row.hit, 0, 3)}　95% ${f(row.hit95, 0, 3)}｜揮拳起手 ${direct.length} 件：中位 ${f(quantile(direct, 0.5), 0, 3)}　95% ${f(quantile(direct, 0.95), 0, 3)}\n   只有一邊看到 ${alone.length}${alone.length ? `（${[...new Set(alone)].join('、')}）` : ''}　先播了但沒發生 ${ghosts}　校正 ${f(fixes / games / n / seconds * 60, 0, 1)} 次/分　領先 ${f(quantile(lead, 0.5), 0, 1)} ms、前搖 ${f(quantile(wind, 0.5), 0, 1)} 步　每人下行 ${f(bytes / time / 1024, 1, 1)} KB/s、上行每秒 ${f(sent / time, 0, 1)} 則　打開機關 ${far} 道`);
+    console.log(`${name}（${n} 人）\n   位置差 cm：中位 ${f(row.p50)}　95% ${f(row.p95)}　99% ${f(row.p99)}　超過 0.5 m 的時間 ${f(diffs.filter((d) => d > 50).length / diffs.length * 100, 2)}%　車頭方向差：中位 ${f(quantile(turns, 0.5))}°　95% ${f(quantile(turns, 0.95))}°\n   撞擊、拉人、上下車、機關 ${impact.length} 件，兩邊差 ms：中位 ${f(row.hit, 0, 3)}　95% ${f(row.hit95, 0, 3)}｜丟鉤子起手 ${direct.length} 件：中位 ${f(quantile(direct, 0.5), 0, 3)}　95% ${f(quantile(direct, 0.95), 0, 3)}\n   只有一邊看到 ${alone.length}${alone.length ? `（${[...new Set(alone)].join('、')}）` : ''}　先播了但沒發生 ${ghosts}　校正 ${f(fixes / games / n / seconds * 60, 0, 1)} 次/分　領先 ${f(quantile(lead, 0.5), 0, 1)} ms、前搖 ${f(quantile(wind, 0.5), 0, 1)} 步　每人下行 ${f(bytes / time / 1024, 1, 1)} KB/s、上行每秒 ${f(sent / time, 0, 1)} 則　打開機關 ${far} 道`);
     return row;
 }
 

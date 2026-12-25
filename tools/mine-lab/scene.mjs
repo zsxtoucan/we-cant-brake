@@ -79,6 +79,7 @@ for (const [k, c] of [[2, 0x9d84ee], [3, 0xd6effc], [4, 0x6fb09c], [5, 0x8f86a8]
 material('Ice', STANDARD, { ...VC, ...INST }, { roughness: 0.14, metallic: 0, specularIntensity: 0.7 });
 material('Moss', STANDARD, INST, { mainColor: col(0x7fb14a), roughness: 0.95, metallic: 0, specularIntensity: 0.15 });
 glow('Warn', 0xff6a5c, 0xff2a1e, 0.4, INST);
+glow('RopeHot', 0xff9a3c, 0xff6a10, 0.5, INST); // 連接繩繃緊
 glow('Dark', 0x4a4a66, 0x000000, 0, INST);
 const EFFECT = Object.fromEntries(['Flow', 'Sky'].map((n) => [n, metaFile(`effects/${n}.effect`, '1.7.1', 'effect', ['.json'])]));
 /** 花紋每單位重複幾次（兩層）、每秒移動幾次、底色、花紋的顏色、花紋從多亮到多亮、底色與花紋的亮度 */
@@ -97,11 +98,11 @@ material('Sky', EFFECT.Sky, {}, {}, { passes: 1 });
 
 // ---------- 腳本與模型引用 ----------
 const TYPE = {};
-for (const n of ['CartController', 'CartVisual', 'ChaseCamera', 'ContactShadow', 'LightingLab', 'LabHud', 'DustPuffs', 'MineStage', 'HudPaint', 'PunchGloves', 'CouplerVisual', 'HitBurst', 'DuoMatch', 'SplitView', 'DuoHud', 'RopeLine', 'WreckDebris', 'RescueVisual', 'Lobby', 'TouchPad', 'FitScreen', 'AutoQuality', 'RoadView', 'GateView', 'HazardView', 'Scenery']) TYPE[n] = compress(metaFile(`scripts/${n}.ts`, '4.0.24', 'typescript', []), 5);
+for (const n of ['CartController', 'CartVisual', 'ChaseCamera', 'ContactShadow', 'LightingLab', 'LabHud', 'DustPuffs', 'MineStage', 'HudPaint', 'HookShot', 'CouplerVisual', 'HitBurst', 'DuoMatch', 'SplitView', 'DuoHud', 'RopeLine', 'WreckDebris', 'RescueVisual', 'Lobby', 'TouchPad', 'FitScreen', 'AutoQuality', 'RoadView', 'GateView', 'HazardView', 'Scenery']) TYPE[n] = compress(metaFile(`scripts/${n}.ts`, '4.0.24', 'typescript', []), 5);
 TYPE.Pipeline = compress('de1c2107-70c8-4021-8459-6399f24d01c6', 5);
 const MESH = {};
 const stats = JSON.parse(readFileSync(join(ROOT, 'tools/mine-lab/model-stats.json'), 'utf8'));
-for (const f of ['Track', 'Props', 'MineCart', 'Hamster', 'Duck', 'Duo', 'Crew', 'Works', 'Areas', 'Stack']) {
+for (const f of ['Track', 'Props', 'MineCart', 'Hamster', 'Duck', 'Duo', 'Crew', 'Works', 'Areas', 'Stack', 'Grapple']) {
     const m = JSON.parse(readFileSync(A(`models/${f}.glb.meta`), 'utf8'));
     for (const s of Object.values(m.subMetas)) if (s.importer === 'gltf-mesh') { const name = s.name.replace(/\.mesh$/, ''); MESH[name] = { uuid: s.uuid, materials: stats.find((q) => q.mesh === name)?.materials }; }
 }
@@ -256,7 +257,7 @@ if (DUO) {
     model('SteamVent', 'Vent', { ...still, swap: { Rock: 'Steel', Magma: 'Dark' } });
     model('Jet', 'Jet', bare);
     model('Steam', 'Steam', { ...bare, swap: { Puff: 'Foam' } });
-    for (const n of ['SpinDisc', 'Swirl', 'Bar', 'Bulb']) model(n, n, still);
+    for (const n of ['SpinDisc', 'Swirl', 'Bar', 'Bulb', 'PullRing']) model(n, n, still);
     model('Warn', 'Bar', { ...still, swap: { AmberGlow: 'Warn' } });
     model('SignalLamp', 'SignalLamp', { ...still, swap: { GuideGlow: 'Dark' } });
     for (const n of ['GiantCart', 'GiantWheel']) model(n);
@@ -289,13 +290,14 @@ function cart(name, rider, paint, opt) {
     part('Body', shell, 'CartBody', { swap: { CartPaint: paint } });
     const lampNode = node('BrakeLamp', shell), lampR = renderer(lampNode, 'BrakeLamp', { cast: false });
     const wheels = [['Wheel_FL', -1, -1], ['Wheel_FR', 1, -1], ['Wheel_BL', -1, 1], ['Wheel_BR', 1, 1]].map(([n, x, z]) => part(n, shell, 'Wheel', { at: [x * 0.88, 0.38, z * 0.74] }));
-    let gloves = null;
-    if (DUO) { // 可伸縮的拳套：座、彈簧、拳頭分開
+    let shots = null;
+    if (DUO) { // 連接繩：車頭左右各一個鉤子、車尾左右各一個鉤環；繩子是場景裡共用的那種，由下面接上
         const pick = (f) => [['L', -1], ['R', 1]].map(([n, x]) => ref(f(n, x)));
-        gloves = comp(TYPE.PunchGloves, shell, {
-            mounts: pick((n, x) => part('PunchMount_' + n, shell, 'PunchMount', { at: [x * 0.94, 1.0, 0.10] })),
-            springs: pick((n, x) => part('PunchSpring_' + n, shell, 'PunchSpring', { at: [x * 1.03, 1.0, 0], scale: [1, 1, 0.31] })),
-            fists: pick((n, x) => part('PunchFist_' + n, shell, 'PunchFist_' + n, { at: [x * 1.03, 1.0, -0.31] })),
+        shots = comp(TYPE.HookShot, shell, {
+            mounts: pick((n, x) => part('HookMount_' + n, shell, 'HookMount', { at: [x * 0.6, 1.27, -0.93] })),
+            hooks: pick((n, x) => part('Hook_' + n, shell, 'HookHead', { at: [x * 0.6, 1.46, -1.20] })),
+            rings: pick((n, x) => part('TailRing_' + n, shell, 'TailRing', { at: [x * 0.72, 1.18, 1.06] })),
+            colors: ['GuideGlow', 'AmberGlow', 'RopeHot', 'Warn'].map((n) => asset(MAT[n], 'cc.Material')),
         });
     } else { part('Glove_L', parts, 'Glove_L', { at: [-0.90, 1.0, -0.30] }); part('Glove_R', parts, 'Glove_R', { at: [0.90, 1.0, -0.30] }); }
     node('CamTarget', parts, { at: [0, 1.75, 0] });
@@ -313,7 +315,7 @@ function cart(name, rider, paint, opt) {
         crown: neck + wear.at[1] + Math.min(DOME, stats.find((q) => q.mesh === rider + 'Hat').size[1] - 0.05) - SINK,
     } : {};
     const feet = DUO ? [-1, 1].map((x) => part(x < 0 ? 'Foot_L' : 'Foot_R', parts, foot, { at: [x * 0.23, 0.66, -0.06], active: false })) : [];
-    return { root, visual, tumble, parts, shell, feet, gloves, wheels, seat, head, eyes, hat, scarf, lampR, arms, ...extras };
+    return { root, visual, tumble, parts, shell, feet, shots, wheels, seat, head, eyes, hat, scarf, lampR, arms, ...extras };
 }
 const visualComp = (c, controller, look) => comp(TYPE.CartVisual, c.visual, { cart: controller === null ? null : ref(controller), tumble: ref(c.tumble), wheels: c.wheels.map(ref), seat: ref(c.seat), head: ref(c.head), hat: ref(c.hat), eyes: ref(c.eyes), scarf: c.scarf === null ? null : ref(c.scarf), ...(DUO ? { shell: ref(c.shell), feet: c.feet.map(ref), arms: c.arms.map(ref), slap: ref(c.slap), lump: ref(c.lump), inks: ['SlapLight', 'SlapDeep'].map((n) => asset(MAT[n], 'cc.Material')), halo: ref(c.halo), stars: c.stars.map(ref), crown: c.crown } : {}), lookAt: ref(look), brakeLamp: ref(c.lampR), lampOff: asset(MAT.BrakeOff, 'cc.Material'), lampOn: asset(MAT.BrakeOn, 'cc.Material') });
 // 車身用球形：底部是圓的，低速衝進斷口時才不會平掛在對面甲板邊緣
@@ -347,8 +349,9 @@ if (DUO) {
         const pieces = [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([x, z]) => part('Wheel', n, 'Wheel', { at: [x * 0.88, 0.38, z * 0.74] })).concat([[-0.8, -0.4, 90], [-0.8, 0.45, 90], [0.8, -0.4, -90], [0.8, 0.45, -90], [0, -0.95, 0], [0, 0.95, 180]].map(([x, z, r]) => part('Chunk', n, 'CartChunk', { at: [x, 0.9, z], rot: [0, r, 0], swap })));
         return comp(TYPE.WreckDebris, n, { pieces: refs(pieces) });
     };
+    crew.forEach((c, i) => { s[c.shots].rope = ref(ropeLine('ShotRope' + (i + 1), false)); });
     const rescue = comp(TYPE.RescueVisual, labNode, { safety: refs(crew.map((_, i) => ropeLine(`P${i + 1}Safety`, true))), tows: refs([1, 2, 3].map((k) => ropeLine('TowRope' + k, false))), links: refs([1, 2, 3, 4, 5].map((k) => ropeLine('LinkRope' + k, false))), taut: asset(MAT.AmberGlow, 'cc.Material'), danger: asset(MAT.Warn, 'cc.Material'), debris: refs(crew.map((c, i) => wreck(`P${i + 1}Debris`, c.paint))) });
-    match = comp(TYPE.DuoMatch, labNode, { stage: ref(lab), carts: refs(crew.map((c) => c.controller)), gloves: refs(crew.map((c) => c.gloves)), bodies: refs(crew.map((c) => c.parts)), couplers: refs(couplers), burst: ref(burst), crew: ref(rescue), road: ref(road), hazards: ref(hazards), gates: ref(gates), scenery: ref(scenery) });
+    match = comp(TYPE.DuoMatch, labNode, { stage: ref(lab), carts: refs(crew.map((c) => c.controller)), shots: refs(crew.map((c) => c.shots)), bodies: refs(crew.map((c) => c.parts)), couplers: refs(couplers), burst: ref(burst), crew: ref(rescue), road: ref(road), hazards: ref(hazards), gates: ref(gates), scenery: ref(scenery) });
     comp(TYPE.AutoQuality, labNode, { cameras: refs([camera1, camera2]), sun: ref(sun), lamps: refs(pool) });
 } else {
     const follow = (view, target) => comp(TYPE.ChaseCamera, view, { cart: ref(target), pitZ: -35.5 });
@@ -394,7 +397,7 @@ if (DUO) {
     // 觸控操作：外形由 TouchPad 畫在 paint 上，位置依畫面大小決定
     const brush = (parent) => comp('cc.Graphics', ui('Paint', parent, {}, [1280, 720]), { _customMaterial: null, _srcBlendFactor: 2, _dstBlendFactor: 4, _color: col(0xffffff), _lineWidth: 1, _strokeColor: col(0), _lineJoin: 2, _lineCap: 0, _fillColor: col(0xffffff), _miterLimit: 10 });
     const pad = ui('Pad', canvas, {}, [1280, 720]); widget(pad, 45);
-    const padPaint = brush(pad), [padLeft, padRight, padAct, padCenter, padTurbo] = [['Left', '撥', 24], ['Right', '撥', 24], ['Act', '拉他', 30], ['Center', '回正', 20], ['Turbo', '超載', 30]].map(([n, text, size]) => label(n, [0, 0, 0], text, size, { parent: pad }));
+    const padPaint = brush(pad), [padLeft, padRight, padAct, padCenter, padTurbo] = [['Left', '敲', 24], ['Right', '敲', 24], ['Act', '拉他', 30], ['Center', '回正', 20], ['Turbo', '超載', 30]].map(([n, text, size]) => label(n, [0, 0, 0], text, size, { parent: pad }));
     comp(TYPE.TouchPad, pad, { match: ref(match), paint: ref(padPaint), left: ref(padLeft), right: ref(padRight), act: ref(padAct), center: ref(padCenter), turbo: ref(padTurbo) });
 
     // 房間介面：六頁疊在一起，一次只開一頁；底色與按鈕外形由 Lobby 畫在 paint 上

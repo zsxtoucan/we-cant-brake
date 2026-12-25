@@ -244,6 +244,10 @@ export class CartVisual extends Component {
         this.rub = 1;
     }
 
+    /** 繃緊的繩子正往世界的哪個方向扯，長度是車身歪幾度；DuoMatch 每一幀寫入 */
+    tugX = 0;
+    tugZ = 0;
+
     /** 全隊都掉下去時，最後一個人的帽子慢半拍才掉；false 是好好戴著。 */
     dropHat(on: boolean) {
         this.lost = on ? Math.max(0, this.lost) : -1;
@@ -301,7 +305,7 @@ export class CartVisual extends Component {
         const drift = flip > 0 || !cart.grounded || cart.bounced > 0 ? 0 : Math.sign(turn) * SKID * math.clamp01((Math.abs(turn) - SKID_FROM) / (TUNE.cornering - SKID_FROM)) * math.clamp01((cart.speed - TUNE.nimble) / (TUNE.heavy - TUNE.nimble));
         this.skid += (drift - this.skid) * (1 - Math.exp(-11 * dt));
         const x = -out * (WHEEL_X * (1 - Math.cos(a)) + PIVOT * Math.sin(a)), up = (WHEEL_X * Math.sin(a) - PIVOT * (1 - Math.cos(a))) * (1 - u) + Math.abs(Math.sin(this.clock * 61)) * 0.022 * shake;
-        // 被撞飛：先往飛出去的方向側傾；撞得夠重就原地轉一圈，被撥開只甩一下車尾
+        // 被撞飛：先往飛出去的方向側傾；撞得夠重就原地轉一圈，輕一點只甩一下車尾
         let spin = 0, lean = 0, nose = 0;
         if (cart.bounced > 0) {
             const t = 1 - cart.bounced / cart.bounceTime, side = cart.bounceX * c + cart.bounceZ * s, front = cart.bounceX * s - cart.bounceZ * c, wave = Math.sin(Math.PI * t);
@@ -310,7 +314,7 @@ export class CartVisual extends Component {
             spin = cart.bouncePower >= 0.7 ? -360 * (1 - (1 - t) ** 2) : -side * 32 * wave;
         }
         this.spin = spin;
-        this.drag += ((cart.braced ? math.clamp(cart.vx * c + cart.vz * s, -3, 3) * -4 : 0) - this.drag) * (1 - Math.exp(-14 * dt));
+        this.drag += ((cart.braced ? math.clamp(cart.vx * c + cart.vz * s, -3, 3) * -4 : -this.tugX * c - this.tugZ * s) - this.drag) * (1 - Math.exp(-14 * dt));
         lean += this.drag;
         this.tumble.setPosition(x, PIVOT + up + 1.78 * Math.sin(Math.PI * u) + Math.abs(lean) * 0.008, 0);
         this.tumble.setRotationFromEuler(nose, spin - this.skid, lean + this.tilt + this.outward * (360 - LIFT) * u + Math.sin(this.clock * 47) * 0.8 * shake);

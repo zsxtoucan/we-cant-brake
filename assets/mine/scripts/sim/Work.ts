@@ -109,7 +109,7 @@ export class Work {
         return this.carrying || !!task && c.at > task.from && c.at < task.to + 1;
     }
 
-    /** 在工作區或短繩的停車區裡：不能撥人，互相推擠也不會撞飛。 */
+    /** 在工作區或短繩的停車區裡：不能丟連接繩，互相推擠也不會撞飛。 */
     calm(c: Cart) {
         return this.within(c) || this.match.route.leashes.some((q) => c.at > q.from && c.at < q.start);
     }

@@ -1,7 +1,7 @@
 import { Color, Graphics, Label, Node, UITransform } from 'cc';
 
 /** 介面共用的色票與畫法：弧形速度表、文字底框、速度線。 */
-export const PANEL = new Color(57, 41, 83, 200), EMPTY = new Color(57, 41, 83, 150), CORAL = new Color(250, 85, 79), WHITE = new Color(255, 255, 255), CREAM = new Color(255, 245, 205), MINT = new Color(101, 246, 181), ORANGE = new Color(255, 179, 52), PLUM = new Color(104, 82, 146), GREEN = new Color(38, 150, 104, 235), DIM = new Color(255, 245, 205, 70);
+export const PANEL = new Color(57, 41, 83, 200), EMPTY = new Color(57, 41, 83, 150), CORAL = new Color(250, 85, 79), WHITE = new Color(255, 255, 255), CREAM = new Color(255, 245, 205), MINT = new Color(101, 246, 181), YELLOW = new Color(255, 236, 110), ORANGE = new Color(255, 179, 52), PLUM = new Color(104, 82, 146), GREEN = new Color(38, 150, 104, 235), DIM = new Color(255, 245, 205, 70);
 /** 每個座位的車色；名牌、進度與房間名單用同一組顏色認人 */
 const list = (...codes: number[]) => codes.map((c) => new Color(c >> 16, c >> 8 & 255, c & 255));
 export const CHIPS = list(0xff6f1f, 0x4c86ee, 0x58b947, 0x9b5de5, 0xff6fa3, 0xf3ead9);
@@ -183,6 +183,46 @@ export function paintHook(g: Graphics, x: number, y: number, size: number, color
         g.lineTo(cx + side * (r + size * 0.5), y);
     }
     g.stroke();
+}
+
+/** 一個鉤子：往左上（side -1）或右上（side 1）甩出去，後面拖著一截繩子。 */
+export function paintClaw(g: Graphics, x: number, y: number, size: number, side: number, color: Color) {
+    const at = (u: number, v: number): [number, number] => { const p = (u * side - v * side) * 0.707, q = (u + v) * 0.707; return [x + p * size, y + q * size]; }; // u 往前、v 往旁邊
+    g.lineWidth = Math.max(4, size * 0.2);
+    g.strokeColor = color;
+    g.moveTo(...at(-1.15, 0));
+    g.lineTo(...at(0.75, 0));
+    for (const v of [-1, 1]) {
+        g.moveTo(...at(0.75, 0));
+        g.quadraticCurveTo(...at(0.75, v * 0.75), ...at(0.1, v * 0.62));
+    }
+    g.stroke();
+    g.fillColor = color;
+    g.circle(...at(-1.15, 0), size * 0.17);
+    g.fill();
+}
+
+/** 小滑鼠：亮著的那一半就是要按的鍵；mouse 是 false（第二位玩家、觸控）就只畫往那一側的鉤子。 */
+export function paintClick(g: Graphics, x: number, y: number, left: boolean, right: boolean, clock: number) {
+    const w = 30, h = 42, on = clock * 1.7 % 1 > 0.35;
+    g.fillColor = PANEL;
+    g.roundRect(x - w / 2 - 5, y - h / 2 - 5, w + 10, h + 10, 20);
+    g.fill();
+    g.fillColor = CREAM;
+    g.roundRect(x - w / 2, y - h / 2, w, h, w / 2);
+    g.fill();
+    for (const [side, hit] of [[-1, left], [1, right]] as const) if (hit) {
+        g.fillColor = on ? MINT : ORANGE;
+        g.moveTo(x + side * 1.5, y + 3);
+        g.lineTo(x + side * 1.5, y + h / 2 - 2);
+        g.quadraticCurveTo(x + side * (w / 2 - 2), y + h / 2 - 2, x + side * (w / 2 - 2), y + h / 2 - w / 2);
+        g.lineTo(x + side * (w / 2 - 2), y + 3);
+        g.close();
+        g.fill();
+    }
+    g.lineWidth = 2.5;
+    g.strokeColor = INK;
+    strokes(g, x, y, 1, [0, h / 2, 0, 2], [-w / 2, 2, w / 2, 2]);
 }
 
 /** 往左上（side -1）或右上（side 1）的箭頭。用畫的，因為有些平板會把箭頭文字換成彩色圖示。 */

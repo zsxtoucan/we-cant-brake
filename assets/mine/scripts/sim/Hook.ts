@@ -21,10 +21,10 @@ export class Rope {
 export enum Refuse { NONE, TAIL, SAFE, REST }
 
 /**
- * 車鉤：後車鉤住前車，兩台用一條短彈性繩連著，每台車最多一個前鉤、一個後鉤，可以一台接一台連成一整列。
+ * 復活後的車鉤：剛回到自己車上的人，由系統接在車隊尾巴，兩台用一條短彈性繩連著，每台車最多一個前鉤、一個後鉤，可以一台接一台連成一整列。
  * 前車加速會把後車帶起來，後車煞車能把快滑出去的前車拉住；拉太長會繃斷，把兩台都彈開。
  * 單按空白鍵平順解開；按著左右再按，就把緊跟在後面的那台甩出去，他後面的車還跟著他。
- * 進工作區、合車、飛出去、重生時自動解開；前車掉下去就直接變成拉人。
+ * 進工作區、合車、飛出去、重生時自動解開；前車掉下去就直接變成拉人。自己丟的連接繩在 Grapple。
  */
 export class Hooks {
     readonly ropes: Rope[];
@@ -71,31 +71,14 @@ export class Hooks {
         return this.linked(i) && this.linked(j) && this.head(i) === this.head(j);
     }
 
-    private driving(i: number) {
+    /** 第 i 位正自由地開著自己的車：沒有合車、不在工作區、沒有串著安全繩。 */
+    driving(i: number) {
         const { carts, work, tie } = this.match, c = carts[i];
         return c.here && c.role === Role.DRIVE && !this.match.pair(i) && !work.calm(c) && !tie.on(i);
     }
 
-    private able(i: number) {
-        const c = this.match.carts[i];
-        return this.driving(i) && c.flip <= 0 && c.bounced <= 0 && this.ropes[i].rest <= 0;
-    }
-
-    /** 現在鉤得到前面的誰；沒有是 -1。自己已經鉤著前車、對方後面已經有人，或本來就在同一列都不行。more 是預備動作做完那一刻放寬幾公尺。 */
-    aim(i: number, more = 0) {
-        const { match } = this, { carts, spots, roster } = match, c = carts[i], at = spots[i];
-        let best = TUNE.hookRange + more, found = -1;
-        if (!this.able(i) || this.ropes[i].on) return -1;
-        for (const j of roster) {
-            const q = carts[j], dx = q.x - c.x, dz = q.z - c.z, ahead = dx * at.fx + dz * at.fz;
-            if (j === i || ahead < 2.4 - more || ahead > best || Math.abs(dx * at.rx + dz * at.rz) > TUNE.hookSide + more || !this.able(j) || this.rear(j) >= 0 || this.joined(i, j) || !match.sees(i, j)) continue;
-            best = ahead;
-            found = j;
-        }
-        return found;
-    }
-
     private tie(i: number, j: number) {
+        this.match.grapple.drop(i); // 車鉤優先：自己丟的、鉤著自己的都先收掉
         const { wait } = this.ropes[i];
         Object.assign(this.ropes[i], new Rope(), { on: true, to: j, wait });
     }
@@ -121,11 +104,12 @@ export class Hooks {
         r.to = r.strain = r.age = 0;
     }
 
-    /** 第 i 位前後兩節都解開：掉下去、車解體、離開的時候。 */
+    /** 第 i 位前後兩節都解開，丟出去的連接繩也一起收掉：掉下去、車解體、離開的時候。 */
     drop(i: number) {
         const k = this.rear(i);
         this.part(i);
         if (k >= 0) this.part(k);
+        this.match.grapple.drop(i);
     }
 
     /**

@@ -129,7 +129,7 @@ export class ChaseCamera extends Component {
         input.on(Input.EventType.MOUSE_UP, this.release, this);
         input.on(Input.EventType.MOUSE_MOVE, this.move, this);
         onFocusLost(this.letGo, this);
-        if (sys.isBrowser) game.canvas!.addEventListener('contextmenu', noMenu); // 右鍵要拿來撥人
+        if (sys.isBrowser) game.canvas!.addEventListener('contextmenu', noMenu); // 右鍵要拿來丟鉤子
     }
 
     onDisable() {
@@ -165,7 +165,7 @@ export class ChaseCamera extends Component {
         this.seenRespawn = -1;
     }
 
-    /** 滑鼠已經在控制鏡頭（或這個平台鎖不了），左右鍵可以拿來撥人；否則第一下點擊只用來鎖定滑鼠。 */
+    /** 滑鼠已經在控制鏡頭（或這個平台鎖不了），左右鍵可以拿來丟鉤子；否則第一下點擊只用來鎖定滑鼠。 */
     get mouseReady() {
         return this.locked || this.refused || !sys.isBrowser;
     }
@@ -201,7 +201,7 @@ export class ChaseCamera extends Component {
         return sys.isBrowser && document.pointerLockElement === game.canvas;
     }
 
-    /** 接管滑鼠。瀏覽器只接受剛點過畫面的請求；clicked 時還被拒絕，就改用中鍵或 Q／F，左右鍵直接撥人。 */
+    /** 接管滑鼠。瀏覽器只接受剛點過畫面的請求；clicked 時還被拒絕，就改用中鍵或 Q／F，左右鍵直接丟鉤子。 */
     grabMouse(clicked = false) {
         if (!sys.isBrowser || this.locked || platform.touch) return;
         if (!game.canvas!.requestPointerLock) { this.refused = true; return; } // iPad 接滑鼠時沒有這個功能

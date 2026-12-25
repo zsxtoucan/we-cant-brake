@@ -7,6 +7,7 @@ import { dirname, join } from 'node:path';
 import { areas } from './areas.mjs';
 import { crew } from './crew.mjs';
 import { add, beam, BEAM, bolt, boulder, CORAL, cross, DARK, dot, field, GAP, glb, helmet, hex, ID, lerp3, lift, Mesh, mul, norm, ORANGE, PURPLE, range, reseed, RIM, rnd, smooth, STEEL, sub, tint, wood, Xf } from './mesh.mjs';
+import { hooks } from './hooks.mjs';
 import { arm, stack, torso, wing } from './stack.mjs';
 import { works } from './works.mjs';
 
@@ -276,6 +277,6 @@ const WHEEL = { x: 0.88, z: 0.74, r: 0.38 };
     list.push(...LOW);
     stats.push(...glb('Duo', list));
 }
-stats.push(...crew(), ...works(), ...areas(), ...stack());
+stats.push(...crew(), ...works(), ...areas(), ...stack(), ...hooks());
 console.table(stats.map((s) => ({ mesh: s.mesh, tris: s.triangles, materials: s.materials.join(' '), size: s.size.join(' x '), min: s.min.join(' ') })));
 writeFileSync(join(dirname(fileURLToPath(import.meta.url)), 'model-stats.json'), JSON.stringify(stats, null, 1));

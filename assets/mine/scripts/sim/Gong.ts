@@ -1,92 +1,69 @@
-import { Role } from './Cart';
-import { CART_RADIUS } from './Course';
 import { Fx } from './Events';
 import type { GongGate } from './Layout';
 import type { Match } from './Match';
 import { wipe } from './State';
+import { TUNE } from './Tuning';
 
-/** 只有隊友的撞擊能啟動光帶。記在快照裡，即使飛行途中重連，仍能正確敲鑼。 */
-class Shot {
-    by = 0; // 座位加一
-    until = 0;
-    from = 0;
-    before = false;
-}
+/** 拉環在門前幾公尺、離地幾公尺 */
+const AHEAD = 1.4, HEIGHT = 1.45;
 
 class Lights {
-    left = 0; // 敲響的時刻，供畫面播搖擺動畫
+    /** 左、右的拉環從什麼時候開始被拉緊，供畫面播搖擺；沒有人拉是 0，早就開過的是 -1 */
+    left = 0;
     right = 0;
-    get mask() { return (this.left ? 1 : 0) | (this.right ? 2 : 0); }
+    /** 兩邊一起拉緊幾秒了 */
+    both = 0;
+    open = false;
 }
 
+/** 雙鑼門：兩位不同的玩家，各用連接繩鉤住一側的拉環，同時拉緊才會開。每個人只有一條繩子，一個人輪流拉兩邊開不了。 */
 export class GongGame {
     readonly lights = new Lights();
-    readonly shots: Shot[];
+    /** 左、右拉環的位置 */
+    readonly rings: { x: number; y: number; z: number }[];
 
     constructor(readonly gate: GongGate, private readonly match: Match) {
-        this.shots = match.carts.map(() => new Shot());
+        const { path } = match.course;
+        this.rings = [-1, 1].map((dir) => { const { x, y, z } = path.place(gate.s - AHEAD, dir * (gate.half + gate.side) / 2, 0); return { x, y: y + HEIGHT, z }; });
     }
 
     reset(at: number) {
         const { gate, match, lights } = this, gang = match.gangs[gate.group];
-        this.shots.forEach(wipe);
         wipe(lights);
         wipe(gang);
         if (at > gate.s) {
             lights.left = lights.right = -1;
+            lights.open = true;
             gang.halt = match.route.groups[gate.group];
             gang.stop = 1;
         }
     }
 
-    forget(i: number) {
-        this.shots.forEach((shot, k) => { if (i === k || shot.by === i + 1) wipe(shot); });
-    }
-
-    /** 留出助跑距離，讓隊友能從光帶前面把人打進去。 */
+    /** 門還沒開，里程 s 在拉鑼的場地裡：左右鍵只拉拉環，也不會合車。 */
     near(s: number) {
         const { gate } = this;
-        return this.lights.mask !== 3 && s >= gate.s - gate.long - 14 && s < gate.s;
+        return !this.lights.open && s >= gate.s - gate.long - 14 && s < gate.s;
     }
 
-    launch(by: number, i: number) {
-        const { spots, carts, team } = this.match;
-        if (!this.near(spots[i].s) || carts[i].role !== Role.DRIVE || by === i) return;
-        const shot = this.shots[i];
-        shot.by = by + 1;
-        shot.from = spots[i].d;
-        shot.before = spots[i].s + CART_RADIUS < this.gate.s - this.gate.long;
-        shot.until = team.time + 1.1;
+    /** 誰把 side 那一側（0 左、1 右）的拉環拉緊了；沒有是 -1。拉緊之後稍微鬆一點還算，不會閃來閃去。 */
+    puller(side: number) {
+        const { lights, match: { grapple, gongs, roster } } = this, post = gongs.indexOf(this) * 2 + side + 1, need = TUNE.ringTaut - ((side ? lights.right : lights.left) ? 1 : 0);
+        return roster.find((i) => grapple.lines[i].on && grapple.lines[i].post === post && grapple.length(i)!.far >= need) ?? -1;
     }
 
-    /** 同一拳最多敲一次。推到另一側，或從前方把車撞進光帶，都算。 */
-    step() {
-        const { gate, lights, match } = this, { carts, spots, roster, team, gangs } = match;
-        if (lights.mask === 3) return;
-        for (const i of roster) {
-            const shot = this.shots[i], c = carts[i], at = spots[i];
-            if (!shot.by) continue;
-            if (c.role !== Role.DRIVE || team.time > shot.until || !this.near(at.s)) { wipe(shot); continue; }
-            // 和護欄碰撞共用同一個車殼，輪子壓線就亮，不必等車心越線。
-            if (at.s + CART_RADIUS < gate.s - gate.long || Math.abs(at.d) + CART_RADIUS < gate.side) continue;
-            const dir = Math.sign(at.d), key = dir < 0 ? 'left' : 'right';
-            if (lights[key] || (!shot.before && dir * (at.d - shot.from) < 0.3)) continue;
-            lights[key] = team.time;
-            match.fx(Fx.GONG, shot.by - 1, i, dir, lights.mask, c.x, c.y + 1.6, c.z, 0.85);
-            wipe(shot);
-            if (lights.mask === 3) {
-                gangs[gate.group].halt = match.route.groups[gate.group];
-                this.shots.forEach(wipe);
-                return;
-            }
-            // 第一鑼把車彈回場中，能立刻換邊再玩，不必倒車找人。
-            if (!match.pair(i)) {
-                c.vx = -dir * at.rx * 8 - at.fx * 2;
-                c.vz = -dir * at.rz * 8 - at.fz * 2;
-                c.vy = 4;
-                c.knock(0.26, 0.42, 0.6, false);
-                match.protect(i, 0.55);
-            }
-        }
+    step(dt: number) {
+        const { gate, lights, match, rings } = this, { team, gangs } = match;
+        if (lights.open) return;
+        const pull = [this.puller(0), this.puller(1)];
+        pull.forEach((i, side) => {
+            const key = side ? 'right' : 'left', { x, y, z } = rings[side];
+            if (i >= 0 && !lights[key]) match.fx(Fx.GONG, i, -1, side ? 1 : -1, 0, x, y + 1.2, z, 0.35);
+            lights[key] = i < 0 ? 0 : lights[key] || team.time;
+        });
+        lights.both = pull[0] >= 0 && pull[1] >= 0 ? lights.both + dt : 0;
+        if (lights.both < TUNE.ringTime) return;
+        lights.open = true; // 繩子在下一步自己收掉
+        gangs[gate.group].halt = match.route.groups[gate.group];
+        match.fx(Fx.GONG, pull[0], pull[1], 0, 1);
     }
 }

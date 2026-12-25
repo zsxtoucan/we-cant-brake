@@ -175,7 +175,7 @@ const CASES: Record<string, () => Promise<string | void>> = {
         const { pcs, done } = await crowd(4, true), [a, ...rest] = pcs, far: number[] = [];
         for (let i = 0; i < 400; i++) {
             const t = i / 60;
-            pcs.forEach((pc, k) => Object.assign(pc.drive, { y: k % 2 ? Math.cos(t + k) : 1, x: Math.sin(t * (2 + k / 2)), yaw: Math.sin(t + k) * 0.7, punch: (i + k * 13) % 50 ? 0 : 1 }));
+            pcs.forEach((pc, k) => Object.assign(pc.drive, { y: k % 2 ? Math.cos(t + k) : 1, x: Math.sin(t * (2 + k / 2)), yaw: Math.sin(t + k) * 0.7, punch: (i + k * 13) % 100 ? 0 : 1, pull: (i + k * 13) % 100 < 70 }));
             await wait(8);
             const now = performance.now();
             for (const pc of pcs) pc.frame(now);
