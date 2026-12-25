@@ -15,7 +15,7 @@ const range = (n: number) => Array.from({ length: n }, (_, i) => i), name = (f: 
 
 /** 從第 k 段開頭跑到 end：回傳花了幾秒、每種事各幾次、有沒有到。 */
 function run(k: number, n: number, rash: boolean, end: number, first = 0) {
-    const match = new Match(WAY), bots = range(SEATS).map((i) => new Bot(i, [0, -0.6, 0.6, -0.3, 0.3, 0.85][(i + first) % SEATS], 12.6 - i * 0.25, rash)), count = new Map<Fx, number>(), s0 = WAY.segments[k].s, stop = k ? WAY.stops.findIndex((q) => q.s > s0 - 20 && q.s < s0) : 0;
+    const match = new Match(WAY), bots = range(SEATS).map((i) => new Bot(i, [0, -0.6, 0.6, -0.3, 0.3, 0.85][(i + first) % SEATS], 15.1 - i * 0.3, rash)), count = new Map<Fx, number>(), s0 = WAY.segments[k].s, stop = k ? WAY.stops.findIndex((q) => q.s > s0 - 20 && q.s < s0) : 0;
     match.begin(range(n), stop);
     const spots: string[] = [];
     const brakes: { at: number; v: number }[] = [];

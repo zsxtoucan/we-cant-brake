@@ -1,7 +1,7 @@
 import { _decorator, Component, instantiate, math, Node, Vec3 } from 'cc';
 import { CartController } from './CartController';
 import { Role } from './sim/Cart';
-import { TUNE } from './sim/Tuning';
+import { haste, TUNE } from './sim/Tuning';
 const { ccclass, property } = _decorator;
 
 const COUNT = 26, SPARKS = 8;
@@ -88,10 +88,10 @@ export class DustPuffs extends Component {
         p.node.active = true;
     }
 
-    /** 火花：超載時斷斷續續，暴衝時一直噴，剛吸滿尾流時閃一下。 */
+    /** 火花：高速甩尾和超載時斷斷續續，暴衝時一直噴，剛吸滿尾流時閃一下。 */
     private flash(dt: number) {
-        const { draft, turbo, surge, role, grounded } = this.cart.state, on = role === Role.DRIVE && grounded && this.cart.node.active, full = draft >= 1;
-        this.owed = on ? this.owed + dt * (surge > 0 ? 45 : turbo ? 16 : 0) + (full && !this.wasFull ? 5 : 0) : 0;
+        const { draft, turbo, surge, role, grounded, speed, lean } = this.cart.state, on = role === Role.DRIVE && grounded && this.cart.node.active, full = draft >= 1;
+        this.owed = on ? this.owed + dt * (surge > 0 ? 45 : turbo ? 16 : haste(speed) > 0.75 && Math.abs(lean) > SLIDE ? 14 : 0) + (full && !this.wasFull ? 5 : 0) : 0;
         this.wasFull = full;
         for (; this.owed >= 1; this.owed--) {
             Vec3.copy(this.at, this.wheels[Math.random() < 0.5 ? 0 : 1].worldPosition);

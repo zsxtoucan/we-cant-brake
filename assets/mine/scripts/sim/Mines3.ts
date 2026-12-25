@@ -279,7 +279,7 @@ export function abyss(b: Builder) {
     b.run(30, { turn: -30, wide: 14 });
     b.sign(20, 5, Mark.JUMP);
     b.rails(NONE);
-    b.crumble(4, 8.2);
+    b.crumble(4, 9);
     b.run(40, { turn: 42, wide: 10 });
     b.pile(44, -3, 1);
     b.pile(58, 2.8);
@@ -308,7 +308,7 @@ export function collapse(b: Builder) {
     b.run(30, { wide: 18 });
     b.sign(20, -7, Mark.JUMP);
     b.sign(20, 7, Mark.JUMP);
-    b.crumble(4, 8);
+    b.crumble(4, 8.8);
     b.run(36, { turn: 34, wide: 14 });
     b.barrier(46, -8, 0.5);
     b.barrier(60, -0.5, 8);
@@ -321,7 +321,7 @@ export function collapse(b: Builder) {
     b.solid();
     b.run(20, { wide: 18 });
     b.pillar(160, 0, 1.5);
-    b.crumble(4, 8.6);
+    b.crumble(4, 9.4);
     b.run(50, { rise: -4, right: NONE });
     b.slalom(180, 3, 15, 9, 7);
     b.solid();
@@ -376,7 +376,7 @@ export function collapse(b: Builder) {
     b.run(40, { turn: -54 });
     b.run(40, { turn: 52 });
     b.run(40, { turn: -38 });
-    b.giant(4, 196, 10.6, brake); // 後面追來一台巨型礦車，踩踏板能讓它慢下來
+    b.giant(4, 196, 11.7, brake); // 後面追來一台巨型礦車，踩踏板能讓它慢下來
     b.barrier(50, -8, 0);
     b.barrier(66, 0, 8);
     b.plate(74, -5.4, brake);
@@ -399,7 +399,7 @@ export function collapse(b: Builder) {
     b.barrier(8, -8, 0.4);
     b.barrier(19, -0.4, 7);
     b.rails(NONE);
-    b.crumble(5, 7.6);
+    b.crumble(5, 8.4);
     b.bridge(56, 7, { sway: 0.08 });
     b.pile(40, 2.2, 1);
     b.pile(54, -2.2, 1);
@@ -412,7 +412,7 @@ export function collapse(b: Builder) {
     b.ram('撞開出口', 54);
     b.rails(NONE);
     b.run(16, { wide: 12 });
-    b.crumble(5, 7.6);
+    b.crumble(5, 8.4);
     b.bridge(44, 6.6, { turn: -30, sway: 0.08 });
     b.pile(188, 2.2, 1);
     b.solid();

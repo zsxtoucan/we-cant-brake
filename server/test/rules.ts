@@ -38,7 +38,7 @@ class Stage {
     readonly match: Match;
     /** 發生過的事，照順序 */
     readonly log: { type: Fx; a: number; b: number; p: number; q: number; t: number }[] = [];
-    readonly bots = range(SEATS).map((i) => new Bot(i, [0, -0.6, 0.6, -0.3, 0.3, 0.85][i], 12.6 - i * 0.25));
+    readonly bots = range(SEATS).map((i) => new Bot(i, [0, -0.6, 0.6, -0.3, 0.3, 0.85][i], 15.1 - i * 0.3));
     t = 0;
 
     constructor(n: number, from = 0, route = ROUTE) {
@@ -851,7 +851,7 @@ const CASES: Record<string, () => string | void> = {
 
     落後的人追得上() {
         const g = new Stage(3), { match } = g;
-        const race = (lead: number) => { g.put([FLAT - 46 + lead, -5.4], [FLAT - 46 + lead, 5.4], [FLAT - 46, 0]); g.run(3.4, (i) => (i === 2 ? { y: 1 } : { brake: true })); return match.carts[2].speed; };
+        const race = (lead: number) => { g.put([FLAT - 46 + lead, -5.4], [FLAT - 46 + lead, 5.4], [FLAT - 46, 0]).speed(2, TUNE.maxSpeed); g.run(1.6, (i) => (i === 2 ? { y: 1 } : { brake: true })); return match.carts[2].speed; };
         const usual = race(8), fast = race(70);
         check(`落後時比較快（${usual.toFixed(1)}、${fast.toFixed(1)}）`, usual < TUNE.maxSpeed + 0.1 && fast > TUNE.maxSpeed * 1.08);
         g.put([FLAT - 5, 0], [FLAT - 5, 3], [FLAT - 105, 0]);
@@ -916,24 +916,25 @@ const CASES: Record<string, () => string | void> = {
             g.run(1.2, (i, t) => { most = Math.max(most, match.carts[0].risk); return i ? {} : hands(t - from); });
             return { flips: match.carts[0].flips, most };
         };
-        const turn = [1, -1].map((x) => spin(18, () => ({ x, brake: true })));
+        const fast = TUNE.maxSpeed * 1.34, quick = TUNE.maxSpeed * 1.2; // 吸滿尾流、下坡
+        const turn = [1, -1].map((x) => spin(fast, () => ({ x, brake: true })));
         check(`三件事一起就翻（${turn.map((q) => `${q.flips}/${q.most.toFixed(2)}`).join('、')}）`, turn.every((q) => q.flips === 1));
-        check('只急轉不翻', spin(18, () => ({ x: 1 })).flips === 0);
+        check('只急轉不翻', spin(fast, () => ({ x: 1 })).flips === 0);
         check('平常的速度怎麼煞都不翻', spin(TUNE.maxSpeed, () => ({ x: 1, brake: true })).flips === 0);
         for (const [what, after] of [['放開煞車', { x: 1 }], ['回正', { brake: true }]] as const) {
-            const { flips, most } = spin(18, (t) => (t < 0.4 ? { x: 1, brake: true } : after));
+            const { flips, most } = spin(fast, (t) => (t < 0.4 ? { x: 1, brake: true } : after));
             check(`看到警告之後${what}就沒事`, flips === 0 && most > TUNE.flipWarn && most < TUNE.flipRisk);
         }
-        check('亂轉鏡頭不翻', spin(16, (t) => ({ y: 1, brake: true, yaw: Math.sin(t * 9) * 2.4 })).flips === 0 && spin(16, (t) => ({ brake: true, yaw: t * 12 })).flips === 0);
+        check('亂轉鏡頭不翻', spin(quick, (t) => ({ y: 1, brake: true, yaw: Math.sin(t * 9) * 2.4 })).flips === 0 && spin(quick, (t) => ({ brake: true, yaw: t * 12 })).flips === 0);
         check('冰上不翻', (() => {
             const g = new Stage(2), ice = ROUTE.slabs.find((q) => q.ice === 1 && q.s1 - q.s0 > 35)!;
-            g.put([ice.s0 + 8, 0], [ice.s0 - 30, 0]).speed(0, 15);
+            g.put([ice.s0 + 8, 0], [ice.s0 - 30, 0]).speed(0, TUNE.flipSpeed + 3.5);
             g.run(0.8, (i) => (i ? {} : { x: 1, brake: true }));
             return g.match.carts[0].flips === 0;
         })());
         const g = new Stage(2);
         g.put([FLAT - 40, -1.2], [FLAT - 40, 1.2]).couple(0, 1);
-        g.run(0.6).speed(0, 18).speed(1, 18);
+        g.run(0.6).speed(0, fast).speed(1, fast);
         g.run(0.8, (i) => (i ? { x: 1 } : { x: 1, brake: true }));
         check('雙人車一起翻', g.match.carts.slice(0, 2).every((c) => c.flips + c.thrown + +(c.role !== Role.DRIVE) > 0 || c.flip > 0));
     },
@@ -1189,7 +1190,7 @@ const CASES: Record<string, () => string | void> = {
         match.put(2, ROUTE.tasks[match.mine.done].start + 28, -1.6);
         g.run(0.2, () => ({ brake: true }));
         check('超車之後還是一樣', tie.line(0).join() === '0,1,2' && match.spots[2].s > match.spots[0].s);
-        fling(g, 2, 8);
+        fling(g, 2, 10);
         g.run(0.2, () => ({ brake: true }));
         check('最後一位掉下去，扯的是繩子上相鄰的人', g.log.some((e) => e.type === Fx.YANK && e.b === 1) && !g.log.some((e) => e.type === Fx.YANK && e.b === 0));
         match.leave(1);
@@ -1406,7 +1407,7 @@ const CASES: Record<string, () => string | void> = {
     ...Object.fromEntries(DRILLS.map((name, n) => [`練習：${name}`, () => {
         const took: string[] = [];
         for (const players of range(SEATS - 1).map((k) => k + 2)) {
-            const p = new Practice(), { match } = p, bot = new Bot(0, 0, 12), seen = new Set<Fx>();
+            const p = new Practice(), { match } = p, bot = new Bot(0, 0, 14.4), seen = new Set<Fx>();
             let yanked = false;
             p.start(players, 0);
             const run = (seconds: number, hand: () => Partial<Drive>, until?: () => unknown) => {

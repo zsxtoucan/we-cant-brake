@@ -34,7 +34,7 @@ export class Human {
     private turn = 0;
     private mood: 'road' | 'chase' | 'wild' = 'wild';
     constructor(private readonly me: number, private readonly rnd: () => number) {
-        this.bot = new Bot(me, Math.round(rnd() * 8 - 4) / 5, 11 + rnd() * 1.8);
+        this.bot = new Bot(me, Math.round(rnd() * 8 - 4) / 5, 13.2 + rnd() * 2.2);
     }
 
     hand(p: Predictor, now: number): Drive {

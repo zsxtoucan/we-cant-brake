@@ -10,7 +10,7 @@ import { platform } from './Platform';
 import { Cart, clamp, MODE_TEXT, Role } from './sim/Cart';
 import { Job } from './sim/Layout';
 import type { Match } from './sim/Match';
-import { TUNE } from './sim/Tuning';
+import { haste, rush, TUNE } from './sim/Tuning';
 import { TIGHT } from './sim/Work';
 const { ccclass, property } = _decorator;
 
@@ -325,11 +325,11 @@ export class DuoHud extends Component {
 
     /** 一個畫面的速度表、速度線、拳套冷卻、提示與手上的工作；x0～x1 是它的範圍。 */
     private player(pane: number, x0: number, x1: number, h: number, gate: GateNote | null, dt: number) {
-        const { match, panels: g } = this, { rules } = match, i = match.who(pane), cart = match.carts[i].state, over = clamp((cart.speed - TUNE.maxSpeed) / (TUNE.powerLimit - TUNE.maxSpeed), 0, 1), hot = cart.surge > 0 || cart.stall > 0;
+        const { match, panels: g } = this, { rules } = match, i = match.who(pane), cart = match.carts[i].state, over = rush(cart.speed), hot = cart.surge > 0 || cart.stall > 0;
         const split = match.screens.mode === 0, { touch } = platform, driving = cart.role === Role.DRIVE; // 分割時畫面窄：儀表抬高讓開說明文字，提示往左讓開儀表
         const cx = x1 - DIAL_X, cy = -h / 2 + (touch ? DIAL_Y : split ? 172 : 116), low = touch ? 62 : 108, mid = split ? x0 + 218 : (x0 + x1) / 2, note = this.notes[pane], rear = this.rears[pane], speed = this.speeds[pane], mode = this.modes[pane], chaser = this.idle ? null : match.behind[pane];
         if (chaser && chaser.far < NEAR) paintDread(g, x0, x1, h, (1 - chaser.far / NEAR) * (0.75 + 0.25 * Math.sin(this.clock * 9)));
-        paintSpeedLines(g, x0, x1, h, Math.max(over * 1.4, driving && cart.speed > 8 ? cart.draft * 0.5 : 0));
+        paintSpeedLines(g, x0, x1, h, Math.max(driving ? clamp((haste(cart.speed) - 0.75) * 4, 0, 1) * 0.3 + over * 1.2 : over, driving && cart.speed > 8 ? cart.draft * 0.5 : 0)); // 快到極速就開始有，超載、尾流、下坡時最濃
         paintDial(g, cx, cy, cart.speed / TUNE.powerLimit, TUNE.maxSpeed / TUNE.powerLimit, touch && driving && match.pad.brake || cart.surge > 0 ? CORAL : PANEL);
         if (cart.hasCart) paintHeat(g, cx, cy, cart.heat, cart.stall > 0 ? CREAM : cart.heat > 0.7 && Math.sin(this.clock * 22) > -0.3 ? CORAL : ORANGE);
         // 內圈細環：拳套冷卻，轉滿變薄荷綠就能再撥；用手指操作時畫在撥人按鈕上

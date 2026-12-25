@@ -188,7 +188,7 @@ export class Bot {
     private readonly spot = new Spot();
 
     /** lane 是喜歡靠哪邊開（-1～1），pace 是平常開多快，rash 是只會一路踩到底（測地圖夠不夠難用）。 */
-    constructor(private readonly me: number, private readonly lane = 0, private readonly pace = 12.4, private readonly rash = false) {}
+    constructor(private readonly me: number, private readonly lane = 0, private readonly pace = 14.9, private readonly rash = false) {}
 
     reset() {
         this.revenge = this.jam = this.back = this.idle = this.hug = 0;

@@ -158,7 +158,7 @@ export function revive(name: string, line: Line, games: number, seed: number) {
     for (let g = 0; g < games; g++) {
         const w = setup(Array<Line>(4).fill(line), seed + g * 17, [], STARTS[(g * 3 + 1) % STARTS.length]), rnd = dice(seed + g), { crew } = w.server.match;
         w.hands = w.hands.map((hand, i) => {
-            const bot = new Bot(i, [0, -0.5, 0.5, 0.2][i], 11.5);
+            const bot = new Bot(i, [0, -0.5, 0.5, 0.2][i], 13.8);
             let next = 0;
             return (p, now) => {
                 const { match } = p, road = { ...bot.think(match, 1 / 60), punch: 0 }, ready = now > next, press = (after: number) => { next = now + after; return true; };

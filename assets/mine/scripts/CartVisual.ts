@@ -1,7 +1,7 @@
 import { _decorator, Component, Material, math, MeshRenderer, Node, Quat, Vec3 } from 'cc';
 import { CartController, groundBelow } from './CartController';
 import { Cart, Mode, Role } from './sim/Cart';
-import { TUNE } from './sim/Tuning';
+import { haste, rush, TUNE } from './sim/Tuning';
 const { ccclass, property } = _decorator;
 
 const WHEEL_X = 0.88, WHEEL_Z = 0.74, WHEEL_RADIUS = 0.38, STAND = 0.25, WAIST = 0.45, DEG = 180 / Math.PI;
@@ -296,7 +296,7 @@ export class CartVisual extends Component {
         this.rolling = flip > 0;
         const edge = tip > 0 ? 1 : math.clamp01(risk / TUNE.flipRisk), aim = Math.sign(turn) * Math.min(ROLL_MOST, Math.abs(turn) * ROLL) * (1 - edge) + this.outward * LIFT * edge;
         this.tilt += ((flip > 0 ? this.outward * LIFT : aim) - this.tilt) * (1 - Math.exp(-(edge > 0 ? 18 : 9) * dt));
-        const a = Math.abs(this.tilt) / DEG, out = Math.sign(this.tilt) * (1 - u), shake = Math.max(cart.surge > 0 ? 1.5 : cart.turbo ? 0.4 + cart.heat * 0.7 : 0, this.rub * 1.3);
+        const a = Math.abs(this.tilt) / DEG, out = Math.sign(this.tilt) * (1 - u), shake = Math.max(cart.surge > 0 ? 1.5 : cart.turbo ? 0.4 + cart.heat * 0.7 : 0, this.rub * 1.3, cart.grounded && flip <= 0 ? haste(cart.speed) ** 6 * 0.3 + rush(cart.speed) * 0.5 : 0); // 開到極速整台車就開始抖
         this.rub = Math.max(0, this.rub - dt * 5);
         const drift = flip > 0 || !cart.grounded || cart.bounced > 0 ? 0 : Math.sign(turn) * SKID * math.clamp01((Math.abs(turn) - SKID_FROM) / (TUNE.cornering - SKID_FROM)) * math.clamp01((cart.speed - TUNE.nimble) / (TUNE.heavy - TUNE.nimble));
         this.skid += (drift - this.skid) * (1 - Math.exp(-11 * dt));

@@ -6,7 +6,7 @@ import { platform } from './Platform';
 import { wrap } from './sim/Cart';
 import { Course, Prop } from './sim/Course';
 import { Spot } from './sim/Path';
-import { TUNE } from './sim/Tuning';
+import { haste, rush } from './sim/Tuning';
 const { ccclass, property } = _decorator;
 
 /** 長路線：碰撞與路線中心，以及某個里程兩側最外面的邊緣（離中心線幾公尺）。 */
@@ -25,8 +25,14 @@ const LIFT = 2;
 const CLEAR = 1.2;
 /** 鏡頭看的是前面幾公尺的路：停著時、時速每 1 m/s 再加多少。先轉進彎裡，才看得到彎道後面 */
 const PEEK = 3, PEEK_SPEED = 0.55;
+/** 使用者在系統設定裡關掉了動態效果：鏡頭不抖 */
+const CALM = sys.isBrowser && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 /** 不會擋住鏡頭的東西：看不見的牆，以及比視線低的反彈水晶 */
 const UNSEEN = 1 << Prop.WALL | 1 << Prop.SPRING;
+/** 開得越快鏡頭壓得越低、晃得越厲害：極速時低幾公尺；快到自己的動力上限時再低幾公尺、最多晃幾公尺 */
+const SINK = 0.3, SINK_OVER = 0.3, SHAKE = 0.09;
+/** 突然加速時車子往前衝、鏡頭來不及跟，急煞時整台車撲過來：和鏡頭速度差 1 m/s 時差幾公尺、最多差幾公尺、鏡頭多快跟上 */
+const LAG = 0.4, LAG_MOST = 1.6, LAG_RATE = 1.8;
 const DEG = 180 / Math.PI;
 
 /** 那一點看得到東西嗎。不讓車子飛出去的牆比欄杆高很多，上半截是看不見的。 */
@@ -49,8 +55,8 @@ export class ChaseCamera extends Component {
     pitch = 17;
     @property({ tooltip: '停車時的垂直 FOV' })
     fov = 62;
-    @property({ tooltip: '滿速時增加的 FOV' })
-    speedFov = 10;
+    @property({ tooltip: '極速時增加的 FOV；超載、尾流、下坡更快時最多再加七成' })
+    speedFov = 15;
     @property({ tooltip: '注視點在車前方幾公尺' })
     lead = 2.2;
     @property({ tooltip: '注視點高度 m' })
@@ -81,6 +87,10 @@ export class ChaseCamera extends Component {
     yaw = 0;
     private tilt = 0;
     private boost = 0;
+    /** 鏡頭跟著的車速、晃動的時鐘與幅度 */
+    private pace = 0;
+    private clock = 0;
+    private shake = 0;
     private reach = 0;
     private rise = 0;
     private gaze = 0;
@@ -241,6 +251,7 @@ export class ChaseCamera extends Component {
             this.tilt = this.pitch;
             this.focus.set(p);
             this.shift = 0;
+            this.pace = cart.speed;
         }
         const turn = (road - this.road) * (1 - Math.exp(-6 * dt)); // 路轉多少，鏡頭就跟著轉多少；玩家自己轉的角度不變
         this.road += turn;
@@ -259,9 +270,13 @@ export class ChaseCamera extends Component {
         this.focus.x += (p.x - this.focus.x) * k;
         this.focus.z += (p.z - this.focus.z) * k;
         this.focus.y += (p.y - this.focus.y) * (1 - Math.exp(-(cart.grounded ? 9 : 3) * dt));
-        this.boost += (math.clamp((cart.speed - 6) / 6.9, 0, 1) + math.clamp((cart.speed - TUNE.maxSpeed) / 10, 0, 1) * 0.6 - this.boost) * (1 - Math.exp(-5 * dt));
+        const fast = haste(cart.speed), over = rush(cart.speed);
+        this.boost += (fast + over * 0.7 - this.boost) * (1 - Math.exp(-5 * dt));
+        this.pace += (cart.speed - this.pace) * (1 - Math.exp(-LAG_RATE * dt));
+        this.clock += dt;
+        this.shake += ((cart.grounded && cart.flip <= 0 ? fast ** 4 * 0.3 + over * 0.7 : 0) - this.shake) * (1 - Math.exp(-6 * dt));
         this.camera.fov = this.fov + this.boost * this.speedFov + this.extraFov;
-        this.reach += (this.distance + this.extraDistance - this.reach) * (1 - Math.exp(-4 * dt));
+        this.reach += (this.distance + this.extraDistance + math.clamp((cart.speed - this.pace) * LAG, -LAG_MOST * 0.6, LAG_MOST) - this.reach) * (1 - Math.exp(-4 * dt));
 
         this.rise += (this.extraRise - this.rise) * (1 - Math.exp(-4 * dt));
         this.gaze += (this.extraLook - this.gaze) * (1 - Math.exp(-4 * dt));
@@ -270,10 +285,11 @@ export class ChaseCamera extends Component {
         this.nearPit += (this.pit - this.nearPit) * (1 - Math.exp(-5 * dt));
         const near = path ? this.nearPit : math.clamp01(1 - Math.abs(f.z - this.pitZ - 6) / 15), pit = near * near * (3 - 2 * near), lead = this.lead + pit * 2.6, back = this.reach * Math.cos(tilt), climb = this.slope * Math.cos((this.yaw - this.road) / DEG);
         this.aim.set(f.x + fx * lead, f.y + this.lookHeight - pit * 0.5 - this.rise * 0.45 + this.gaze + climb * lead, f.z + fz * lead);
-        this.eye.set(f.x - fx * back, f.y + 1.35 + this.reach * Math.sin(tilt) + pit * this.pitRise + this.rise - climb * back, f.z - fz * back);
+        this.eye.set(f.x - fx * back, f.y + 1.35 + this.reach * Math.sin(tilt) + pit * this.pitRise + this.rise - climb * back - (Math.min(1, this.boost) * SINK + math.clamp01((this.boost - 1) / 0.7) * SINK_OVER) * (1 - pit), f.z - fz * back);
         if (this.trail) this.stayInside(this.trail, cart.at, dt);
         else this.avoidWalls(dt);
-        this.node.setWorldPosition(this.eye.x - home.x, this.eye.y, this.eye.z - home.z);
+        const t = this.clock, j = CALM ? 0 : this.shake * SHAKE, sway = (Math.sin(t * 41) + Math.sin(t * 67 + 1)) * 0.5 * j; // 車輪壓過鐵軌的抖動，只動鏡頭、不動看的地方
+        this.node.setWorldPosition(this.eye.x - home.x - fz * sway, this.eye.y + (Math.sin(t * 53 + 2) + Math.sin(t * 89)) * 0.5 * j, this.eye.z - home.z + fx * sway);
         this.node.lookAt(this.aim.subtract3f(home.x, 0, home.z));
     }
 

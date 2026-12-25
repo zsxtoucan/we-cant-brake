@@ -320,7 +320,7 @@ export class Cart {
             return;
         }
         const nx = this.wishX / thrust, nz = this.wishZ / thrust, along = this.vx * nx + this.vz * nz;
-        const gas = 1 + (TUNE.lastGas - 1) * clamp((along / top - TUNE.quick) / (1 - TUNE.quick), 0, 1); // 看的是往想去的方向有多快，所以高速時轉向還是一樣有力
+        const gas = TUNE.lastGas + (1 - TUNE.lastGas) * (1 - clamp((along / top - TUNE.quick) / (1 - TUNE.quick), 0, 1)) ** 2; // 看的是往想去的方向有多快，所以高速時轉向還是一樣有力
         const push = grip * dt * (along < 0 ? TUNE.reverseAcceleration : TUNE.acceleration * gas) * thrust * boost * less(TUNE.iceGas), slip = 1 - Math.exp(-grip * dt * TUNE.sideGrip * hold);
         let x = nx * push - (this.vx - along * nx) * slip, z = nz * push - (this.vz - along * nz) * slip, turn = 0;
         if (speed > 0.5) { // 換成車子自己的前後與左右：側向力有上限，前後最多磨掉 scrub 這麼多，越快越有慣性

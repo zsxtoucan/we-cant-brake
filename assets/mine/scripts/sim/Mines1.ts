@@ -23,7 +23,7 @@ export function testTrack(b: Builder) {
     b.barrier(140, -7, 0.5);
     b.run(40, { wide: 16 });
     b.sign(168, 0, Mark.MERGE);
-    b.crumble(2, 8, 3, 34);
+    b.crumble(2, 8.4, 3, 34);
     b.bridge(60, 9);
     b.pile(208, 3, 1);
     b.pile(224, -3, 1);

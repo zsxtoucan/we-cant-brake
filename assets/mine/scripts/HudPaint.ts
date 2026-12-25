@@ -70,18 +70,19 @@ export function paintDread(g: Graphics, x0: number, x1: number, height: number, 
     }
 }
 
-/** 跑得比自己的引擎快（下坡、尾流、超載）時，畫面邊緣出現往中心收的白色速度線。x0～x1 是這個視角的左右邊界，k 是強度 0～1。 */
+/** 開到極速、尤其是跑得比自己的引擎快（下坡、尾流、超載）時，白色流線從前方往畫面邊緣飛過去，越快越多、越長、越亮。x0～x1 是這個視角的左右邊界，k 是強度 0～1。 */
 export function paintSpeedLines(g: Graphics, x0: number, x1: number, height: number, k: number) {
     if (k <= 0) return;
-    const w = (x1 - x0) / 2, h = height / 2, cx = (x0 + x1) / 2;
-    paint.set(255, 255, 255, 95 * Math.min(1, k));
+    k = Math.min(1, k);
+    const w = (x1 - x0) / 2, h = height / 2, cx = (x0 + x1) / 2, cy = h * 0.12, clock = performance.now() / 280, wide = 2 + 2.5 * k;
+    paint.set(255, 255, 255, 70 + 110 * k);
     g.fillColor = paint;
-    for (let i = 0; i < 14; i++) {
-        const side = i % 2 ? 1 : -1, a = (Math.random() - 0.5) * 1.5, x = side * w, y = Math.tan(a) * w * 0.75, l = 0.10 + Math.random() * 0.13;
-        if (Math.abs(y) > h) continue;
-        g.moveTo(cx + x, y + 2.5);
-        g.lineTo(cx + x * (1 - l), y * (1 - l));
-        g.lineTo(cx + x, y - 2.5);
+    for (let i = 0, n = 9 + 17 * k; i < n; i++) {
+        const c = clock + i * 0.618, turn = Math.floor(c), u = c - turn, a = (Math.sin(turn * 12.99 + i * 78.23) * 43758.5 % 1) * Math.PI * 2; // 每條飛出去之後換一個方向再來
+        const out = 0.62 + 0.75 * u * u, back = out - (0.05 + 0.3 * u) * (0.45 + 0.55 * k), x = Math.cos(a), y = Math.sin(a), l = Math.hypot(x * h, y * w), sx = y * w / l * wide, sy = x * h / l * wide;
+        g.moveTo(cx + x * w * out - sx, cy + y * h * out + sy);
+        g.lineTo(cx + x * w * back, cy + y * h * back);
+        g.lineTo(cx + x * w * out + sx, cy + y * h * out - sy);
         g.close();
     }
     g.fill();

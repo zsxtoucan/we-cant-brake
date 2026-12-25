@@ -9,7 +9,7 @@ import type { Session, Shown } from './Session';
 import { View } from './View';
 
 /** 每位電腦隊友喜歡靠哪邊開、平常開多快 */
-const HABITS = [[0, 12], [-0.55, 12.4], [0.55, 12], [-0.25, 11.6], [0.3, 11.8], [0.85, 11.4]];
+const HABITS = [[0, 14.4], [-0.55, 14.9], [0.55, 14.4], [-0.25, 13.9], [0.3, 14.2], [0.85, 13.7]];
 /** 練習時，玩家做到了這些事，電腦隊友就不必再停著等 */
 const DONE = new Set([Fx.HIT, Fx.CRASH, Fx.SWIPE, Fx.JOIN, Fx.SAVED, Fx.FISHED, Fx.SLIP, Fx.ROPED, Fx.RESET]);
 /** 玩家開到所有隊友前面這麼遠，也不用再等 m */

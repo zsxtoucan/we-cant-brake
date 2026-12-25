@@ -7,25 +7,25 @@ export const RATE = 60, DT = 1 / RATE;
  */
 export const TUNE = {
     // ---------- 駕駛 ----------
-    /** 自己一個人在平地上能開到的極速 m/s（13.4 約 48 km/h）。下坡、尾流、追趕、加速地板都會再往上加，所以每台車的速度一直在變 */
-    maxSpeed: 13.4,
+    /** 自己一個人在平地上能開到的極速 m/s（16.7 約 60 km/h）。下坡、尾流、追趕、加速地板都會再往上加，所以每台車的速度一直在變 */
+    maxSpeed: 16.7,
     /** 加速度、反向施力的加速度 m/s² */
     acceleration: 16.8,
     reverseAcceleration: 18,
-    /** 開到極速的幾成之前都是全力加速；接近極速時只剩幾成力氣，所以撞到、煞車、急轉之後要好幾秒才回得到滿速 */
-    quick: 0.7,
-    lastGas: 0.11,
+    /** 開到極速的幾成之前都是全力加速；之後力氣越來越小，到極速時只剩幾成。所以起步很衝，後面三秒還一直慢慢變快；撞到、急煞、急轉之後也要再爬回來 */
+    quick: 0.6,
+    lastGas: 0.08,
     /** 鬆手時慢慢滑行的減速度 m/s²；超過極速的部分（尾流、超載、下坡剩下的）用 overDeceleration 掉回極速，踩不踩油門都一樣 */
     coastDeceleration: 3.2,
     overDeceleration: 5.6,
     /** 煞車剛踩下的 tapTime 秒內抓得住，之後輪子鎖死、變成拖滑 m/s²。點放煞車比一直踩著短得多 */
     tapTime: 0.2,
-    tapBrake: 10,
-    slideBrake: 6,
+    tapBrake: 11.5,
+    slideBrake: 6.8,
     /** 側滑收斂速度，越大越快抓地 */
     sideGrip: 2.65,
     /** 輪子最多能給多少側向力 m/s²。全速時轉不進急彎、閃不過連續的路障，要先減速；越慢轉得越小 */
-    cornering: 13,
+    cornering: 14.5,
     /** 高速轉向最多磨掉多少速度 m/s²：斜斜往前轉時只有 steerLoss，方向打得越偏越多，快要往回拉時和拖滑的煞車一樣。真的要減速只能踩煞車。
      *  車速 m/s 低於 nimble 時照樣聽話，想往哪邊就往哪邊；到 heavy 就完全是這種煞不住的手感 */
     steerLoss: 2,
@@ -35,7 +35,7 @@ export const TUNE = {
     airControl: 0.16,
     /** 側翻要三件事同時發生：車速超過 flipSpeed m/s、轉向的側向加速度超過 flipTurn m/s²（取 turnSmooth 秒的平均）、煞車踩著超過 tapTime 秒。
      *  每秒累積 1，累積到 flipWarn 內側輪抬起來、flipRisk 翻過去；少了任何一件就每秒退 flipEase */
-    flipSpeed: 11.5,
+    flipSpeed: 14.3,
     flipTurn: 7,
     turnSmooth: 0.1,
     flipWarn: 0.1,
@@ -54,7 +54,7 @@ export const TUNE = {
     killHeight: -9,
     /** 下坡時滑行阻力變小、極速變高：坡度每 1（45 度）少幾 m/s²、多幾 m/s；超過極速的部分另外有風阻，每 m/s 多幾 m/s² */
     slopeRoll: 46,
-    slopeSpeed: 26,
+    slopeSpeed: 30,
     airDrag: 1.2,
     /** 落後最前面的人超過幾公尺開始有追趕加速、幾公尺時加滿、最多快幾成 */
     chaseFrom: 8,
@@ -76,14 +76,14 @@ export const TUNE = {
     surgeTime: 0.5,
     surgeBoost: 0.68,
     stallTime: 1,
-    /** 追趕、尾流、超載、下坡全部加起來，靠自己的動力最快也只能到這裡 m/s（23.6 約 85 km/h）；被撞飛、彈射不受限 */
-    powerLimit: 23.6,
+    /** 追趕、尾流、超載、下坡全部加起來，靠自己的動力最快也只能到這裡 m/s（29.2 約 105 km/h）；被撞飛、彈射不受限 */
+    powerLimit: 29.2,
     /** 擦著護欄、岩壁跑會磨掉速度：撞進去的速度有幾成會變成煞車 */
     scrape: 0.45,
-    /** 正面撞上路障超過這個速度會被彈回來、彈回幾成；快到 smashSpeed（和急煞翻車一樣，速度表的紅區）整台車就解體 m/s */
+    /** 正面撞上路障超過這個速度會被彈回來、彈回幾成；快到 smashSpeed 整台車就解體 m/s */
     bonkSpeed: 6,
     bonkBack: 0.42,
-    smashSpeed: 11.35,
+    smashSpeed: 13,
 
     // ---------- 前搖 ----------
     /**
@@ -178,7 +178,7 @@ export const TUNE = {
     /** 沒有車的人走到存點圈、維修站幾公尺內，可以直接領新車 */
     ringRadius: 2.8,
     /** 翻過去的那一刻超過這個速度就會解體 m/s */
-    wreckSpeed: 14,
+    wreckSpeed: 17.4,
     /** 頭上的人蹬腿助推加多少速度 m/s，可以暫時超過極速；好幾個人一起推時各出一份，加起來一樣 */
     pushSpeed: 3.6,
     pushCooldown: 2.4,
@@ -305,3 +305,7 @@ export const TUNE = {
     leashSettle: 0.3,
     leashWait: 8,
 };
+
+/** 畫面的速度感用的：haste 從慢慢開（5 m/s）到自己的極速是 0～1；rush 從極速再往上，到動力上限是 0～1。 */
+export const haste = (speed: number) => Math.min(1, Math.max(0, (speed - 5) / (TUNE.maxSpeed - 5)));
+export const rush = (speed: number) => Math.min(1, Math.max(0, (speed - TUNE.maxSpeed) / (TUNE.powerLimit - TUNE.maxSpeed)));
