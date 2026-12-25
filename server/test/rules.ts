@@ -31,6 +31,8 @@ const spot = (name: string, at = 0) => { const q = ROUTE.segments.find((s) => s.
 const job = (name: string) => ROUTE.tasks.findIndex((t) => t.name === name);
 /** 又直又平又空的一段路：往前 28 公尺、往後 48 公尺都沒有東西 */
 const FLAT = spot('漂浮冰塊');
+/** 主路線唯一有護網的地方，兩側都空著 */
+const NET = ROUTE.nets[0].from + 24;
 type Hands = (i: number, t: number) => Partial<Drive>;
 
 /** 一場 n 個人的遊戲，操作由測試決定。 */
@@ -64,7 +66,7 @@ class Stage {
             if (!roster.includes(i)) { check(`空位 ${i} 留著資料`, !Object.values(c).some(Boolean) && !Object.values(match.crew.men[i]).some(Boolean) && !Object.values(match.work.hands[i]).some(Boolean)); return; }
             const at = match.course.path.find(c.x, c.z, c.at, match.spots[i]);
             check(`${i} 的數字壞掉`, [c.x, c.y, c.z, c.vx, c.vy, c.vz, c.heading].every(Number.isFinite));
-            check(`${i} 跑到 ${at.s.toFixed(0)} 公尺旁邊 ${at.d.toFixed(0)} 公尺、低 ${(at.y - c.y).toFixed(0)} 公尺的地方`, c.role === Role.FLY || match.work.carrying || Math.abs(at.d) < 45 && c.y > at.y - 14);
+            check(`${i} 跑到 ${at.s.toFixed(0)} 公尺旁邊 ${at.d.toFixed(0)} 公尺、低 ${(at.y - c.y).toFixed(0)} 公尺的地方`, c.role === Role.FLY || match.work.carrying || !roster.some((j) => match.carts[j].role === Role.DRIVE) || Math.abs(at.d) < 45 && c.y > at.y - 25);
             if (c.role !== Role.RIDE) return;
             const { host, seat } = match.crew.men[i], h = match.carts[host];
             check(`${i} 坐在沒有車的 ${host} 頭上`, h.role === Role.HANG || h.hasCart && (h.role === Role.DRIVE || h.role === Role.FLY && match.crew.men[host].keepsCart)); // 掛著的駕駛車掉了，暫時沒有人能載，就先一起等
@@ -357,7 +359,7 @@ const CASES: Record<string, () => string | void> = {
         const hit = g.until('撞上', () => g.log.some((e) => (e.type === Fx.CRASH || e.type === Fx.SWIPE) && e.a === 2), 4, (i) => ({ y: i === 2 ? 1 : 0 }));
         g.run(0.1);
         const [a, b, c] = match.carts;
-        check(`兩台一起被推出去（${a.speed.toFixed(1)}、${b.speed.toFixed(1)}），後車慢下來（${c.speed.toFixed(1)}）`, hit > 0 && match.mate(0) === 1 && a.speed > 4 && Math.abs(a.speed - b.speed) < 1 && c.speed < 8);
+        check(`兩台一起被推出去（${a.speed.toFixed(1)}、${b.speed.toFixed(1)}），後車慢下來（${c.speed.toFixed(1)}）`, hit > 0 && match.mate(0) === 1 && a.speed > 4 && Math.abs(a.speed - b.speed) < 1 && c.speed < 10);
         join(20);
         match.put(2, FLAT - 21.6, -1.1);
         g.step((i) => ({ punch: i === 2 ? 1 : 0 }));
@@ -451,12 +453,12 @@ const CASES: Record<string, () => string | void> = {
         check('懸空的時候按了也先不鬆', !out() || !!match.pair(0) && match.pair(0)!.free > 0);
         g.until('拉回橋上才分開', () => !match.pair(0), 3, (i) => (i < 2 ? { x: -0.7 } : { brake: true }));
         g.run(0.8, (i) => ({ brake: true }));
-        check(`兩台都還在橋上（${[0, 1].map((i) => `${match.spots[i].d.toFixed(1)} ${Role[match.carts[i].role]} ${match.carts[i].grounded}`).join('、')}；${g.log.map((e) => Fx[e.type]).join(' ')}）`, g.count(Fx.HANG) === 0 && [0, 1].every((i) => match.carts[i].grounded));
+        check(`兩台都還在橋上（${[0, 1].map((i) => `${match.spots[i].d.toFixed(1)} ${Role[match.carts[i].role]} ${match.carts[i].grounded}`).join('、')}；${g.log.map((e) => Fx[e.type]).join(' ')}）`, g.count(Fx.HANG) + g.count(Fx.PLUNGE) === 0 && [0, 1].every((i) => match.carts[i].grounded));
         const narrow = new Stage(3);
         narrow.put([at.s0 + 3, -1.2], [at.s0 + 3, 1.2], [at.s0 - 9, 0]).couple(0, 1).speed(0, 9).speed(1, 9);
         narrow.step((i) => ({ y: 1, punch: i === 0 ? 1 : 0, brake: i > 1 }));
         narrow.run(1.4, (i) => ({ y: 0.4, brake: i > 1 }));
-        check(`窄橋上鬆開不會把人推下去（${narrow.match.spots[0].d.toFixed(1)}、${narrow.match.spots[1].d.toFixed(1)}）`, narrow.count(Fx.PART) === 1 && narrow.count(Fx.HANG) === 0);
+        check(`窄橋上鬆開不會把人推下去（${narrow.match.spots[0].d.toFixed(1)}、${narrow.match.spots[1].d.toFixed(1)}）`, narrow.count(Fx.PART) === 1 && narrow.count(Fx.HANG) + narrow.count(Fx.PLUNGE) === 0);
     },
 
     磁力區裡鬆不開() {
@@ -474,16 +476,16 @@ const CASES: Record<string, () => string | void> = {
     拉人的時候輸送帶帶不動() {
         const q = ROUTE.currents.find((c) => c.kind === Flow.BELT && Math.abs(c.side) > 4 && !c.along)!, side = Math.sign(q.side), edge = q.side < 0 ? q.l : q.r, g = new Stage(2), { match } = g, mid = (q.s0 + q.s1) / 2;
         g.put([mid, edge - side * 0.4], [mid - 3, edge - side * 2.6]);
+        match.hooks.attach(1, 0);
         g.until('一個掛在輸送帶旁邊', () => match.carts[0].role === Role.HANG, 2, (i) => (i ? { x: -side } : { x: side }));
-        g.until('拉得到', () => match.crew.option(1)?.kind === 'rescue', 2, (i) => ({ x: i ? -side * 0.6 : 0 }));
-        g.step((i) => ({ act: i === 1, brake: i === 1 }));
+        check('車鉤連著的人馬上拉住他', match.crew.men[0].puller === 1);
         g.until('拉上來了', () => g.count(Fx.SAVED) === 1, 3, (i) => ({ brake: i === 1 }));
         check(`自己沒有被送下去（離邊 ${Math.abs(edge - match.spots[1].d).toFixed(1)} 公尺）`, match.carts[1].role === Role.DRIVE && match.carts[1].grounded && g.count(Fx.HANG) === 1);
     },
 
     兩個人同時掛著各自有人拉() {
-        const g = new Stage(4), { match } = g, s = spot('短木橋與護網', 65);
-        g.put([s, -2.5], [s + 6, 2.5], [s - 1, 0], [s + 8, 0]);
+        const g = new Stage(4), { match } = g, s = NET + 2;
+        g.put([s, -5.4], [s + 8, 5.4], [s - 1, -3], [s + 9, 3]);
         g.until('兩個人都掛住', () => match.carts[0].role === Role.HANG && match.carts[1].role === Role.HANG, 3, (i) => ({ x: i === 0 ? -1 : i === 1 ? 1 : 0, brake: i > 1 }));
         check('護網上可以撐比較久', match.crew.men[0].hang > TUNE.hangTime + 2);
         g.step((i) => ({ act: i > 1, brake: i > 1 }));
@@ -564,7 +566,7 @@ const CASES: Record<string, () => string | void> = {
             const g = new Stage(4), { match } = g, { carts, crew } = match, press = new Set<number>();
             g.put([FLAT - 40, 0], [FLAT - 44, 3], [FLAT - 44, -3], [FLAT - 48, 0]);
             for (const i of [1, 2, 3]) crew.wreck(i, 20);
-            const hands: Hands = (i) => ({ y: i ? 0 : 0.35, x: i ? 0 : 0.15, punch: hit && press.has(i) ? 1 : 0 });
+            const hands: Hands = (i) => ({ y: i ? 0 : 0.12, punch: hit && press.has(i) ? 1 : 0 });
             g.until('疊好', () => [1, 2, 3].every((i) => carts[i].role === Role.RIDE), 3, hands);
             const [low, mid, top] = crew.riders(0), slap = (i: number, seconds: number) => { press.add(i); g.step(hands); press.clear(); g.run(seconds, hands); };
             return { g, match, carts, crew, low, mid, top, hands, slap };
@@ -667,8 +669,8 @@ const CASES: Record<string, () => string | void> = {
 
     空白鍵一次只做一件事() {
         // 有人掛著：按著方向也是先救人，不會甩車
-        const s = spot('短木橋與護網', 65), g = new Stage(3), { match } = g, { carts, crew, hooks } = match;
-        g.put([s, -2.5], [s - 3, 0], [s - 7.4, 0]);
+        const s = NET + 2, g = new Stage(3), { match } = g, { carts, crew, hooks } = match;
+        g.put([s, -5.4], [s - 1, -3], [s - 5.4, -3]);
         hooks.attach(2, 1);
         g.until('掛住', () => carts[0].role === Role.HANG, 3, (i) => (i ? { brake: true } : { x: -1 }));
         check('先救人', crew.option(1, false, 1)?.kind === 'rescue');
@@ -685,7 +687,7 @@ const CASES: Record<string, () => string | void> = {
     },
 
     駕駛掛在崖邊時整疊一起等救援() {
-        const s = spot('雙線下坡與窄橋', 156), hang = (n: number) => { // 沒有護網的窄橋：有網子的話不會手滑，會被彈回來
+        const s = spot('雙線下坡與窄橋', 156), hang = (n: number) => { // 沒有護網的窄橋
             const g = new Stage(n), { match } = g, { carts, crew } = match;
             g.put([s, -2.5], ...([[s - 4, 0], [s + 6, 2], [s + 9, -2], [s - 8, 1], [s - 11, -1]] as [number, number][]).slice(0, n - 1));
             for (const i of [1, 2].slice(0, n - 1)) { match.crew.wreck(i, 20); }
@@ -695,26 +697,25 @@ const CASES: Record<string, () => string | void> = {
         };
         const a = hang(4);
         a.g.until('坐好', () => a.crew.riders(0).length === 2 && [1, 2].every((i) => a.carts[i].role === Role.RIDE), 3, () => ({ brake: true }));
-        a.g.until('整疊掛著', () => a.carts[0].role === Role.HANG, 3, (i) => (i ? { brake: true } : { x: -1 }));
-        a.g.run(0.5, () => ({ brake: true }));
+        a.match.put(3, s - 4, 0);
+        a.match.hooks.attach(3, 0);
+        a.g.until('整疊掛著，後面連著的人拉住', () => a.carts[0].role === Role.HANG && a.crew.men[0].puller === 3, 3, (i) => (i ? { brake: true } : { x: -1 }));
         check('頭上的人還在', [1, 2].every((i) => a.carts[i].role === Role.RIDE && a.crew.men[i].host === 0));
         const before = a.crew.men[1].cartless;
-        a.match.put(3, s - 2, 0);
-        a.g.until('有人拉住', () => a.crew.men[0].puller === 3, 2, (i, t) => (i === 3 ? { act: t % 0.4 < DT, brake: true } : {}));
         a.g.until('整疊拉上來', () => a.carts[0].role === Role.DRIVE, 3, (i) => ({ brake: i === 3 }));
-        check('頭上的人跟著上來，時間照算', [1, 2].every((i) => a.carts[i].role === Role.RIDE && a.crew.men[i].host === 0) && a.crew.men[1].cartless > before + 0.5);
+        check('頭上的人跟著上來，時間照算', [1, 2].every((i) => a.carts[i].role === Role.RIDE && a.crew.men[i].host === 0) && a.crew.men[1].cartless > before + 0.2);
         const b = hang(4);
         b.g.until('坐好', () => b.crew.riders(0).length === 2 && [1, 2].every((i) => b.carts[i].role === Role.RIDE), 3, () => ({ brake: true }));
-        b.g.until('整疊掛著', () => b.carts[0].role === Role.HANG, 3, (i) => (i ? { brake: true } : { x: -1 }));
+        b.g.until('整疊掉進深谷', () => b.g.count(Fx.PLUNGE) === 1, 3, (i) => (i ? { brake: true } : { x: -1 }));
         const left = b.crew.men[1].cartless, from = b.g.t;
-        b.g.until('手滑之後都換到 3 的頭上', () => [0, 1, 2].every((i) => b.carts[i].role === Role.RIDE && b.crew.men[i].host === 3), 12, () => ({ brake: true }));
+        b.g.until('都換到 3 的頭上', () => [0, 1, 2].every((i) => b.carts[i].role === Role.RIDE && b.crew.men[i].host === 3), 12, () => ({ brake: true }));
         check('等的時間沒有重算', Math.abs(b.crew.men[1].cartless - left - (b.g.t - from)) < 0.05 && b.crew.men[0].cartless < 2.5);
         check('一層一個人', b.crew.riders(3).map((i) => b.crew.men[i].seat).join() === '0,1,2');
         const c = hang(3), { resets } = c.match.team;
         c.g.until('坐好', () => c.crew.riders(0).length === 2 && [1, 2].every((i) => c.carts[i].role === Role.RIDE), 3, () => ({ brake: true }));
-        c.g.until('最後一台車也掛著', () => c.carts[0].role === Role.HANG, 3, (i) => (i ? { brake: true } : { x: -1 }));
+        c.g.until('最後一台車也掉下去', () => c.g.count(Fx.PLUNGE) === 1, 3, (i) => (i ? { brake: true } : { x: -1 }));
         const t = c.g.until('全隊重來', () => c.match.team.resets === resets + 1, 3);
-        check(`大約 1.4 秒就重來（${t.toFixed(2)}）`, t > 1.35 && t < 1.5);
+        check(`看著他掉下去就重來（${t.toFixed(2)} 秒）`, t > TUNE.plungeTime - 0.05 && t < TUNE.plungeTime + 0.1);
         check('每個人都有自己的車，頭上沒有人', c.match.roster.every((i) => c.carts[i].role === Role.DRIVE && c.carts[i].hasCart && c.crew.men[i].host === -1 && c.crew.men[i].cartless === 0 && !c.crew.returning(i)));
     },
 
@@ -1276,7 +1277,7 @@ const CASES: Record<string, () => string | void> = {
         }, mid = (net.from + net.to) / 2;
         const one = back([[mid, 4.6]], [0]), both = back([[mid, 4.6], [mid + 6, -4.6]], [0, 1]), far = back([[mid, 4.6], [mid + 40, 0]], [0]);
         const old = new Stage(2), { match } = old, q = ROUTE.nets[0];
-        old.put([q.from + 20, 9], [q.to + 60, 0]);
+        old.put([NET + 2, 7.4], [q.to + 60, 0]);
         old.until('掉在練習拉人的網子上', () => match.carts[0].role === Role.HANG, 4, still);
         const wait = old.until('隊友一直沒來拉', () => match.carts[0].role === Role.DRIVE, TUNE.netTime + 2, still);
         check(`原本的網子先留時間給隊友練習拉人（${wait.toFixed(1)} 秒），之後也彈回來`, wait > TUNE.netTime - 0.5 && match.carts[0].hasCart);
@@ -1319,7 +1320,7 @@ const CASES: Record<string, () => string | void> = {
             const { match } = practice, game = match.gongs[0];
             for (let k = 0; k < 840; k++) {
                 const punch = k >= 165 && k % 21 === 0 && !match.carts[0].cooldown ? game.lights.right ? -1 : 1 : 0;
-                practice.frame(0, DT, () => ({ ...IDLE, yaw: match.spots[0].yaw, y: +(k < 115), punch }));
+                practice.frame(0, DT, () => ({ ...IDLE, yaw: match.spots[0].yaw, y: +(k < 80), punch }));
                 if (k === 164) check(`${n} 人練習不會先把門打開`, !game.lights.mask);
                 if (match.course.live[game.gate.group]) break;
             }
@@ -1353,11 +1354,66 @@ const CASES: Record<string, () => string | void> = {
         check(`兩邊停在同一個地方（${after.carts[1].x.toFixed(3)}、${g.match.carts[1].x.toFixed(3)}）`, Math.hypot(after.carts[1].x - g.match.carts[1].x, after.carts[1].z - g.match.carts[1].z) < 0.02);
     },
 
+    沒有繩子連著掉下去就沒救() {
+        const s = spot('雙線下坡與窄橋', 156), still = () => ({ brake: true });
+        /** 0 往左邊開下橋，1 在他後面 4 公尺 */
+        const fall = (tied: boolean, v = 0) => {
+            const g = new Stage(3), { match } = g;
+            g.put([s, -2.5], [s - 4, 0], [s + 9, 0]);
+            if (tied) match.hooks.attach(1, 0);
+            const { rx, rz } = match.spots[0];
+            Object.assign(match.carts[0], { vx: -rx * v, vz: -rz * v });
+            g.until('掉下去', () => g.count(Fx.HANG) + g.count(Fx.PLUNGE) === 1, 3, (i) => (i ? still() : { x: -1 }));
+            return g;
+        };
+        const lost = fall(false), { carts, crew, course, spots } = lost.match, from = lost.t;
+        check('直接掉進深谷，沒有掛在崖邊', lost.count(Fx.PLUNGE) === 1 && lost.count(Fx.HANG) === 0);
+        let low = 0;
+        const took = lost.until('送到隊友頭上', () => { low = Math.max(low, course.path.at(spots[0].s).y - carts[0].y); check('隊友沒有可以拉他的選項', [1, 2].every((i) => crew.option(i)?.kind !== 'rescue')); return carts[0].role !== Role.DRIVE; }, 2, still);
+        check(`看得到他掉下去（${took.toFixed(2)} 秒、${low.toFixed(1)} 公尺）`, took > 0.7 && took < 1 && low > 6);
+        check('車沒了，算掉落一次、沒有人被救', !carts[0].hasCart && lost.match.team.falls === 1 && lost.match.team.saves === 0);
+        const back = lost.until('等滿時間回到自己的車', () => carts[0].role === Role.DRIVE && carts[0].hasCart, 14, still);
+        check(`大約 8 秒（${back.toFixed(1)}）`, lost.t - from > TUNE.reviveTime && lost.match.team.resets === 0);
+        for (const v of [0, 6, 10]) {
+            const g = fall(true, v);
+            check(`車鉤連著，以 ${v} m/s 飛出去也有人拉住`, g.count(Fx.HANG) === 1 && g.count(Fx.PLUNGE) === 0 && g.match.crew.men[0].puller === 1);
+            g.until('拉上來', () => g.match.carts[0].role === Role.DRIVE && g.count(Fx.SAVED) === 1, 4, still);
+            check('車還在', g.match.carts[0].hasCart && g.match.team.saves === 1);
+        }
+        return `掉下去 ${took.toFixed(2)} 秒、${low.toFixed(1)} 公尺`;
+    },
+
+    路的兩側大多懸空() {
+        const share = (route: typeof ROUTE) => { let open = 0, all = 0; for (const b of route.slabs) for (const side of [b.left, b.right]) { all += b.s1 - b.s0; if (!side) open += b.s1 - b.s0; } return open / all; }, end = ROUTE.stops[ROUTE.stops.length - 1].s;
+        check(`完整路線 ${(share(ROUTE) * 100).toFixed(0)}%、試玩路線 ${(share(TRIAL) * 100).toFixed(0)}%`, share(ROUTE) > 0.7 && share(TRIAL) > 0.6);
+        const wide = (s: number) => ROUTE.slabs.filter((b) => b.s0 <= s && b.s1 > s && !b.left && !b.right && b.look === Look.DECK && b.after < 0 && b.until < 0).length;
+        check('起跑線兩側有護欄', wide(10) === 0 && wide(30) === 0);
+        check('洞口外面是草地，兩側有護欄', range(10).every((k) => wide(end - 8 * k) === 0));
+        for (const r of [ROUTE, TRIAL]) for (const [k, b] of r.slabs.entries()) check(`${r.name}第 ${k} 塊路面的長度 ${(b.s1 - b.s0).toFixed(2)}`, b.s1 - b.s0 > 0.4 && [b.l0, b.l1, b.r0, b.r1, b.h0, b.h1].every(Number.isFinite));
+        return `完整路線 ${(share(ROUTE) * 100).toFixed(0)}%、試玩路線 ${(share(TRIAL) * 100).toFixed(0)}%`;
+    },
+
+    開出路的盡頭也算得出高度() {
+        for (const r of [ROUTE, TRIAL]) { const { path } = new Match(r).course; for (const s of [-60, -1, 0, path.length, path.length + 1, path.length + 60]) check(`${r.name} 里程 ${s.toFixed(0)}`, Object.values(path.at(s)).every(Number.isFinite)); }
+    },
+
+    一踩油門就衝出去() {
+        const g = new Stage(2), { match } = g;
+        g.put([FLAT - 46, 0], [FLAT - 46, 6]);
+        const t = g.until('快到極速', () => match.carts[0].speed > TUNE.maxSpeed * 0.9, 2, (i) => (i ? { brake: true } : { y: 1 }));
+        check(`${t.toFixed(2)} 秒到九成極速`, t < 0.8);
+        const hit = new Stage(2), [a, b] = hit.match.carts;
+        hit.put([FLAT - 46, 0], [FLAT - 32, 0]);
+        hit.until('撞上停著的隊友', () => hit.count(Fx.CRASH) === 1, 2, (i) => (i ? { brake: true } : { y: 1 }));
+        check(`被撞的飛出去 ${b.speed.toFixed(1)} m/s，撞人的剩 ${a.speed.toFixed(1)}`, b.speed > 16 && a.speed < 6 && b.vy > 6);
+        return `${t.toFixed(2)} 秒到九成極速，撞飛 ${b.speed.toFixed(0)} m/s`;
+    },
+
     卡在橋頭的夾角會有人來拉() {
         const task = ROUTE.tasks[job('生命繩')], g = new Stage(2), { match } = g;
         g.put([task.end - 0.5, 3.75], [task.end + 6, 0]);
-        g.until('不會永遠卡著', () => match.carts[0].role === Role.HANG || match.carts[0].grounded, 3, () => ({ brake: true }));
-        g.until('拉得上來', () => match.carts[0].role === Role.DRIVE && match.carts[0].grounded, 12, (i) => g.think(i));
+        g.until('不會永遠卡著', () => g.count(Fx.PLUNGE) === 1 || match.carts[0].grounded, 3, () => ({ brake: true }));
+        g.until('等一下就回得來', () => match.carts[0].role === Role.DRIVE && match.carts[0].grounded, 14, (i) => g.think(i));
     },
 
     巨型礦車() {

@@ -215,10 +215,11 @@ export class Carpenter {
         const o = { col, caps: false, up: at.f }, a = l + 0.6, b = r - 0.6, splay = Math.min(1.1, (r - l) * 0.08), foot = (d: number, h: number): Vec => { const p = spot(at, d + (d < (l + r) / 2 ? -1 : 1) * splay * h / deep, 0); return [p[0], p[1] - 0.5 - h, p[2]]; };
         for (const d of [a, b]) this.bar(g, foot(d, 0), foot(d, deep), 0.44, 0.44, o);
         this.bar(g, spot(at, l + 0.05, -0.55), spot(at, r - 0.05, -0.55), 0.44, 0.44, { ...o, caps: true });
-        for (let h = 0.4; h + 3.6 < deep; h += 4.2) {
-            this.bar(g, foot(a, h), foot(b, h + 3.4), 0.2, 0.26, o);
-            this.bar(g, foot(b, h), foot(a, h + 3.4), 0.2, 0.26, o);
-            this.bar(g, foot(a, h + 3.8), foot(b, h + 3.8), 0.28, 0.28, o);
+        const n = Math.max(1, Math.round(deep / 6)), step = (deep - 0.4) / n;
+        for (let k = 0, h = 0.4; k < n; k++, h += step) {
+            this.bar(g, foot(a, h), foot(b, h + step - 0.8), 0.2, 0.26, o);
+            this.bar(g, foot(b, h), foot(a, h + step - 0.8), 0.2, 0.26, o);
+            this.bar(g, foot(a, h + step - 0.4), foot(b, h + step - 0.4), 0.28, 0.28, o);
         }
     }
 

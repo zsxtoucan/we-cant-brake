@@ -498,9 +498,9 @@ export class Match {
             if (c.bounced > 0 || c.flight > 0 && !c.grounded) c.flight += c.speed * dt; // 被撞飛到再次著地，一共飛了多遠
             else if (c.flight > 0) { c.farthest = Math.max(c.farthest, c.flight); c.flight = 0; }
         }
-        for (const i of men) { // 掉落由 Rescue 掛到崖邊；萬一沒掛住，由安全繩帶回來，沒有人能帶就全隊重來
+        for (const i of men) { // 沒有繩子連著的人掉進深谷：由安全繩帶到隊友頭上，沒有人能帶就全隊重來
             const c = carts[i];
-            if (free(c) && c.y < course.floor(c.at) + TUNE.killHeight && !crew.retrieve(i)) { this.regroup(RESET_FELL); break; }
+            if (free(c) && (crew.gone(i) || c.y < course.floor(c.at) + TUNE.killHeight) && !crew.retrieve(i)) { this.regroup(RESET_FELL); break; }
         }
         for (const i of this.roster) {
             const c = carts[i];
@@ -835,8 +835,10 @@ export class Match {
         const { carts } = this, a = carts[i], b = carts[j], first = this.body(i), second = this.body(j), power = clamp(closing / 12.9, 0.35, 1), k = TUNE.crashImpulse * closing * 2 / (first.length + second.length);
         const source = from ? b : a, target = from ? a : b, hit = from ? first : second, share = 1 / hit.length;
         const behind = Math.abs(nx * Math.sin(target.heading) - nz * Math.cos(target.heading)) > 0.7;
-        for (const c of first) { c.vx -= nx * k * second.length; c.vz -= nz * k * second.length; }
-        for (const c of second) { c.vx += nx * k * first.length; c.vz += nz * k * first.length; }
+        for (const [group, other, way] of [[first, second, -1], [second, first, 1]] as const) {
+            const add = way * k * other.length * (group === hit ? TUNE.crashThrow : 1);
+            for (const c of group) { c.vx += nx * add; c.vz += nz * add; }
+        }
         for (const c of hit) {
             c.vy = (3.9 + power * 4.5) * share;
             c.knock((0.23 + power * 0.28) * share, (0.39 + power * 0.44) * share, power * share);

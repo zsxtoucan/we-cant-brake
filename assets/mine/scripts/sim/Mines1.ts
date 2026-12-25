@@ -79,13 +79,12 @@ export function oldMine(b: Builder) {
     b.pillar(262, 0, 1.4);
     b.close();
 
-    b.segment('短木橋與護網');
+    b.segment('短木橋');
     b.run(30, { wide: 20 });
     b.pile(14, 4);
     b.pile(22, -4, 3);
     b.sign(24, 8, Mark.SLOW);
     b.run(15, { wide: 8 });
-    b.net(45, 73);
     b.bridge(14, 7.4, { turn: 16 });
     b.bridge(14, 7.4, { turn: -16 });
     b.pile(60, -2.4, 1);
@@ -93,14 +92,12 @@ export function oldMine(b: Builder) {
     b.run(35, { turn: 35 });
     b.barrier(98, -9.5, 1.5);
     b.sign(106, -6, Mark.RIGHT);
-    b.net(120, 130);
     b.lanes(10, {}, { from: [2.6, 9.5], to: [2.6, 9.5], look: Look.BRIDGE, left: NONE, right: LOW }); // 左半邊斷掉，右邊是安全橋
     b.run(40, { turn: -20 });
     b.barrier(142, 0.5, 9.5); // 出了右邊的橋馬上要往左，再往右
     b.barrier(156, -9.5, 0);
     b.sign(166, -8, Mark.SLOW);
     b.run(15, { wide: 8 });
-    b.net(185, 215);
     b.bridge(30, 7.4, { sway: 0.08 });
     b.run(15, { wide: 20 });
     b.run(50, { turn: -30, wide: 22 });

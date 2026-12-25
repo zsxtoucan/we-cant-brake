@@ -10,7 +10,7 @@ import { DT } from '../../assets/mine/scripts/sim/Tuning';
 
 const WAY = process.env.TRIAL ? TRIAL : ROUTE;
 const [from, to = from] = (process.argv[2] ?? `1~${WAY.segments.length}`).split(/[~-]/).map(Number), players = Number(process.argv[3] ?? 4);
-const LIMIT = 300, TRACE = Number(process.env.TRACE ?? 0), HARD = [Fx.HANG, Fx.WRECK, Fx.BONK, Fx.BLAST, Fx.SWEPT, Fx.SPRING, Fx.ROLLED, Fx.WRONG, Fx.SHUT, Fx.SUNK, Fx.RESET];
+const LIMIT = 300, TRACE = Number(process.env.TRACE ?? 0), HARD = [Fx.HANG, Fx.PLUNGE, Fx.WRECK, Fx.BONK, Fx.BLAST, Fx.SWEPT, Fx.SPRING, Fx.ROLLED, Fx.WRONG, Fx.SHUT, Fx.SUNK, Fx.RESET];
 const range = (n: number) => Array.from({ length: n }, (_, i) => i), name = (f: Fx) => Fx[f];
 
 /** 從第 k 段開頭跑到 end：回傳花了幾秒、每種事各幾次、有沒有到。 */

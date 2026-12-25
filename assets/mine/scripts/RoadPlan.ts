@@ -34,7 +34,7 @@ export interface Chunk {
 interface Side { side: -1 | 1; rail: Rail; guard: boolean; more: boolean }
 
 /** 護欄柱子的間距、橋腳的間距與深度 */
-const SPAN = 4, LEG = 8, DEEP = 14;
+const SPAN = 4, LEG = 8, DEEP = 26;
 /** 沿路每幾公尺一格，記下附近的路面 */
 const CELL = 12;
 const SIGNS = { [Mark.RIGHT]: 'SignRight', [Mark.LEFT]: 'SignLeft', [Mark.SLOW]: 'SignSlow', [Mark.JUMP]: 'SignJump', [Mark.MERGE]: 'SignMerge' };
@@ -224,9 +224,10 @@ export class RoadPlan {
             if (at.r - at.l < 3) continue;
             const { work, zero } = pick(s), line = this.line(s, at.h, 0, zero);
             if (!b.sway && !pale) {
-                if (style.coat === Coat.STEEL) work.trestle(line, at.l, at.r, DEEP, work.floor.steel, [0.44, 0.5, 0.64]);
-                else if (theme.frame === Frame.VAULT) work.trestle(line, at.l, at.r, DEEP, work.floor.stone, [theme.stone[0] * 0.8, theme.stone[1] * 0.8, theme.stone[2] * 0.8]);
-                else work.trestle(line, at.l, at.r, theme.frame === Frame.POST ? 7 : DEEP);
+                const deep = theme.pool ? theme.pool.deep + 1.5 : DEEP; // 支架一路伸到谷底，看不到腳
+                if (style.coat === Coat.STEEL) work.trestle(line, at.l, at.r, deep, work.floor.steel, [0.44, 0.5, 0.64]);
+                else if (theme.frame === Frame.VAULT) work.trestle(line, at.l, at.r, deep, work.floor.stone, [theme.stone[0] * 0.8, theme.stone[1] * 0.8, theme.stone[2] * 0.8]);
+                else work.trestle(line, at.l, at.r, theme.frame === Frame.POST ? 7 : deep);
                 continue;
             }
             for (const d of [at.l + 0.12, at.r - 0.12]) work.bar(work.frame.paint, spot(line, d, -0.4), [spot(line, d)[0], spot(line, d)[1] + 17, spot(line, d)[2]], 0.09, 0.09, { up: line.f, col: [1, 0.91, 0.72], round: 0.03, caps: false }); // 會搖的橋、深淵裡的橋是吊著的

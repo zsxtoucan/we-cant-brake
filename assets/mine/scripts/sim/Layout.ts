@@ -70,7 +70,7 @@ export interface Giant { s0: number; s1: number; lead: number; speed: number; gr
 /** 踏板：壓著讓第 group 組線路的機器停下來、橋伸出來，或升起第 guard 座橋的護欄。 */
 export interface Plate { s: number; d: number; group: number; guard: number }
 
-/** 有護網的橋：掛著可以撐 time 秒，沒有人來拉就被網子彈回路上，車還在。 */
+/** 有護網的橋：掉下去可以撐 time 秒，沒有人來拉就被網子彈回路上，車還在。只有第一次學過橋、學短繩的地方才有。 */
 export interface Net { from: number; to: number; time: number }
 
 /** 短繩路段：開進 from 到 start 的停車區，就和前後的隊友兩台一組扣上繩子，start 的門只讓扣上的人過；過了 end 自動解開。wide 是停車區的寬度。 */
@@ -128,6 +128,10 @@ export interface Way {
 export interface Lane extends Way { from: [number, number]; to: [number, number] }
 
 const { NONE, SOFT, LOW } = Rail;
+/** 起跑線後面幾公尺兩側有護欄；路面切開時，一塊最短幾公尺 */
+const SAFE_START = 40, PIECE = 3;
+/** 走出洞口的地方：最後一座升降機到頂之後 */
+export const EXIT = 14270;
 /** 每一段的長度 m；最後 10 公尺前是存點 */
 export const SEGMENT = 300;
 
@@ -238,6 +242,41 @@ export class Builder implements Route {
         this.run(8, { ...w, h1: 1.6, look: Look.RAMP });
         this.gap(gap);
         this.run(land, { ...w, h0: -0.6 });
+    }
+
+    /**
+     * 路架在深谷上：一般路面兩側的護欄都拿掉，掉下去就沒了。只有這些地方留著：起跑線、終點、機關的工作區、崩落橋前的集合區、短繩的停車區、雙鑼門前、
+     * 會噴發、掉落、來回掃的機器旁邊，還有被輸送帶、水流往旁邊推的那一側。每一區都鋪完才呼叫；一塊路面只有一部分要留，就切成幾塊。
+     */
+    expose() {
+        type Zone = { from: number; to: number; side: number }; // side：-1 只留左邊、1 只留右邊、0 兩邊都留
+        const zones: Zone[] = [
+            { from: -1, to: SAFE_START, side: 0 },
+            { from: EXIT - 12, to: 1e9, side: 0 }, // 走出洞口之後底下是草地，不是深谷
+            { from: this.stops[this.stops.length - 1].s - 16, to: 1e9, side: 0 },
+            ...this.tasks.map((t) => ({ from: t.from - 20, to: Math.max(t.to, t.end) + 4, side: 0 })), // 開過去集合的那一段也算
+            ...this.falls.filter((f) => f.gather > 0).map((f) => ({ from: f.s0 - f.gather - 2, to: f.s0 + 1, side: 0 })),
+            ...this.leashes.map((q) => ({ from: q.from - 2, to: q.start + 1, side: 0 })),
+            ...this.gongs.map((g) => ({ from: g.s - g.long - 4, to: g.s + 2, side: 0 })),
+            ...this.blasts.filter((q) => q.kind !== Harm.ROLLER).map((q) => ({ from: q.s - q.long - 5, to: q.s + q.long + 7, side: 0 })), // 定時的機關：要閃已經夠忙了，不再疊上懸崖
+            ...this.sweepers.map((q) => ({ from: q.s - q.long - 4, to: q.s + q.long + 8, side: 0 })),
+            ...this.currents.filter((c) => c.kind === Flow.SPIN || c.side !== 0).map((c) => ({ from: c.s0 - 1, to: c.s1 + 6, side: c.kind === Flow.SPIN ? 0 : Math.sign(c.side) })),
+        ];
+        const kept = (a: number, b: number, side: number) => zones.some((z) => z.from < b - 0.01 && z.to > a + 0.01 && (z.side === 0 || z.side === side)), all = this.slabs.splice(0);
+        for (const b of all) {
+            const plain = (b.look === Look.DECK || b.look === Look.RAMP) && b.after < 0 && b.until < 0 && b.guard < 0 && b.power < 0 && !b.reach;
+            if (!plain || !b.left && !b.right) { this.slabs.push(b); continue; }
+            const cuts = [b.s0], movable = b.look === Look.DECK && !b.sway && b.fall < 0 && b.lean < 0;
+            if (movable) for (const s of zones.reduce<number[]>((o, z) => o.concat(z.from, z.to), []).sort((p, q) => p - q)) if (s > cuts[cuts.length - 1] + PIECE && s < b.s1 - PIECE) cuts.push(s);
+            cuts.push(b.s1);
+            const mix = (p: number, q: number, s: number) => p + (q - p) * (s - b.s0) / (b.s1 - b.s0);
+            let last: Slab | null = null;
+            for (let k = 1; k < cuts.length; k++) {
+                const [s0, s1] = [cuts[k - 1], cuts[k]], left = kept(s0, s1, -1) ? b.left : NONE, right = kept(s0, s1, 1) ? b.right : NONE;
+                if (last && last.left === left && last.right === right) Object.assign(last, { s1, l1: mix(b.l0, b.l1, s1), r1: mix(b.r0, b.r1, s1), h1: mix(b.h0, b.h1, s1) }); // 和前一塊一樣就不必切
+                else this.slabs.push(last = { ...b, s0, s1, l0: mix(b.l0, b.l1, s0), l1: mix(b.l0, b.l1, s1), r0: mix(b.r0, b.r1, s0), r1: mix(b.r0, b.r1, s1), h0: mix(b.h0, b.h1, s0), h1: mix(b.h0, b.h1, s1), left, right });
+            }
+        }
     }
 
     // ---------- 存點與牌子 ----------

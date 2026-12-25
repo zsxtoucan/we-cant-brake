@@ -24,8 +24,9 @@ export class Man {
     edgeX = 0; edgeY = 0; edgeZ = 0;
     outX = 0; outZ = 0;
     safeX = 0; safeY = 0; safeZ = 0;
-    /** 卡在路邊的夾角裡，踩不到地多久了 */
+    /** 卡在路邊的夾角裡，踩不到地多久了；沒有繩子連著，往深谷裡掉幾秒了 */
     stuck = 0;
+    plunge = 0;
     /** 掛著時，誰正在拉我（沒有是 -1）、拉上來多少 0～1 */
     puller = -1;
     pull = 0;
@@ -81,7 +82,8 @@ const SLOTS = [[TUNE.trainGap, 0], [TUNE.trainGap, -2.9], [TUNE.trainGap, 2.9], 
 
 /**
  * 救援、頭頂復活與回到自己的車的裁判，由 Match 每一步推進。
- * 掉出邊緣 → 抓繩 4 秒 → 隊友拉回來（車還在），或手滑、車掉下去；底下有護網的話，時間到了會被彈回路上，車還在。車沒了或嚴重翻車解體 → 彈到隊友的頭上，好幾個人就一直往上疊。
+ * 掉出邊緣 → 沒有繩子連著的直接掉進深谷，沒有人拉得到；用車鉤、短繩或安全繩和隊友連著的，掛在崖邊 4 秒等他拉回來（車還在），
+ * 拉不回來就手滑、車掉下去；底下有護網的話，時間到了會被彈回路上，車還在。車沒了或嚴重翻車解體 → 彈到隊友的頭上，好幾個人就一直往上疊。
  * 坐在頭上，命就綁在一起：駕駛翻車整疊跟著翻，駕駛掛在崖邊整疊一起等救援；他的車也沒了，才換到別人頭上，等的時間不重算。
  * 滿 8 秒：自己的空車從後面追上來、扣在車隊的尾巴，人跳進去。沒有地方放就先等，資格不會不見。
  * 沒有人能載就徒步，到存點圈、維修站或滿 8 秒領新車；全員都沒有車、也沒有人能救，才共同重生。
@@ -126,7 +128,7 @@ export class Rescue {
         m.safeX = c.x;
         m.safeY = c.y;
         m.safeZ = c.z;
-        m.stuck = 0;
+        m.stuck = m.plunge = 0;
     }
 
     /** 第 i 位正在拉誰；沒有是 -1。 */
@@ -186,7 +188,7 @@ export class Rescue {
      * but 是正要離開的那一位，不能選；ahead 是只挑開在前面的。隨機要大家算出來都一樣，所以用一路累積下來的次數去湊。
      */
     carrier(i: number, but = -1, ahead = false) {
-        const { carts, roster, team } = this.match, c = carts[i], part = this.stretch(c.at), from = (k: number) => roster.filter((j) => j !== i && j !== but && carts[j].role === Role.DRIVE && this.stretch(carts[j].at) === k && (!ahead || carts[j].at > c.at + NEAR / 3));
+        const { carts, roster, team } = this.match, c = carts[i], part = this.stretch(c.at), from = (k: number) => roster.filter((j) => j !== i && j !== but && this.drives(j) && this.stretch(carts[j].at) === k && (!ahead || carts[j].at > c.at + NEAR / 3));
         let list = from(part);
         if (!list.length && part === 1) list = from(0);
         const near = list.filter((j) => Math.abs(carts[j].at - c.at) < NEAR);
@@ -196,10 +198,20 @@ export class Rescue {
         return list.length ? list[(Math.imul(team.falls * 31 + c.thrown * 17 + c.respawns * 13 + i * 7 + 3, 2654435761) >>> 9) % list.length] : -1;
     }
 
+    /** 第 i 位正在開車，而且沒有往深谷裡掉。 */
+    private drives(i: number) {
+        return this.match.carts[i].role === Role.DRIVE && this.men[i].plunge === 0;
+    }
+
     /** 還有別人開著車，不管在哪裡。 */
     private driven(but: number) {
+        return this.match.roster.some((j) => j !== but && this.drives(j));
+    }
+
+    /** 沒有別人開著車，但馬上會有：連人帶車正飛回路上、被護網接住，或正被繩子拉上來。 */
+    private hope(but: number) {
         const { carts, roster } = this.match;
-        return roster.some((j) => j !== but && carts[j].role === Role.DRIVE);
+        return roster.some((j) => j !== but && carts[j].role !== Role.DRIVE && (this.men[j].keepsCart && this.men[j].flight !== NONE || carts[j].hasCart && this.men[j].hang > 0 && (this.men[j].puller >= 0 || !!this.net(j))));
     }
 
     /** 第 host 位的車沒了或人要走了：頭上的人各自換到別的隊友頭上，等的時間不重算。沒有人能載就徒步：落在 to，沒有給就從原地跳下來。 */
@@ -347,9 +359,15 @@ export class Rescue {
     private lift(i: number, host: number) {
         const { match } = this;
         this.abandon(i);
-        match.carts[i].hasCart = false;
-        this.men[i].cartless = 0;
+        this.wrecked(i);
         this.climb(i, host, 1.2, 9, 3);
+    }
+
+    /** 第 i 位的車沒了，從現在開始等新的。本來就沒有車的，等的時間不重算。 */
+    private wrecked(i: number) {
+        const c = this.match.carts[i];
+        if (c.hasCart) this.men[i].cartless = 0;
+        c.hasCart = false;
     }
 
     /** 離開自己的車之前：分開合車、解開前後的車鉤，頭上的人換到別人那裡。 */
@@ -370,14 +388,13 @@ export class Rescue {
         c.face(course.path.at(s).yaw);
     }
 
-    /** 掉出去又沒掛住的人，由安全繩帶到隊友頭上；同一段路沒有人能載就送回最後站穩的地方。沒有人在開車就回傳 false。 */
+    /** 掉進深谷的人，車沒了，由安全繩帶到隊友頭上；同一段路沒有人能載就送回最後站穩的地方。沒有人在開車就回傳 false。 */
     retrieve(i: number) {
         const { match } = this, host = this.carrier(i), { safeX: x, safeY: y, safeZ: z } = this.men[i];
         if (host >= 0) this.lift(i, host);
-        else if (this.driven(i)) {
+        else if (this.driven(i) || this.hope(i)) {
             this.abandon(i, { x, y, z });
-            match.carts[i].hasCart = false;
-            this.men[i].cartless = 0;
+            this.wrecked(i);
             this.fly(i, SHORE, 1.1, 4.5, false, { x, y, z });
         } else return false;
         match.fx(Fx.SLIP, i, host);
@@ -458,7 +475,8 @@ export class Rescue {
             else if (c.role === Role.HANG) { this.belay(i); this.dangle(i, dt); }
             else if (c.role === Role.RIDE) this.follow(i, dt);
             else if (c.grounded) this.stood(m, c);
-            else if (!paired && (this.falling(i) || this.wedged(i, dt))) this.tumble(i);
+            else if (m.plunge > 0) m.plunge += dt;
+            else if (!paired && (this.falling(i) || this.wedged(i, dt))) this.tumble(i, dt);
             if (c.role === Role.FOOT) {
                 this.recall(i, dt);
                 if (c.role === Role.FOOT && !c.hasCart) this.resupply(i, dt);
@@ -529,10 +547,14 @@ export class Rescue {
         return m.stuck > 0.8;
     }
 
-    /** 掉出去了：跟著崩落的路掉下去就回到橋頭重來，其他地方掛在崖邊等人拉。頭上的人都跟著。 */
-    private tumble(i: number) {
+    /** 掉出去了：跟著崩落的路掉下去就回到橋頭重來；有繩子連著、或底下有護網，就掛在崖邊；其他人直接掉進深谷，沒有人拉得到。頭上的人都跟著。 */
+    private tumble(i: number, dt: number) {
         const { match } = this, k = match.sunk(match.carts[i].at);
-        if (k < 0) { this.hang(i); return; }
+        if (k < 0) {
+            if (match.tie.on(i) || this.mate(i) >= 0 || this.net(i)) this.hang(i);
+            else this.plunge(i, dt);
+            return;
+        }
         const { x, y, z } = match.carts[i], lane = match.roster.indexOf(i) - (match.roster.length - 1) / 2;
         match.slides[k].fails++;
         match.team.falls++;
@@ -540,9 +562,31 @@ export class Rescue {
         match.fx(Fx.SUNK, i, -1, k, 0, x, y + 1, z, 0.4);
     }
 
+    /** 用車鉤連著第 i 位、正站在路上而且騰得出手的隊友，離得近的那一位；沒有是 -1。 */
+    private mate(i: number) {
+        const { hooks, carts } = this.match, c = carts[i], far = (j: number) => Math.hypot(carts[j].x - c.x, carts[j].z - c.z);
+        return [hooks.front(i), hooks.rear(i)].filter((j) => j >= 0 && carts[j].grounded && this.pulling(j) < 0 && far(j) < TUNE.rescueRange + 1.5).sort((a, b) => far(a) - far(b))[0] ?? -1;
+    }
+
+    /** 掉進深谷：車鉤鬆開，人和車一路往下掉。 */
+    private plunge(i: number, dt: number) {
+        const { match } = this, { hooks, team } = match, c = match.carts[i];
+        hooks.drop(i);
+        this.release(i);
+        c.swing = c.reach = 0;
+        this.men[i].plunge = dt;
+        team.falls++;
+        match.fx(Fx.PLUNGE, i, -1, 0, 0, c.x, c.y, c.z, -1);
+    }
+
+    /** 已經掉得夠深，該由安全繩帶回來了。 */
+    gone(i: number) {
+        return this.men[i].plunge > TUNE.plungeTime;
+    }
+
     /** 掛到最近的崖邊。 */
     private hang(i: number) {
-        const { match } = this, { course, hooks, carts } = match, c = carts[i], m = this.men[i], { vx, vy, vz } = c;
+        const { match } = this, { course, hooks } = match, c = match.carts[i], m = this.men[i], { vx, vy, vz } = c;
         const low = course.floor(c.at), top = Math.max(m.safeY, low) + 1.6, deep = top - Math.min(m.safeY, low) + 1.8, floor = (x: number, z: number) => course.ground(x, top, z, deep, c.at), turn = Math.PI / 8;
         let found = false;
         for (let r = 0.25; r < 6 && !found; r += 0.25) for (let k = 0; k < 16 && !found; k++) {
@@ -569,9 +613,9 @@ export class Rescue {
         c.mode = Mode.HELP;
         match.team.falls++;
         match.fx(Fx.HANG, i);
-        const far = (j: number) => Math.hypot(carts[j].x - c.x, carts[j].z - c.z), near = [hooks.front(i), hooks.rear(i)].filter((j) => j >= 0 && carts[j].grounded && this.pulling(j) < 0 && far(j) < TUNE.rescueRange + 1.5).sort((a, b) => far(a) - far(b))[0];
+        const near = this.mate(i);
         hooks.drop(i);
-        if (near !== undefined) this.hold(near, i); // 正好用車鉤連著：離得近的那一台直接變成拉人
+        if (near >= 0) this.hold(near, i); // 正好用車鉤連著：離得近的那一台直接變成拉人
         if (match.tie.on(i)) match.tie.drop(i, vx, vy, vz);
     }
 
@@ -656,7 +700,7 @@ export class Rescue {
         let best = Infinity, found = -1;
         for (const j of roster) {
             const q = carts[j];
-            if (j === i || q.role !== Role.DRIVE) continue;
+            if (j === i || !this.drives(j)) continue;
             const cost = Math.hypot(q.x - c.x, q.y - c.y, q.z - c.z) + this.riders(j).length * 6;
             if (cost < best) { best = cost; found = j; }
         }

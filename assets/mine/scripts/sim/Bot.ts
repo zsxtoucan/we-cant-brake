@@ -177,6 +177,8 @@ export class Bot {
     private gain = 0;
     private idle = 0;
     private hug = 0;
+    /** 這樣試過幾次還是沒有往前；第二次起放慢慢慢穿過去，才不會一直用同樣的角度撞上彈射水晶 */
+    private fails = 0;
     /** 正在衝向要撞垮的牆，還要衝幾秒 */
     private charge = 0;
     private lastAt = 0;
@@ -191,7 +193,7 @@ export class Bot {
     constructor(private readonly me: number, private readonly lane = 0, private readonly pace = 14.9, private readonly rash = false, private readonly practice = false) {}
 
     reset() {
-        this.revenge = this.jam = this.back = this.idle = this.hug = 0;
+        this.revenge = this.jam = this.back = this.idle = this.hug = this.fails = 0;
     }
 
     /** 剛才發生的事：被撥會想撥回去。 */
@@ -348,7 +350,7 @@ export class Bot {
         if (this.rash) { p(d, 30); out.brake = false; return; }
         const jump = (far: number) => line.cell.some((k, n) => guide.leap[k] && line.far[n] < far), leap = jump(18);
         let sprint = false;
-        limit = leap ? 15 : this.limit(guide, line, limit);
+        limit = leap ? 15 : Math.min(this.limit(guide, line, limit), this.fails > 1 ? 3.5 : 30);
         const slick = guide.ice[row] > 0, stop = slick ? 3.2 : 7, hold = (far: number) => { limit = Math.min(limit, Math.sqrt(2 * stop * Math.max(0, far))); waiting = true; };
         for (let k = 0; k < route.falls.length; k++) {
             const f = route.falls[k], ahead = f.s0 - at.s, { t } = match.slides[k];
@@ -387,8 +389,8 @@ export class Bot {
         this.jam = !waiting && Math.abs(at.s - this.lastAt) < 0.004 ? this.jam + dt : 0;
         this.lastAt = at.s;
         if (this.jam > 1.6) { this.jam = 0; this.back = 0.8; }
-        if (waiting || at.s > this.gain + 1 || at.s < this.gain - 9) { this.gain = at.s; this.idle = 0; }
-        else if ((this.idle += dt) > 5) { this.idle = 0; this.hug = 5; } // 例如天秤橋：旁邊那一塊翹得比較高，怎麼擠都上不去
+        if (waiting || at.s > this.gain + 1 || at.s < this.gain - 9) { this.gain = at.s; this.idle = this.fails = 0; }
+        else if ((this.idle += dt) > 5) { this.idle = 0; this.hug = 5; this.fails++; } // 例如天秤橋：旁邊那一塊翹得比較高，怎麼擠都上不去
     }
 
     /**

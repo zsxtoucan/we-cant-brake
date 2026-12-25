@@ -89,10 +89,10 @@ export class Path {
         out.y = leg.y + leg.grade * t;
         out.grade = leg.grade;
         const back = leg.ease - t, front = t - (leg.len - leg.ease2);
-        if (back > 0) {
+        if (back > 0 && leg.ease) { // 第一節之前、最後一節之後沒有可以銜接的坡，直直延伸
             out.y += leg.step * back * back / (4 * leg.ease);
             out.grade -= leg.step * back / (2 * leg.ease);
-        } else if (front > 0) {
+        } else if (front > 0 && leg.ease2) {
             out.y += leg.step2 * front * front / (4 * leg.ease2);
             out.grade += leg.step2 * front / (2 * leg.ease2);
         }

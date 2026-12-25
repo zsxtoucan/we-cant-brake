@@ -72,6 +72,8 @@ export enum Fx {
     PART,
     /** a 把 b 撥進銅鑼區，p 為左右方向，q 為已亮的兩盞燈位元。 */
     GONG,
+    /** a 沒有繩子連著，掉進深谷：沒有人拉得到，等一下由安全繩送到隊友頭上 */
+    PLUNGE,
 }
 
 export const RESET_ASKED = 0, RESET_PAIR = 1, RESET_FELL = 2, RESET_ALL = 3;

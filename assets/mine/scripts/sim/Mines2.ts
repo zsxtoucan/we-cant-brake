@@ -75,15 +75,12 @@ export function iceCave(b: Builder) {
     b.segment('冰橋拉人');
     b.run(25, { wide: 12 });
     b.sign(16, -5, Mark.SLOW);
-    b.net(25, 75);
     b.bridge(50, 7.6, { ice: 1, sway: 0.05 });
     b.wide = 14;
     b.run(16); // 橋和橋中間是不滑的平台，先過的人可以停在這裡拉人
-    b.net(91, 131);
     b.bridge(40, 7.2, { ice: 1, turn: 22 });
     b.pile(112, 2.2, 1);
     b.run(16);
-    b.net(147, 187);
     b.bridge(40, 7.2, { ice: 1, turn: -24, sway: 0.06 });
     b.run(20, { wide: 18 });
     b.run(43, { turn: 48, wide: 16 });
@@ -95,12 +92,10 @@ export function iceCave(b: Builder) {
     b.segment('漂浮冰塊');
     b.run(30, { wide: 14 });
     b.sign(20, 6, Mark.SLOW);
-    b.net(30, 105);
     b.floes(6, 12, 9.8, 3, 5.6, { ice: 0.6 });
     b.run(19.9);
     b.stop(107);
     b.pillar(115, 0, 1.3);
-    b.net(124, 186);
     b.floes(5, 12, 9, 3.4, 5.2, { ice: 0.6 });
     b.run(24.25, { wide: 18 });
     ice(40, { turn: -55, wide: 16 });
@@ -355,7 +350,6 @@ export function factory(b: Builder) {
     b.segment('反向輸送帶');
     b.run(30, { turn: 25, wide: 12 });
     b.sign(24, -5, Mark.SLOW);
-    b.net(30, 70);
     b.bridge(40, 8.4); // 橋面往回送：停下來就會被送回去
     b.belt(30, 40, -4.2, 4.2, -6);
     b.pile(44, -2.6, 1);

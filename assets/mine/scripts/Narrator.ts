@@ -31,6 +31,7 @@ export function narrate(game: Audience, { type, a, b, p, q }: GameEvent) {
         case Fx.BONK: note(`撞上路障　${kmh(q)} km/h`); break;
         case Fx.WRECK: note(`車子解體　當時 ${kmh(q)} km/h`); break;
         case Fx.HANG: note(`掛在崖邊　${name(a)}`); break;
+        case Fx.PLUNGE: note(`掉進深谷　${name(a)}`); break;
         case Fx.YANK: note(`繩子一扯　${p.toFixed(1)} m/s`); break;
         case Fx.SAVED: case Fx.FISHED: note(`救援　${name(a)} ${type === Fx.SAVED ? '拉起' : '撈起'} ${name(b)}　剩 ${q.toFixed(1)} 秒`); break;
         case Fx.NET: note(`護網　${name(a)} 彈回路上`); break;

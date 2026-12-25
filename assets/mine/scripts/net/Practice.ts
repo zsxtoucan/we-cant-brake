@@ -115,9 +115,10 @@ export class Practice implements Session {
             this.show();
             this.rest = Rest.NONE;
         }
-        else if (n === 4) this.drill([at(GAP - 10, -3), at(GAP + 1.5, -3)], GAP - 22, ({ crew, course }) => { // 隊友衝出斷口掛在崖邊：開過去拉他
-            const p = course.path.place(GAP - 1, -3, 0);
-            Object.assign(crew.men[1], { safeX: p.x, safeY: p.y, safeZ: p.z });
+        else if (n === 4) this.drill([at(GAP - 7, -3), at(GAP - 2.8, -3)], GAP - 22, ({ hooks, carts: [, mate], spots: [, { fx, fz }] }) => { // 車鉤連著的隊友衝出斷口：你把他拉住
+            hooks.attach(0, 1);
+            mate.vx = fx * 13;
+            mate.vz = fz * 13;
         });
         else if (n - 5 < JOBS.length) this.approach(ROUTE.tasks.find((t) => t.job === JOBS[n - 5])!.from - BEFORE);
         else this.approach(ROUTE.falls[0].s0 - ROUTE.falls[0].gather - BEFORE);

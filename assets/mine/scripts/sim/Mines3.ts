@@ -34,12 +34,10 @@ export function waterway(b: Builder) {
     b.segment('浮橋');
     b.run(30, { wide: 14 });
     b.sign(22, -5, Mark.SLOW);
-    b.net(30, 124);
     b.floes(7, 13, 9.8, 2.8, 5, { sway: 0.05 });
     b.run(16.55);
     b.stop(125);
     b.pillar(133, 0, 1.4);
-    b.net(140, 198);
     for (let i = 0; i < 4; i++) { // 左右兩排各漂各的
         const phase = i * 0.31 % 1, floe = { look: Look.FLOE, left: NONE, right: NONE, reach: 1.4, time: 4.4 };
         b.lanes(14, {}, { from: [-9, -1.5], to: [-9, -1.5], phase, ...floe }, { from: [1.5, 9], to: [1.5, 9], phase: (phase + 0.5) % 1, ...floe });
@@ -150,7 +148,6 @@ export function abyss(b: Builder) {
     b.rails(NONE);
     b.run(24, { wide: 9 });
     b.sign(14, -3.6, Mark.SLOW);
-    b.net(24, 82);
     b.bridge(24, 6.6, { turn: 48 });
     b.bridge(14, 6.6);
     b.pile(56, -2.2, 1);
@@ -158,7 +155,6 @@ export function abyss(b: Builder) {
     b.wide = 13;
     b.run(12);
     b.stop(87);
-    b.net(94, 140);
     b.bridge(26, 6.2, { turn: 34 });
     b.pile(108, 2, 1);
     b.bridge(20, 6.2, { turn: -78 });
@@ -201,13 +197,11 @@ export function abyss(b: Builder) {
     b.segment('天秤橋');
     b.run(30, { wide: 16 });
     b.sign(20, 0, Mark.MERGE);
-    b.net(30, 90);
     b.bridge(60, 10, { lean: b.scales++ }); // 大家擠在同一邊，橋就往那邊翻：要有人走左、有人走右
     b.pillar(48, 0, 1.1);
     b.pillar(72, 0, 1.1);
     b.run(20);
     b.barrier(100, -8, 1);
-    b.net(110, 170);
     b.bridge(60, 9.4, { turn: 24, lean: b.scales++ });
     b.barrier(126, -4.7, -0.2);
     b.barrier(142, 0.2, 4.7);
@@ -248,20 +242,17 @@ export function abyss(b: Builder) {
     b.segment('搖晃吊橋群');
     b.rails(NONE);
     b.run(24, { wide: 17 });
-    b.net(24, 74);
     b.lanes(50, {}, { from: [-8.4, -1.8], to: [-8.4, -1.8], look: Look.BRIDGE, sway: 0.1 }, { from: [1.8, 8.4], to: [1.8, 8.4], look: Look.BRIDGE, sway: -0.1 });
     b.pile(40, -3.2, 1);
     b.pile(56, 3.2, 1);
     b.pile(62, -6.8, 1);
     b.wide = 14;
     b.run(14);
-    b.net(88, 132);
     b.bridge(44, 7, { turn: 22, sway: 0.11 });
     b.pile(104, 2.4, 1);
     b.pile(118, -2.4, 1);
     b.run(14, { wide: 17 });
     b.stop(138);
-    b.net(146, 196);
     b.lanes(50, { turn: -26 }, { from: [-8.4, -1.8], to: [-8.4, -1.8], look: Look.BRIDGE, sway: -0.11 }, { from: [1.8, 8.4], to: [1.8, 8.4], look: Look.BRIDGE, sway: 0.11 });
     b.pile(164, 6.8, 1);
     b.pile(172, -3.4, 1);
