@@ -1,0 +1,42 @@
+{
+  "ver": "1.0.27",
+  "importer": "image",
+  "imported": true,
+  "uuid": "847b29b0-d27f-4b5b-a49a-ae3f1a0bdd86",
+  "files": [
+    ".json",
+    ".png"
+  ],
+  "subMetas": {
+    "6c48a": {
+      "importer": "texture",
+      "uuid": "847b29b0-d27f-4b5b-a49a-ae3f1a0bdd86@6c48a",
+      "displayName": "Ripple",
+      "id": "6c48a",
+      "name": "texture",
+      "userData": {
+        "wrapModeS": "repeat",
+        "wrapModeT": "repeat",
+        "minfilter": "linear",
+        "magfilter": "linear",
+        "mipfilter": "linear",
+        "anisotropy": 8,
+        "isUuid": true,
+        "imageUuidOrDatabaseUri": "847b29b0-d27f-4b5b-a49a-ae3f1a0bdd86",
+        "visible": false
+      },
+      "ver": "1.0.22",
+      "imported": true,
+      "files": [
+        ".json"
+      ],
+      "subMetas": {}
+    }
+  },
+  "userData": {
+    "type": "texture",
+    "fixAlphaTransparencyArtifacts": false,
+    "hasAlpha": false,
+    "redirect": "847b29b0-d27f-4b5b-a49a-ae3f1a0bdd86@6c48a"
+  }
+}

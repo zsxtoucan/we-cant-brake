@@ -1,15 +1,16 @@
 import { _decorator, Component, EventTouch, Graphics, input, Input, Label, screen, UITransform, Vec2 } from 'cc';
 import { DuoMatch } from './DuoMatch';
 import { offFocusLost, onFocusLost } from './FocusLost';
-import { DIAL_R, DIAL_X, DIAL_Y, GREEN, MINT, ORANGE, paintArrow, paintRing, paintRound, paintStick, PLUM, setText } from './HudPaint';
+import { CORAL, DIAL_R, DIAL_X, DIAL_Y, GREEN, MINT, ORANGE, paintArrow, paintRing, paintRound, paintStick, PLUM, setText } from './HudPaint';
 import { platform } from './Platform';
 import { clamp, Role } from './sim/Cart';
+import { Job as Kind } from './sim/Layout';
 import type { Option } from './sim/Rescue';
 import { TUNE } from './sim/Tuning';
 const { ccclass, property } = _decorator;
 
 /** 一根手指在做什麼：按下時決定，放開之前不會變 */
-enum Job { STICK, LOOK, BRAKE, LEFT, RIGHT, ACT, CENTER }
+enum Job { STICK, LOOK, BRAKE, LEFT, RIGHT, ACT, CENTER, TURBO }
 interface Finger { job: Job; x: number; y: number }
 interface Spot { job: Job; x: number; y: number; r: number }
 
@@ -25,7 +26,7 @@ const ACTS: Record<Option['kind'], string> = { rescue: '拉他', board: '上車'
 const at = new Vec2();
 
 /**
- * 觸控操作：左邊拖曳是搖桿、右邊滑動轉鏡頭，右下角的速度表按住是煞車，旁邊是撥人與情境按鈕。
+ * 觸控操作：左邊拖曳是搖桿、右邊滑動轉鏡頭，右下角的速度表按住是煞車，正上方的大按鈕按住是超載（放手就停），旁邊是撥人與情境按鈕。
  * 只在用手指操作時出現；按下的動作和鍵盤走同一條路，規則與連線不必知道是哪一種。
  */
 @ccclass('TouchPad')
@@ -42,6 +43,8 @@ export class TouchPad extends Component {
     act: Label = null!;
     @property({ type: Label, tooltip: '鏡頭轉到旁邊時才出現' })
     center: Label = null!;
+    @property({ type: Label, tooltip: '按住超載' })
+    turbo: Label = null!;
 
     private readonly fingers = new Map<number, Finger>();
     /** 搖桿底座的位置 */
@@ -124,6 +127,7 @@ export class TouchPad extends Component {
         pad.x = pad.y = 0;
         pad.brake = this.has(Job.BRAKE);
         pad.hold = this.has(Job.ACT);
+        pad.turbo = this.has(Job.TURBO);
         for (const f of this.fingers.values()) {
             if (f.job !== Job.STICK) continue;
             let dx = f.x - this.baseX, dy = f.y - this.baseY;
@@ -144,7 +148,7 @@ export class TouchPad extends Component {
         this.width = t.width;
         this.height = t.height;
         g.clear();
-        for (const label of [this.left, this.right, this.act, this.center]) label.node.active = false;
+        for (const label of [this.left, this.right, this.act, this.center, this.turbo]) label.node.active = false;
         this.spots = [];
         if (!live) {
             if (this.fingers.size) this.letGo();
@@ -159,8 +163,8 @@ export class TouchPad extends Component {
         const steering = this.has(Job.STICK), bx = steering ? this.baseX : REST - w / 2, by = steering ? this.baseY : REST - h / 2, { pad } = match;
         paintStick(g, bx, by, REACH, steering ? pad.x * REACH : 0, steering ? pad.y * REACH : 0, steering);
 
-        const button = (job: Job, label: Label, angle: number, scale: number, color = PLUM) => {
-            const a = angle * Math.PI / 180, far = away + (scale - 1) * r, s: Spot = { job, x: x + Math.cos(a) * far, y: y + Math.sin(a) * far, r: r * scale };
+        const button = (job: Job, label: Label, angle: number, scale: number, color = PLUM, out = 0) => {
+            const a = angle * Math.PI / 180, far = away + (scale - 1) * r + out, s: Spot = { job, x: x + Math.cos(a) * far, y: y + Math.sin(a) * far, r: r * scale };
             this.spots.push(s);
             paintRound(g, s.x, s.y, s.r, color, this.has(job));
             label.node.active = true;
@@ -170,17 +174,20 @@ export class TouchPad extends Component {
         this.spots.push({ job: Job.BRAKE, x, y, r: DIAL_R * 0.86 }); // 外觀就是速度表，由 DuoHud 畫
         if (cart.role === Role.DRIVE && !work.calm(cart)) { // 一起操作機關的地方不能撥人
             const aim = ready >= 1 && !rules.pair(i) && rules.aim(i) >= 0;
-            for (const [job, label, angle, side] of [[Job.LEFT, this.left, 172, -1], [Job.RIGHT, this.right, 125, 1]] as const) {
+            for (const [job, label, angle, side] of [[Job.LEFT, this.left, 180, -1], [Job.RIGHT, this.right, 143, 1]] as const) {
                 const s = button(job, label, angle, aim ? beat : 1, aim ? ORANGE : PLUM);
                 paintArrow(g, s.x, s.y + s.r * 0.3, s.r * 0.36, side);
                 paintRing(g, s.x, s.y, s.r + 5, ready, ready >= 1 ? MINT : ORANGE);
                 label.node.setPosition(s.x, s.y - s.r * 0.36);
             }
+            const { heat, surge, stall } = cart, over = surge > 0 || stall > 0, s = button(Job.TURBO, this.turbo, 101, surge > 0 ? 1.25 * beat : 1.25, over ? CORAL : this.has(Job.TURBO) ? ORANGE : PLUM);
+            setText(this.turbo, surge > 0 ? '過熱！' : stall > 0 ? '熄火' : '超載');
+            if (heat > 0.02) paintRing(g, s.x, s.y, s.r + 5, heat, heat > 0.7 ? CORAL : ORANGE);
         }
-        const option = rules.crew.option(i), grip = work.carrying ? work.pulls(i) : work.busy(i), now = grip ? !cart.grip : !!option && option.kind !== 'jump' && option.kind !== 'call';
+        const option = rules.crew.option(i), grip = work.carrying ? work.pulls(i) : work.busy(i), now = grip ? !cart.grip : option?.kind === 'rescue' || option?.kind === 'board' || option?.kind === 'scoop', hold = work.task?.job === Kind.SCOUT ? '報路' : work.task?.job === Kind.RELAY ? '按住' : '拉緊';
         if (grip || option || this.has(Job.ACT)) {
-            if (grip || option) setText(this.act, grip ? '拉緊' : ACTS[option!.kind]);
-            button(Job.ACT, this.act, grip ? 128 : 80, (grip ? 1.5 : 1.16) * (now ? beat : 1), now ? ORANGE : grip ? GREEN : PLUM); // 拉繩要一直按著，按鈕大一點，也離煞車遠一點
+            if (grip || option) setText(this.act, grip ? hold : ACTS[option!.kind]);
+            button(Job.ACT, this.act, grip ? 128 : 126, (grip ? 1.5 : 1.16) * (now ? beat : 1), now ? ORANGE : grip ? GREEN : PLUM, grip ? 0 : r * 1.75); // 拉繩要一直按著，按鈕大一點，也離煞車遠一點；其他時候在外圈
         }
         if (match.stage.chases[0].askew) {
             const s: Spot = { job: Job.CENTER, x: w / 2 - 62, y: y + away + r * 2.9, r: r * 0.76 };

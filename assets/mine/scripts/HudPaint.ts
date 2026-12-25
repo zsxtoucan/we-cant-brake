@@ -3,7 +3,10 @@ import { Color, Graphics, Label, Node, UITransform } from 'cc';
 /** 介面共用的色票與畫法：弧形速度表、文字底框、速度線。 */
 export const PANEL = new Color(57, 41, 83, 200), EMPTY = new Color(57, 41, 83, 150), CORAL = new Color(250, 85, 79), WHITE = new Color(255, 255, 255), CREAM = new Color(255, 245, 205), MINT = new Color(101, 246, 181), ORANGE = new Color(255, 179, 52), PLUM = new Color(104, 82, 146), GREEN = new Color(38, 150, 104, 235), DIM = new Color(255, 245, 205, 70);
 /** 每個座位的車色；名牌、進度與房間名單用同一組顏色認人 */
-export const CHIPS = [0xff6f1f, 0x4c86ee, 0x58b947, 0x9b5de5, 0xff6fa3, 0xf3ead9].map((c) => new Color(c >> 16, c >> 8 & 255, c & 255));
+const list = (...codes: number[]) => codes.map((c) => new Color(c >> 16, c >> 8 & 255, c & 255));
+export const CHIPS = list(0xff6f1f, 0x4c86ee, 0x58b947, 0x9b5de5, 0xff6fa3, 0xf3ead9);
+/** 每個礦區的代表色，順序和路線的 areas 相同 */
+export const AREAS = list(0xf0b24a, 0xc68bff, 0x9fe6ff, 0x5fd6a6, 0xb9c6e2, 0xff7a45, 0x7f92ff, 0xe88f7c);
 const SEGMENTS = 11, INNER = 78, OUTER = 100, FROM = 205, TO = -5, paint = new Color();
 /** 用手指操作時速度表同時是煞車鍵：中心離右下角的距離、包含刻度的半徑。畫的人（DuoHud）和按的人（TouchPad）要用同一組 */
 export const DIAL_X = 126, DIAL_Y = 128, DIAL_R = 116;
@@ -31,7 +34,7 @@ export function setSize(label: Label, size: number) {
     label.updateRenderData(true);
 }
 
-/** 弧形速度表：由黃漸變到珊瑚紅，會翻車的那幾格底色先標紅。core 是中間圓盤的顏色。 */
+/** 弧形速度表：由黃漸變到珊瑚紅；red 以上（超過平常的極速）底色先標紅。core 是中間圓盤的顏色。 */
 export function paintDial(g: Graphics, cx: number, cy: number, ratio: number, red: number, core = PANEL) {
     g.fillColor = core;
     g.circle(cx, cy, INNER - 6);
@@ -48,9 +51,27 @@ export function paintDial(g: Graphics, cx: number, cy: number, ratio: number, re
     }
 }
 
-/** 接近極速時，畫面邊緣出現往中心收的白色速度線。x0～x1 是這個視角的左右邊界。 */
-export function paintSpeedLines(g: Graphics, x0: number, x1: number, height: number, ratio: number) {
-    const k = (ratio - 0.8) / 0.2;
+/** 超載的熱度 0～1：補在速度表下方的缺口，由左往右燒過去。 */
+export function paintHeat(g: Graphics, cx: number, cy: number, heat: number, color: Color) {
+    const from = 218 * Math.PI / 180, to = 322 * Math.PI / 180, r = (INNER + OUTER) / 2;
+    const arc = (a: number, b: number, c: Color) => { g.strokeColor = c; g.arc(cx, cy, r, a, b, true); g.stroke(); };
+    g.lineWidth = 16;
+    arc(from, to, EMPTY);
+    if (heat > 0.02) arc(from, from + (to - from) * Math.min(1, heat), color);
+}
+
+/** 畫面底部的紅光：有東西從後面追上來。k 是多近 0～1。 */
+export function paintDread(g: Graphics, x0: number, x1: number, height: number, k: number) {
+    for (let i = 0; i < 6; i++) {
+        paint.set(250, 85, 79, 150 * k * (1 - i / 6) ** 1.6);
+        g.fillColor = paint;
+        g.rect(x0, -height / 2 + i * 15, x1 - x0, 15);
+        g.fill();
+    }
+}
+
+/** 跑得比自己的引擎快（下坡、尾流、超載）時，畫面邊緣出現往中心收的白色速度線。x0～x1 是這個視角的左右邊界，k 是強度 0～1。 */
+export function paintSpeedLines(g: Graphics, x0: number, x1: number, height: number, k: number) {
     if (k <= 0) return;
     const w = (x1 - x0) / 2, h = height / 2, cx = (x0 + x1) / 2;
     paint.set(255, 255, 255, 95 * Math.min(1, k));

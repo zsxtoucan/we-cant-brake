@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { matchMaker } from '@colyseus/core';
 import * as sdk from '@colyseus/sdk';
 import { IDLE, Role } from '../../assets/mine/scripts/sim/Cart';
+import { Cruise } from '../../assets/mine/scripts/sim/Match';
 import { ROUTE } from '../../assets/mine/scripts/sim/Route';
 import { HERE, packInputs, Phase, PROTOCOL, RoomInfo, Wire } from '../../assets/mine/scripts/net/Protocol';
 import { HubSdk } from '../../assets/mine/scripts/net/HubSdk';
@@ -257,6 +258,29 @@ const CASES: Record<string, () => Promise<string | void>> = {
         done();
     },
 
+    async 自動滑行由房主決定() {
+        const { a, b, done } = await pair(false), pace = (pc: Pc) => pc.link.predictor!.match.pace.cruise;
+        b.link.cruise(Cruise.OFF);
+        for (const cruise of [3, -1, 0.5, '1', null]) a.raw.send('cruise', { cruise });
+        a.raw.send('cruise');
+        await wait(100);
+        check('只有房主能選，而且只能選那三種', a.info.cruise === Cruise.TRIAL);
+        a.link.cruise(Cruise.ALL);
+        await until('大家都看到', () => [a, b].every((pc) => pc.info.cruise === Cruise.ALL));
+        await launch([a, b]);
+        await until('兩邊的規則一起換', () => [a, b].every((pc) => pace(pc) === Cruise.ALL));
+        a.link.cruise(Cruise.OFF);
+        await wait(100);
+        check('開始之後不能改', a.info.cruise === Cruise.ALL && [a, b].every((pc) => pace(pc) === Cruise.ALL));
+        const cart = (pc: Pc) => pc.link.predictor!.match.carts[0];
+        a.drive.y = 1;
+        await until('開出起點的停車區', () => !cart(a).at || !a.link.predictor!.match.parking(cart(a).at + 1), 8000);
+        a.drive.y = 0;
+        await wait(1200);
+        check('放開之後還是一直往前滑', [a, b].every((pc) => cart(pc).speed > 4));
+        done();
+    },
+
     async 斷線自動重連() {
         const { a, b, done } = await pair(true), start = b.link.predictor!.view.carts[1].z;
         a.drive.y = b.drive.y = 1;
@@ -506,7 +530,7 @@ const CASES: Record<string, () => Promise<string | void>> = {
         for (const i of match.roster) match.carts[i].checkpoint = match.last;
         await until('過關', () => a.info.phase === Phase.FINISHED && b.info.phase === Phase.FINISHED);
         const { result } = a.info;
-        check('成績', result && result.time > 0 && result.men.length === 6 && result.men[1]?.name === '小熊' && !result.men[2]);
+        check('成績', result && result.time > 0 && result.chain >= 0 && result.men.length === 6 && result.men[1]?.name === '小熊' && result.men[1].far >= 0 && !result.men[2]);
         await launch([a, b]);
         check('新的一輪', !a.info.result && match.shared === 0);
         await until('兩邊都從頭開始', () => [a, b].every((p) => p.link.predictor!.match.shared === 0));

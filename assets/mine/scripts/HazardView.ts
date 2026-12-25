@@ -1,0 +1,262 @@
+import { _decorator, Component, Material, MeshRenderer, Node } from 'cc';
+import { Carpenter } from './Carpenter';
+import { door } from './Mason';
+import { Stock } from './MeshKit';
+import { Actor, Nearby, Rig, stand, Step } from './Nearby';
+import { Role } from './sim/Cart';
+import { Block, Prop } from './sim/Course';
+import { Arm, Blast, Current, Flow, Harm } from './sim/Layout';
+import type { Match } from './sim/Match';
+import { TUNE } from './sim/Tuning';
+const { ccclass, property } = _decorator;
+
+/** 危險發作前幾秒，地上的警示開始往外長 */
+const LEAD = 1.1;
+/** 壓碎機、冰柱平常掛多高；冰柱與落石掉下來的加速度、落石從多高掉 */
+const PRESS = 5.6, HUNG = 8.2, TIP = 2.7, FALLING = 30, DROP = 14;
+/** 鐵球的吊索多長 */
+const ROPE = 9;
+/** 門打開要多少時間：線路剛通電到規則認為打開，正好滑到底 */
+const OPEN = 0.5;
+/** 整條車道的危險（蒸氣、滾輪）比這個長；兩側用光條表示能不能走 */
+const LANE = 8;
+const DEG = 180 / Math.PI;
+const smooth = (t: number) => { const k = Math.max(0, Math.min(1, t)); return k * k * (3 - 2 * k); };
+
+/**
+ * 路上會動的危險與機關：採礦機、吊球、水車、壓碎機、冰柱、落石、岩漿與蒸氣、滾輪車道、轉盤、巨型礦車、感應門、閘門與踏板。
+ * 全部照規則的狀態擺，不判定任何事。不動的部分（架子、警示框、噴口）由 RoadPlan 和路一起搭。
+ */
+@ccclass('HazardView')
+export class HazardView extends Component {
+    @property({ type: [Material], tooltip: '順序和 Carpenter 的 Coat 相同' })
+    materials: Material[] = [];
+    @property({ type: Node, tooltip: '現成模型的樣板，和 RoadView 共用' })
+    templates: Node = null!;
+    @property({ type: Material, tooltip: '燈：注意' })
+    waiting: Material = null!;
+    @property({ type: Material, tooltip: '燈：安全、已經打開' })
+    good: Material = null!;
+    @property({ type: Material, tooltip: '燈：危險' })
+    danger: Material = null!;
+
+    private match: Match = null!;
+    private near: Nearby | null = null;
+    private clock = 0;
+    private late = 0;
+
+    /** 換一場。 */
+    open(match: Match) {
+        this.match = match;
+        this.near ??= new Nearby(this.list(), new Stock(this.templates), this.materials, this.node);
+    }
+
+    /** viewers 是每個畫面看著的里程；late 是畫面比規則晚幾秒，會動的東西才能和補間過的車對齊。 */
+    present(viewers: number[], late: number, dt: number) {
+        this.clock += dt;
+        this.late = late;
+        this.near!.present(viewers, dt);
+    }
+
+    onDestroy() {
+        this.near?.clear();
+    }
+
+    private list(): Actor[] {
+        const { route } = this.match, at = (s: number, far: number, make: Actor['make']): Actor => ({ s0: s - far, s1: s + far, make });
+        return [
+            ...route.blasts.map((q) => at(q.s, q.long, (rig) => this.blast(rig, q))),
+            ...route.sweepers.map((q, k) => at(q.s, 2, (rig) => this.sweeper(rig, k))),
+            ...route.currents.filter((q) => q.kind === Flow.SPIN).map((q) => ({ s0: q.s0, s1: q.s1, make: (rig: Rig) => this.disc(rig, q) })),
+            ...route.plates.map((q, k) => at(q.s, 2, (rig) => this.plate(rig, k))),
+            ...route.duos.map((q, k) => at(q.s, 3, (rig) => this.sensor(rig, k))),
+            ...route.giants.map((q, k) => ({ s0: q.s0, s1: q.s1, make: (rig: Rig) => this.giant(rig, k) })),
+            ...route.blocks.filter((b) => b.look === Prop.FLAP || b.look === Prop.SHUTTER).map((b) => at(b.s, 2, (rig) => this.gate(rig, b))),
+        ];
+    }
+
+    private paint(node: Node, m: Material) {
+        const view = node.getComponent(MeshRenderer)!;
+        if (view.sharedMaterials[0] !== m) view.setSharedMaterial(m, 0);
+    }
+
+    // ---------- 定時的危險 ----------
+
+    private *blast(rig: Rig, q: Blast): Generator<void, Step> {
+        const { path } = this.match.course, { wide, long, kind, period, live } = q, rest = period - live;
+        if (long > LANE) return yield* this.lane(rig, q);
+        stand(rig.node, path, q.s, q.d, 0, true);
+        const mark = rig.add('Warn', rig.node, 0, 0.02, 0), jets = kind === Harm.LAVA || kind === Harm.STEAM, n = Math.max(1, Math.round(wide / 1.25));
+        const parts = jets ? Array.from({ length: n }, (_, i) => rig.add(kind === Harm.LAVA ? 'Jet' : 'Steam', rig.node, wide * ((i + 0.5) / n * 2 - 1), 0, 0)) : [rig.add(kind === Harm.CRUSHER ? 'Crusher' : kind === Harm.ICICLE ? 'IceSpikes' : 'Boulder')], [body] = parts;
+        if (kind === Harm.ICICLE) for (const [x, k] of [[-wide * 0.5, 0.8], [wide * 0.5, 0.86]]) parts.push(rig.add('IceSpikes', rig.node, x, 0, k > 0.82 ? 0.4 : -0.4));
+        yield;
+        let high = PRESS;
+        return (dt) => {
+            const { match, clock } = this, t = match.blast(q, -this.late), off = t <= -period, near = off ? 0 : t < 0 ? smooth(1 + t / LEAD) : 1, since = t < 0 ? t + rest : t + period; // since：上一次結束到現在幾秒
+            mark.active = near > 0.02;
+            if (mark.active) mark.setScale(wide * 2 * near, 1, long * 2 * near);
+            if (jets) parts.forEach((jet, i) => {
+                const wave = 0.86 + 0.14 * Math.sin(clock * 23 + i * 2.1), up = off ? 0 : t < 0 ? (t > -LEAD ? 0.12 + 0.1 * Math.sin(clock * 31 + i) : 0) : Math.min(1, t / 0.12, (live - t) / 0.22 + 0.05);
+                jet.active = up > 0.01;
+                jet.setScale(0.7 + 0.5 * up, 4.8 * up * wave, 0.7 + 0.5 * up);
+                jet.setRotationFromEuler(0, i * 77 + Math.floor(clock * 12) * 47, 0);
+            });
+            else if (kind === Harm.CRUSHER) {
+                const drop = off ? 0 : t >= 0 ? 1 : t > -0.13 ? (1 + t / 0.13) ** 2 : 1 - smooth(since / 0.9), goal = PRESS * (1 - drop); // 發作的那一刻剛好壓到地面
+                high = off ? Math.min(PRESS, high + dt * 7) : goal;
+                body.setPosition(!off && t < -0.13 && t > -0.8 ? Math.sin(clock * 80) * 0.05 : 0, high, 0);
+                body.setScale(wide * 0.94, 1, long);
+            } else if (kind === Harm.ICICLE) {
+                const time = Math.sqrt(2 * (HUNG - TIP) / FALLING), falling = t < 0 && t > -time, grown = t < 0 && !falling ? smooth(since / 0.8) : 1, gone = t >= 0 ? 1 - smooth(t / 0.25) : 1, y = t >= 0 ? TIP * gone * 0.6 : falling ? HUNG - 0.5 * FALLING * (t + time) ** 2 : HUNG;
+                parts.forEach((ice, i) => {
+                    ice.active = grown * gone > 0.03;
+                    ice.setPosition((i ? (i > 1 ? 0.5 : -0.5) * wide : 0) + (!falling && t < 0 && t > -time - 0.7 ? Math.sin(clock * 70 + i) * 0.06 : 0), y, i ? (i > 1 ? 0.4 : -0.4) : 0);
+                    ice.setScale(1.1 + (1 - gone) * 0.5, grown * gone, 1.1 + (1 - gone) * 0.5);
+                });
+            } else {
+                const time = Math.sqrt(2 * DROP / FALLING), gone = t >= 0 ? 1 - smooth((t - 0.12) / 0.3) : 1;
+                body.active = t > -time && gone > 0.03;
+                body.setPosition(0, t < 0 ? 1.1 + DROP - 0.5 * FALLING * (t + time) ** 2 : 1.1 * gone, 0);
+                body.setScale(wide * 1.05 * gone, 2.2 * gone, long * 1.15 * gone);
+                body.setRotationFromEuler(t * 160, q.s * 40, t * 90);
+            }
+        };
+    }
+
+    /** 一整條車道的危險：兩側的光條綠色可以走，快換的時候閃，紅色就別進去。 */
+    private *lane(rig: Rig, q: Blast): Generator<void, Step> {
+        const { path } = this.match.course, { wide, long, kind, live } = q, hot = kind === Harm.STEAM, n = Math.round(long / (hot ? 2.3 : 1.5)), rows: { node: Node; yaw: number; low: number }[] = [], bars: Node[] = [];
+        for (let i = 0; i < n; i++) {
+            const ds = long * ((i + 0.5) / n * 2 - 1), node = rig.add(hot ? 'Steam' : 'Roller');
+            stand(node, path, q.s + ds, q.d + (hot ? (i % 2 ? 1 : -1) * wide * 0.45 : 0));
+            rows.push({ node, yaw: -path.at(q.s + ds).yaw * DEG, low: node.position.y });
+            if (i % 4 === 3) yield;
+        }
+        for (let s = -long; s < long; s += 4) for (const side of [-1, 1]) {
+            const bar = rig.add('Bar');
+            stand(bar, path, q.s + s + 2, q.d + side * (wide - 0.12), 0.03, true);
+            bar.setScale(0.22, 1, 3.7);
+            bars.push(bar);
+        }
+        return () => {
+            const { match, clock } = this, t = match.blast(q, -this.late), on = t >= 0, soon = on ? live - t : -t, lit = soon < 1 && Math.sin(clock * 20) > 0 ? this.waiting : on ? this.danger : this.good, up = on ? Math.min(1, t / 0.2, (live - t) / 0.3 + 0.05) : t > -0.8 ? 0.12 : 0;
+            for (const bar of bars) this.paint(bar, lit);
+            rows.forEach(({ node, yaw, low }, i) => {
+                if (hot) {
+                    node.active = up > 0.01;
+                    node.setScale(1.3 + 0.5 * up, 3.4 * up * (0.85 + 0.15 * Math.sin(clock * 19 + i * 1.7)), 1.3 + 0.5 * up);
+                    return;
+                }
+                const { x, z } = node.position;
+                node.setPosition(x, low + 0.04 - 0.24 * (1 - up), z); // 不轉的時候沉在地板下
+                node.setScale(wide * 0.95, 1, 1);
+                node.setRotationFromEuler(on ? clock * 620 % 360 : 0, yaw, 0);
+            });
+        };
+    }
+
+    // ---------- 來回掃的機器 ----------
+
+    private *sweeper(rig: Rig, k: number): Generator<void, Step> {
+        const q = this.match.route.sweepers[k], { path } = this.match.course, digger = q.look === Arm.DIGGER, body = rig.add(digger ? 'Sweeper' : q.look === Arm.BALL ? 'WreckBall' : 'WaterWheel'), drills = digger ? ['DrillL', 'DrillR'].map((n) => body.getChildByName(n)!) : [], lamp = digger ? body.getChildByName('Lamp')! : null;
+        let turn = 0;
+        yield;
+        return (dt) => {
+            const { match, clock } = this, { d } = match.sweeper(k, -this.late), rate = 1 - match.gangs[q.group].stop, stopped = rate < 0.1;
+            if (q.look === Arm.BALL) { // 吊在高處的鐵球：支點不動，左右擺
+                const angle = Math.asin(Math.max(-0.9, Math.min(0.9, d / ROPE)));
+                stand(rig.node, path, q.s, d, 1.62 + ROPE * (1 - Math.cos(angle)));
+                body.setRotationFromEuler(0, 0, angle * DEG);
+                return;
+            }
+            if (!digger) {
+                stand(rig.node, path, q.s, d, 2.3);
+                body.setRotationFromEuler(0, 0, -d / 2.38 * DEG);
+                return;
+            }
+            stand(rig.node, path, q.s, d, Math.sin(clock * 47 + k) * 0.012 * rate);
+            turn += rate * dt * 620;
+            drills.forEach((drill, i) => drill.setRotationFromEuler(turn, i ? 0 : 180, 0));
+            const size = stopped ? 1 : 0.8 + 0.5 * Math.max(0, Math.sin(clock * 11));
+            lamp!.setScale(size, 1, size);
+            this.paint(lamp!, stopped ? this.good : this.waiting);
+        };
+    }
+
+    // ---------- 地上的東西 ----------
+
+    /** 轉盤：和規則同一個時鐘，角度每台電腦都一樣。 */
+    private *disc(rig: Rig, { s0, s1, l, r, side }: Current): Generator<void, Step> {
+        const { match } = this, s = (s0 + s1) / 2, size = Math.min(s1 - s0, r - l) / 2, wet = match.route.areas.filter((a) => a.s <= s).length === 4;
+        stand(rig.node, match.course.path, s, (l + r) / 2, 0.03, true);
+        const disc = rig.add(wet ? 'Swirl' : 'SpinDisc');
+        disc.setScale(size, 1, size);
+        return () => disc.setRotationFromEuler(0, -(this.match.mine.clock - this.late) * side * DEG % 360, 0);
+    }
+
+    private *plate(rig: Rig, k: number): Generator<void, Step> {
+        const { s, d, guard } = this.match.route.plates[k];
+        stand(rig.node, this.match.course.path, s, d, 0, true);
+        rig.add('PlateBase');
+        const cap = rig.add('PlateCap');
+        let deep = 0;
+        return (dt) => {
+            const { match } = this, down = guard >= 0 && match.mine.raised >> guard & 1 || match.roster.some((i) => { const c = match.carts[i], at = match.spots[i]; return c.role === Role.DRIVE && c.grounded && Math.hypot(at.s - s, at.d - d) < TUNE.plateRadius; });
+            deep += ((down ? 1 : 0) - deep) * (1 - Math.exp(-14 * dt));
+            cap.setPosition(0, -0.11 * deep, 0);
+        };
+    }
+
+    /** 雙人感應帶：第一個人衝過去亮一半，第二個人也衝過去就全綠、前面的門打開。 */
+    private *sensor(rig: Rig, k: number): Generator<void, Step> {
+        const { match } = this, { s, group } = match.route.duos[k], { path } = match.course, slab = match.route.slabs.find((b) => s >= b.s0 && s < b.s1)!, l = slab.l0 + 0.6, r = slab.r0 - 0.6, strips = [0, 1].map((i) => rig.add('Bar', rig.node, (l + r) / 2 + (r - l) * (i ? 0.25 : -0.25), 0.03, 0)), bulbs = [l, r].map((x) => rig.add('Bulb', rig.node, x, 2.45, 0));
+        stand(rig.node, path, s + TUNE.duoLong / 2, 0, 0, true);
+        for (const strip of strips) strip.setScale((r - l) / 2 - 0.3, 1, TUNE.duoLong);
+        return () => {
+            const { first } = this.match.pairings[k], open = this.match.gangs[group].halt > 0, wink = Math.sin(this.clock * 14) > 0;
+            [strips, bulbs].forEach((pair) => pair.forEach((node, i) => this.paint(node, open || first && !i ? this.good : first && wink ? this.danger : this.waiting)));
+        };
+    }
+
+    /** 失控的巨型礦車，從後面滾過來。 */
+    private *giant(rig: Rig, k: number): Generator<void, Step> {
+        const body = rig.group(), wheels: Node[] = [];
+        rig.add('GiantCart', body);
+        yield;
+        for (const x of [-2.7, 2.7]) for (const z of [-1.7, 1.7]) wheels.push(rig.add('GiantWheel', body, x, 1.2, z));
+        return () => {
+            const { match, clock } = this, s = match.giant(k);
+            body.active = s >= 0;
+            if (s < 0) return;
+            stand(body, match.course.path, s, Math.sin(clock * 2.3) * 0.25, Math.abs(Math.sin(clock * 9)) * 0.12, true);
+            const { x, y } = body.eulerAngles;
+            body.setRotationFromEuler(x + Math.sin(clock * 7) * 1.2, y, Math.sin(clock * 5.3) * 2);
+            for (const w of wheels) w.setRotationFromEuler(-s / 1.2 * DEG % 360, 0, 0);
+        };
+    }
+
+    /** 會打開的門：撞得開的閘門往前甩開，其他的往兩側滑開。 */
+    private *gate(rig: Rig, b: Block): Generator<void, Step> {
+        const flap = b.look === Prop.FLAP, half = b.wide;
+        stand(rig.node, this.match.course.path, b.s, b.d);
+        const leaves: Node[] = [];
+        for (const side of [-1, 1]) {
+            const hinge = rig.group(rig.node, side * half, 0, 0), work = new Carpenter(9500 + side);
+            hinge.setRotationFromEuler(0, side < 0 ? 0 : 180, 0);
+            door(work, half - 0.04, b.tall, b.tall > 3);
+            yield* rig.build(work, hinge);
+            leaves.push(hinge);
+        }
+        let shown = -1;
+        return (dt) => {
+            const { match } = this, goal = b.power >= 0 ? Math.min(1, match.gangs[b.power].stop / OPEN) : match.course.begun[b.fall] ? 1 : 0;
+            shown = shown < 0 ? goal : b.power >= 0 ? goal : shown + Math.max(-dt / 0.6, Math.min(dt / 0.25, goal - shown));
+            const k = smooth(shown);
+            leaves.forEach((leaf, i) => {
+                const side = i ? 1 : -1;
+                if (flap) leaf.setRotationFromEuler(0, (i ? 180 : 0) - side * k * 100, 0);
+                else leaf.setPosition(side * half * (1 + 0.94 * k), 0, 0);
+            });
+        };
+    }
+}

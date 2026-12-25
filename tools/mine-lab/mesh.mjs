@@ -181,6 +181,42 @@ export const BOLT = hex(0x8794ad), STEEL = hex(0x6f7f9e), RIM = hex(0xb4c6da), D
 /** 大螺栓：扁圓頭，朝本地 +Y。 */
 export const bolt = (m, at, rot, r = 0.05, xf = ID) => m.lathe('Steel', [[r * 1.12, 0], [r * 1.12, r * 0.25], [r * 0.8, r * 0.62], [0, r * 0.72]], { at, rot, xf, seg: 12, col: BOLT, soft: true });
 export const beam = (m, size, o) => m.box('Wood', size, { col: BEAM, edge: lift(BEAM, 0.55), wood: wood(), c: 0.07, seg: 2, ...o });
+/** 把二十面體的每一面切成四片，重複 depth 次；回傳單位球上的點與三角形。 */
+function ico(depth) {
+    const t = (1 + Math.sqrt(5)) / 2; let v = [[-1, t, 0], [1, t, 0], [-1, -t, 0], [1, -t, 0], [0, -1, t], [0, 1, t], [0, -1, -t], [0, 1, -t], [t, 0, -1], [t, 0, 1], [-t, 0, -1], [-t, 0, 1]].map(norm);
+    let f = [[0, 11, 5], [0, 5, 1], [0, 1, 7], [0, 7, 10], [0, 10, 11], [1, 5, 9], [5, 11, 4], [11, 10, 2], [10, 7, 6], [7, 1, 8], [3, 9, 4], [3, 4, 2], [3, 2, 6], [3, 6, 8], [3, 8, 9], [4, 9, 5], [2, 4, 11], [6, 2, 10], [8, 6, 7], [9, 8, 1]];
+    for (let d = 0; d < depth; d++) { const memo = new Map(), mid = (a, b) => { const k = a < b ? a + '_' + b : b + '_' + a; if (!memo.has(k)) { memo.set(k, v.length); v.push(norm(add(v[a], v[b]))); } return memo.get(k); }; f = f.flatMap(([a, b, c]) => { const x = mid(a, b), y = mid(b, c), z = mid(c, a); return [[a, x, z], [b, y, x], [c, z, y], [x, y, z]]; }); }
+    return { v, f };
+}
+let sphere;
+/**
+ * 岩石：一顆球被十幾個平面削過，稜線修圓。每一面各給一個深淺，形成大塊亮暗；頂端偏向 cap 的顏色。
+ * 回傳 [細的, 粗的]：粗的面數剩四分之一，法線與顏色沿用細的那顆，每盞礦燈都要重畫一次岩壁，所以遊戲場景用粗的。
+ */
+export function boulder(name, s0, { shade, mid, cap }) {
+    sphere ??= { ...ico(4), coarse: ico(3).f };
+    const { v: DIR, f: FACE, coarse } = sphere;
+    seed = s0;
+    const cuts = Array.from({ length: 22 }, (_, i) => { const y = i < 14 ? range(-0.28, 0.34) : range(0.45, 0.95) * (i % 3 ? 1 : -1), a = i * 2.399963 + range(-0.4, 0.4), q = Math.sqrt(1 - y * y); return { n: [Math.cos(a) * q, y, Math.sin(a) * q], h: range(0.66, 0.94), t: rnd() }; });
+    const P = [], C = [];
+    for (const d of DIR) {
+        const R = cuts.map((c) => { const k = dot(d, c.n); return k > 0.05 ? c.h / k : 9; }), lo = Math.min(...R), K = 0.022; let w = 0, t = 0, r = 0;
+        R.forEach((v, i) => { const e = Math.exp(-(v - lo) / K); w += e; r += v * e; t += cuts[i].t * Math.exp(-(v - lo) / 0.012); });
+        const sharp = R.reduce((q, v) => q + Math.exp(-(v - lo) / 0.012), 0), p = mul(d, Math.min(1.12, r / w - 0.03 * (w - 1))), k = t / sharp;
+        P.push(p); C.push(lerp3(lerp3(shade, mid, smooth(0.05, 0.9, k)), cap, smooth(0.45, 0.95, p[1]) * 0.55 + (k > 0.8 ? 0.18 : 0)));
+    }
+    const N = P.map(() => [0, 0, 0]);
+    for (const t of FACE) { const n = cross(sub(P[t[1]], P[t[0]]), sub(P[t[2]], P[t[0]])); t.forEach((i) => { N[i] = add(N[i], n); }); }
+    const skin = (m, tris, count) => {
+        const g = m.group('Rock'), put = (i, u) => m.vert(g, ID, P[i], norm(N[i]), [u * 3, P[i][1] * 1.2], C[i]), turn = (i) => Math.atan2(P[i][2], P[i][0]) / Math.PI, ids = P.slice(0, count).map((_, i) => put(i, turn(i)));
+        for (const t of tris) { // 貼圖接縫跨過的面，另一側的點要多轉一圈
+            const u = t.map(turn), seam = Math.max(...u) - Math.min(...u) >= 3 / Math.PI;
+            m.tri(g, ...t.map((i, k) => (seam && u[k] < 0 ? put(i, u[k] + 2) : ids[i])));
+        }
+        return m;
+    };
+    return [skin(new Mesh(name), FACE, P.length), skin(new Mesh(name + '_Low'), coarse, 642)];
+}
 /** 礦工帽，原點在帽圈；yaw 是頭燈轉到哪個方向（0 = 正前方，正值往右轉）。 */
 export const helmet = (name, R, H, col, k, yaw) => {
     const h = new Mesh(name), hi = lift(col, 0.35), lampAt = new Xf([0, 0, 0], [0, -yaw, 0]);

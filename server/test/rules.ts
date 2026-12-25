@@ -1,3 +1,8 @@
+import { gateNote, Words } from '../../assets/mine/scripts/GateNote';
+import { Cards, TIPS } from '../../assets/mine/scripts/Guide';
+import { areaAt, chaser, gathering, lookAhead, plateNote, segmentAt } from '../../assets/mine/scripts/Lookout';
+import { narrate } from '../../assets/mine/scripts/Narrator';
+import { DRILLS, Practice } from '../../assets/mine/scripts/net/Practice';
 import { Bot } from '../../assets/mine/scripts/sim/Bot';
 import { Drive, IDLE, Role } from '../../assets/mine/scripts/sim/Cart';
 import { Prop } from '../../assets/mine/scripts/sim/Course';
@@ -9,7 +14,7 @@ import { DT, TUNE } from '../../assets/mine/scripts/sim/Tuning';
 import { Phase } from '../../assets/mine/scripts/sim/Work';
 import { dice } from './world';
 
-// 2～6 人的規則測試，不經過網路：node build/rules.mjs [只跑名稱含這個字的，前面加 ! 是不跑]
+// 2～6 人的規則測試，不經過網路：node build/rules.mjs [只跑名稱含這些字的，用逗號隔開；前面加 ! 是不跑]
 
 function check(what: string, ok: unknown) {
     if (!ok) throw new Error(what);
@@ -655,6 +660,90 @@ const CASES: Record<string, () => string | void> = {
         return `不同路段最近也有 ${near.toFixed(0)} 公尺`;
     },
 
+    被撞飛的距離和連撞都有算() {
+        const g = new Stage(4), { match } = g, q = ROUTE.sweepers[0];
+        g.put([q.s, 0], [q.s - 30, -3], [q.s - 30, 3], [q.s - 38, 0]);
+        g.until('被採礦機掃飛', () => g.count(Fx.SWEPT) > 0, 12, () => ({ brake: true }));
+        g.run(3, () => ({ brake: true }));
+        const { farthest, flight } = match.carts[0];
+        check(`飛了 ${farthest.toFixed(1)} 公尺`, farthest > 2 && farthest < 60 && flight <= farthest);
+        const f = new Stage(4), { team } = f.match;
+        f.put([FLAT + 24, 0], [FLAT + 16, 0], [FLAT + 8, 0], [FLAT, 0]);
+        range(4).forEach((i) => f.speed(i, i ? 6 + i * 3.4 : 0));
+        f.run(3, () => ({}));
+        check(`三台接連追撞：${team.crashes} 次、最長 ${team.chain} 連撞`, team.chain >= 2 && team.chain <= team.crashes);
+        f.run(3, () => ({ brake: true }));
+        check('停下來就重新算', team.streak === 0 || team.hot === 0);
+    },
+
+    ...Object.fromEntries(DRILLS.map((name, n) => [`練習：${name}`, () => {
+        const took: string[] = [];
+        for (const players of range(SEATS - 1).map((k) => k + 2)) {
+            const p = new Practice(), { match } = p, bot = new Bot(0, 0, 12), seen = new Set<Fx>();
+            p.start(players, 0);
+            const run = (seconds: number, hand: () => Partial<Drive>, until?: () => unknown) => {
+                for (let t = 0; t < seconds; t += DT) {
+                    if (until?.()) return t;
+                    p.frame(0, DT, () => ({ ...IDLE, yaw: match.spots[0].yaw, ...hand() }));
+                    for (const { event } of p.take()) { seen.add(event.type); bot.hear(event); }
+                }
+                if (until) throw new Error(`${players} 個人，${seconds} 秒內沒有完成：${match.roster.map((i) => `${i}:${Role[match.carts[i].role]}@${match.carts[i].at.toFixed(0)}/${match.spots[i].d.toFixed(1)}`).join(' ')} 機關 ${match.mine.done} ${Phase[match.work.state.phase]}`);
+                return seconds;
+            };
+            run(1, () => ({}));
+            p.exercise(n);
+            const { carts, spots, course, mine: { done } } = match;
+            for (const i of match.roster) check(`${players} 個人：第 ${i} 位沒有擺在路上`, course.top(spots[i].s, spots[i].d) !== null || n === 4 && i === 1); // 救援練習的隊友本來就在斷口外
+            for (const i of match.roster) for (const j of match.roster) check(`${players} 個人：${i} 和 ${j} 疊在一起`, i <= j || Math.hypot(carts[i].x - carts[j].x, carts[i].z - carts[j].z) > 2.4);
+            const at = carts.map((c) => c.at);
+            run(0.7, () => ({}));
+            check(`${players} 個人：還沒動就跑掉或被撞`, n === 4 || match.roster.every((i) => Math.abs(carts[i].at - at[i]) < 1 && carts[i].grounded));
+            const act = (kind: string) => (match.crew.option(0)?.kind === kind ? { act: true, hold: true } : {});
+            took.push((n === 0 ? run(2, () => (match.aim(0) >= 0 ? { punch: 1 } : {}), () => seen.has(Fx.HIT))
+                : n === 1 ? run(5, () => ({ y: 1 }), () => seen.has(Fx.CRASH) || seen.has(Fx.JOIN))
+                : n === 2 ? run(5, () => ({ x: 1, y: 0.2 }), () => match.pair(0))
+                : n === 3 ? run(8, () => ({ y: 1, ...act('board') }), () => seen.has(Fx.BOARD))
+                : n === 4 ? run(12, () => (match.crew.option(0)?.kind === 'rescue' || match.crew.men[1].puller === 0 ? { brake: true, ...act('rescue') } : { y: carts[0].speed < 5 ? 1 : 0 }), () => seen.has(Fx.SAVED))
+                : n === DRILLS.length - 1 ? run(60, () => bot.think(match, DT), () => match.roster.every((i) => spots[i].s > ROUTE.falls[0].s1))
+                : run(150, () => bot.think(match, DT), () => match.mine.done > done)).toFixed(0));
+        }
+        return `2～6 人各花 ${took.join('、')} 秒`;
+    }])),
+
+    介面文字全程都對() {
+        const words: Words = { act: '按住空白鍵', sides: ' A／D ', point: '按住空白鍵加 A W D ' }, names = ['小倉鼠', '小鴨', '小雞', '青蛙', '企鵝', '水豚'], all = new Map<string, Set<string>>(), cards = new Cards();
+        const add = (kind: string, text: string | undefined, most: number) => {
+            if (text === undefined) return;
+            check(`${kind}的文字不對：「${text}」`, text.trim() && !/undefined|NaN|null|\[object|Infinity|  |， |還要 0/.test(text));
+            check(`${kind}太長（${text.length} 個字）：「${text}」`, text.length <= most);
+            all.set(kind, (all.get(kind) ?? new Set()).add(text.replace(/\d+/g, '0')));
+        };
+        const h = new Stage(4), { match: m } = h, titles = new Set<string>(), told = { rules: m, names, mine: [0], online: true, lastEvent: '', say: (text: string) => { if (text) add('事件', text, 26); } };
+        let tick = 0;
+        // 每 0.1 秒把每個人看到的每一句話都檢查一遍
+        h.until('走到終點', () => {
+            for (const e of m.events) for (const me of m.roster) { told.mine = [me]; narrate(told, e); }
+            const s = m.carts[0].at, card = cards.step(m, s, DT, false);
+            if (card) { titles.add(card.title); add('大字卡', card.title, 16); add('大字卡說明', card.text || '－', 32); }
+            if (tick++ % 6 === 0) for (const i of m.roster) {
+                const note = gateNote(m, i, names, words);
+                if (note) { add('機關', note.text, 30); check('進度與人數對不上', note.duties.length === m.roster.length && note.progress >= -1 && note.progress <= 1.001); }
+                add('前方', lookAhead(m, i)?.text, 28);
+                add('追趕', chaser(m, i)?.name, 8);
+                add('踏板', plateNote(m, i) || undefined, 28);
+                const door = gathering(m, i);
+                check('集合的人不對', !door || door.away.every((j) => m.roster.includes(j)) && door.left >= 0 && door.left <= TUNE.dashCount);
+                check('段落或礦區不對', segmentAt(m, m.carts[i].at).name && ROUTE.areas[areaAt(m, m.carts[i].at)]);
+            }
+            return m.shared === m.last;
+        }, 5400, (i) => h.think(i));
+        check('每一段都有提醒，也沒有多寫', ROUTE.segments.every((q) => TIPS[q.name]) && Object.keys(TIPS).length === ROUTE.segments.length);
+        const missed = [...ROUTE.areas.map((q) => q.name), '一半', '公里'].filter((word) => ![...titles].some((t) => t.includes(word)));
+        check(`沒出現的大字卡：${missed.join('、')}`, !missed.length);
+        if (process.env.SHOW) for (const [kind, list] of all) console.log(`【${kind}】\n  ${[...list].join('\n  ')}`);
+        return [...all].map(([kind, list]) => `${kind} ${list.size} 種`).join('、');
+    },
+
     快照完整還原() {
         const g = new Stage(5), a = new Match(ROUTE), b = new Match(ROUTE), rnd = dice(7);
         const one = new Float32Array(a.size), two = new Float32Array(a.size);
@@ -676,7 +765,7 @@ const CASES: Record<string, () => string | void> = {
 const [only] = process.argv.slice(2), began = performance.now();
 let failed = 0;
 for (const [name, work] of Object.entries(CASES)) {
-    if (only && name.includes(only.replace('!', '')) === only.startsWith('!')) continue;
+    if (only && only.replace('!', '').split(',').some((word) => name.includes(word)) === only.startsWith('!')) continue;
     try {
         const note = work();
         console.log(`✓ ${name}${note ? `：${note}` : ''}`);

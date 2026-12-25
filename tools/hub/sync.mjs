@@ -38,7 +38,7 @@ const CARD = (n) => `      <article class="card" style="--i:${n}" data-kicker="�
         </div>
         <div class="card-body">
           <h2 class="sr-only">煞不住啦！</h2>
-          <p class="desc">2～6 個人各開一台煞不太住的礦車。互撞、合車、拉隊友上來，再一起開橋、搭渡台，衝到 3.6 公里外的終點。電腦和平板都能玩。</p>
+          <p class="desc">2～6 個人各開一台煞不太住的礦車。互撞、合車、拉隊友上來，再一起開橋、搭渡台，闖過八個礦區、14.4 公里，衝到終點。走到一半可以下次再接著玩，電腦和平板都能玩。</p>
           <div class="card-foot"><a class="play" href="/no-brakes/">開始遊戲 <span class="arrow" aria-hidden="true">→</span></a></div>
         </div>
       </article>

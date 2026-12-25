@@ -5,6 +5,8 @@ import { TUNE } from './sim/Tuning';
 const { ccclass, property } = _decorator;
 
 const WHEEL_X = 0.88, WHEEL_Z = 0.74, WHEEL_RADIUS = 0.38, STAND = 0.25, WAIST = 0.45, DEG = 180 / Math.PI;
+/** 翻滾軸心離地多高；轉彎時車身往外側歪幾度（每 m/s² 的側向加速度、最多）；快側翻時內側輪抬到幾度 */
+const PIVOT = 0.8, ROLL = 0.22, ROLL_MOST = 2.6, LIFT = 21;
 /** 身體底部離地高度：坐在車裡或車尾、沒有車而被繩子吊著 */
 export const SEAT_Y = 0.8, HANG_Y = 0.45;
 
@@ -85,6 +87,10 @@ export class CartVisual extends Component {
     private pitch = 0;
     private bank = 0;
     private rise = 0;
+    /** 往左歪幾度；最後一次轉彎時往哪一側翻 */
+    private tilt = 0;
+    private outward = 1;
+    private rolling = false;
     private wheelTurn = 0;
     private clock = 0;
     private seenRespawn = 0;
@@ -106,7 +112,7 @@ export class CartVisual extends Component {
         const cart = this.cart?.state;
         if (cart) {
             if (!this.cart!.managed) cart.steer(dt); // 沒有裁判的場景，車頭由這裡轉
-            if (this.seenRespawn !== cart.respawns) { this.seenRespawn = cart.respawns; this.pitch = this.bank = this.rise = 0; this.lastVelocity.set(Vec3.ZERO); }
+            if (this.seenRespawn !== cart.respawns) { this.seenRespawn = cart.respawns; this.pitch = this.bank = this.rise = this.tilt = 0; this.lastVelocity.set(Vec3.ZERO); }
             if (this.shell) {
                 this.shell.active = cart.hasCart;
                 for (const f of this.feet) f.active = !cart.hasCart;
@@ -147,7 +153,15 @@ export class CartVisual extends Component {
         Quat.fromEuler(this.rotation, this.pitch * DEG, -this.heading * DEG, this.bank * DEG);
         this.node.setRotation(this.rotation);
 
-        const u = cart.flip > 0 ? 1 - cart.flip / TUNE.flipTime : 0;
+        // 轉彎時車身往外側歪；快側翻時以外側輪為軸把內側輪抬起來，真的翻了就從那個角度繼續滾一圈
+        const { flip, lean: turn, risk, tip } = cart, u = flip > 0 ? 1 - flip / TUNE.flipTime : 0;
+        if (flip <= 0 && Math.abs(turn) > 1) this.outward = Math.sign(turn);
+        if (flip <= 0 && this.rolling) this.tilt = 0; // 滾完一圈，四個輪子著地
+        this.rolling = flip > 0;
+        const edge = tip > 0 ? 1 : math.clamp01(risk / TUNE.flipRisk), aim = Math.sign(turn) * Math.min(ROLL_MOST, Math.abs(turn) * ROLL) * (1 - edge) + this.outward * LIFT * edge;
+        this.tilt += ((flip > 0 ? this.outward * LIFT : aim) - this.tilt) * (1 - Math.exp(-(edge > 0 ? 18 : 9) * dt));
+        const a = Math.abs(this.tilt) / DEG, out = Math.sign(this.tilt) * (1 - u), shake = cart.surge > 0 ? 1.5 : cart.turbo ? 0.4 + cart.heat * 0.7 : 0;
+        const x = -out * (WHEEL_X * (1 - Math.cos(a)) + PIVOT * Math.sin(a)), up = (WHEEL_X * Math.sin(a) - PIVOT * (1 - Math.cos(a))) * (1 - u) + Math.abs(Math.sin(this.clock * 61)) * 0.022 * shake;
         // 被撞飛：先往飛出去的方向側傾；撞得夠重就原地轉一圈，被撥開只甩一下車尾
         let spin = 0, lean = 0, nose = 0;
         if (cart.bounced > 0) {
@@ -156,8 +170,8 @@ export class CartVisual extends Component {
             nose = front * 16 * wave;
             spin = cart.bouncePower >= 0.7 ? -360 * (1 - (1 - t) ** 2) : -side * 32 * wave;
         }
-        this.tumble.setPosition(0, 0.8 + 1.78 * Math.sin(Math.PI * u) + Math.abs(lean) * 0.008, 0);
-        this.tumble.setRotationFromEuler(-360 * u + nose, spin, lean);
+        this.tumble.setPosition(x, PIVOT + up + 1.78 * Math.sin(Math.PI * u) + Math.abs(lean) * 0.008, 0);
+        this.tumble.setRotationFromEuler(nose, spin, lean + this.tilt + this.outward * (360 - LIFT) * u + Math.sin(this.clock * 47) * 0.8 * shake);
     }
 
     /** 徒步：小短腿一步一跳；剛被甩出去時在空中翻一圈。 */

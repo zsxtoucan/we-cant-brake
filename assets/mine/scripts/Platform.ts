@@ -1,8 +1,11 @@
-import { game, native, sys } from 'cc';
+import { game, KeyCode, native, sys } from 'cc';
 import { HubSdk } from './net/HubSdk';
 import type { RoomSdk, SeatKey } from './net/RoomLink';
 
-const NAME = 'no-brakes.name', SEAT = 'no-brakes.seat';
+const NAME = 'no-brakes.name', SEAT = 'no-brakes.seat', TURBO = 'no-brakes.turbo', TRIP = 'no-brakes.trip';
+/** 超載可以換成的按鍵：沒有別的用途的英文字母，和這幾個標點 */
+const MARKS: Record<number, string> = { [KeyCode.COMMA]: ',', [KeyCode.PERIOD]: '.', [KeyCode.SEMICOLON]: ';', [KeyCode.QUOTE]: "'" };
+const keyName = (k: number) => MARKS[k] ?? (k >= KeyCode.KEY_A && k <= KeyCode.KEY_Z && 'WASDRHCQFZX'.indexOf(String.fromCharCode(k)) < 0 ? String.fromCharCode(k) : '');
 /** 全螢幕在 Safari 還是舊名字 */
 interface OldRoot { webkitRequestFullscreen?: () => void }
 interface OldDocument { webkitFullscreenElement?: Element | null; webkitExitFullscreen?: () => void }
@@ -44,8 +47,11 @@ if (sys.isBrowser) {
     addEventListener('keydown', (e) => { if (e.target === game.canvas) touch = false; }, true);
 }
 
+let turbo = Number(device(TURBO));
+if (!keyName(turbo)) turbo = KeyCode.KEY_E;
+
 /**
- * 平台介面：觸控與全螢幕、暱稱與座位憑證的儲存、伺服器與大廳的位址、邀請連結、剪貼簿。
+ * 平台介面：觸控與全螢幕、暱稱、按鍵、冒險進度與座位憑證的儲存、伺服器與大廳的位址、邀請連結、剪貼簿。
  * 規則與連線都不直接碰瀏覽器；之後做 Windows 與 Steam 版只需要改這個檔案。
  */
 export const platform = {
@@ -76,6 +82,21 @@ export const platform = {
 
     get name() { return device(NAME); },
     set name(value: string) { device(NAME, value); },
+
+    /** 超載用哪一個鍵，以及它叫什麼。 */
+    get turboKey(): KeyCode { return turbo; },
+    get turboName() { return keyName(turbo); },
+    /** 換超載鍵；這個鍵有別的用途時不換，回傳 false。 */
+    bindTurbo(key: KeyCode) {
+        if (!keyName(key)) return false;
+        turbo = key;
+        device(TURBO, `${key}`);
+        return true;
+    },
+
+    /** 冒險走到哪裡，下次可以接著玩；內容由 Lobby 決定。 */
+    get trip() { return device(TRIP); },
+    set trip(value: string) { device(TRIP, value); },
 
     /** 房間伺服器和遊戲在同一個網址；從編輯器預覽或用安裝版時連到本機。本機測試可以用 ?server= 指定別台。 */
     get server() {

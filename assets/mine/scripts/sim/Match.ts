@@ -25,6 +25,8 @@ const QUIET = 4;
 const SHALLOW = 3;
 /** 壓碎機落下的這段時間內，底下的人會被壓飛；之後就只是擋路 s */
 const SMASH = 0.22;
+/** 互撞之後幾秒內又有人撞上，算同一串連環撞 */
+const CHAIN = 2;
 
 /**
  * 車鉤：兩台車並排扣成雙人車。兩台仍各自受重力與碰撞，用同一組合力推動，
@@ -68,6 +70,10 @@ export class Pace {
 export class Team {
     time = 0;
     crashes = 0;
+    /** 最長的一串連環撞、現在這一串撞了幾次、幾秒內再撞才算接著 */
+    chain = 0;
+    streak = 0;
+    hot = 0;
     saves = 0;
     falls = 0;
     resets = 0;
@@ -276,7 +282,7 @@ export class Match {
         });
         Object.assign(this.team, new Team());
         Object.assign(this.mine, new Mine());
-        this.mine.done = this.route.tasks.filter((t) => t.to < this.route.stops[stop].s).length;
+        this.mine.done = this.passed(this.route.stops[stop].s).done;
         for (const p of this.route.plates) if (p.guard >= 0 && p.s < this.route.stops[stop].s) this.mine.raised |= 1 << p.guard;
         for (const part of [...this.gangs, ...this.slides, ...this.scales, ...this.runners, ...this.pairings]) wipe(part);
         this.muster();
@@ -324,8 +330,13 @@ export class Match {
         this.muster();
     }
 
-    /** 單機練習：把在玩的車擺到指定的里程與左右位置，其他進度也跳到那裡。 */
-    place(list: { s: number; d: number }[], checkpoint: number, done: number) {
+    /** 里程 s 之前走過的最後一個存點，以及已經完成幾道機關。 */
+    private passed(s: number) {
+        return { stop: Math.max(0, this.route.stops.filter((q) => q.s <= s).length - 1), done: this.route.tasks.filter((t) => t.to < s).length };
+    }
+
+    /** 練習：把在玩的車擺到指定的里程與左右位置，存點與機關的進度也跳到那裡。 */
+    place(list: { s: number; d: number }[], checkpoint = this.passed(Math.min(...list.map(({ s }) => s))).stop, done = this.passed(Math.min(...list.map(({ s }) => s))).done) {
         for (const b of this.bonds) this.unlink(b);
         for (const r of this.hooks.ropes) wipe(r);
         this.mine.done = done;
@@ -384,6 +395,7 @@ export class Match {
         const { carts, crew, course, work, team, mine } = this;
         this.events.length = 0;
         team.time += dt;
+        team.hot = Math.max(0, team.hot - dt);
         mine.clock += dt;
         this.muster();
         let votes = 0;
@@ -442,6 +454,8 @@ export class Match {
             if (bond) c.speed = bond.speed;
             const next = this.route.stops[c.checkpoint + 1];
             if (next && c.grounded && c.at >= next.s) c.checkpoint++;
+            if (c.bounced > 0 || c.flight > 0 && !c.grounded) c.flight += c.speed * dt; // 被撞飛到再次著地，一共飛了多遠
+            else if (c.flight > 0) { c.farthest = Math.max(c.farthest, c.flight); c.flight = 0; }
         }
         for (const i of men) { // 掉落由 Rescue 掛到崖邊；萬一沒掛住，由安全繩帶回來，沒有人能帶就全隊重來
             const c = carts[i];
@@ -758,6 +772,9 @@ export class Match {
         for (const c of from ? second : first) { c.vy = 1.8; c.kick = 0.15; }
         for (const c of [...first, ...second]) c.immune = 0.75;
         this.team.crashes++;
+        this.team.streak = this.team.hot > 0 ? this.team.streak + 1 : 1;
+        this.team.chain = Math.max(this.team.chain, this.team.streak);
+        this.team.hot = CHAIN;
         this.fx(behind ? Fx.CRASH : Fx.SWIPE, from ? j : i, from ? i : j, closing, Math.hypot(target.vx, target.vz), (a.x + b.x) / 2, (a.y + b.y) / 2 + 1.2, (source.z + target.z) / 2, power);
     }
 

@@ -1,7 +1,8 @@
 import { Bot } from '../sim/Bot';
 import { Cart, Drive, IDLE, Role } from '../sim/Cart';
 import { Fx } from '../sim/Events';
-import { Match } from '../sim/Match';
+import { Job } from '../sim/Layout';
+import { Cruise, Match } from '../sim/Match';
 import { ROUTE } from '../sim/Route';
 import { DT } from '../sim/Tuning';
 import type { Session, Shown } from './Session';
@@ -13,6 +14,11 @@ const HABITS = [[0, 12], [-0.55, 12.4], [0.55, 12], [-0.25, 11.6], [0.3, 11.8], 
 const DONE = new Set([Fx.HIT, Fx.CRASH, Fx.SWIPE, Fx.JOIN, Fx.SAVED, Fx.FISHED, Fx.BOARD, Fx.SCOOP, Fx.SLIP, Fx.ROPED, Fx.RESET]);
 /** 玩家開到所有隊友前面這麼遠，也不用再等 m */
 const PAST = 8;
+/** 練習的場面擺在哪裡：平直沒有障礙的一段、左半邊斷掉的地方；機關前面幾公尺 */
+const FLAT = 582, GAP = 720, BEFORE = 12;
+/** 練習項目：前五項兩個人就能練；接著六項是全員合作的機關，最後一項是崩落橋 */
+export const DRILLS = ['撥人', '追撞', '合車', '搭便車', '救援', '開橋', '渡台', '接力', '報路', '安全繩', '撞牆', '崩落橋'];
+const JOBS = [Job.WINCH, Job.FERRY, Job.RELAY, Job.SCOUT, Job.ROPE, Job.RAM];
 
 /** 電腦隊友在等什麼：沒有、等玩家先動一下、停在原地給玩家練習 */
 enum Rest { NONE, START, DRILL }
@@ -23,9 +29,12 @@ export class Practice implements Session {
     readonly view = new View(this.match);
     /** 第二台車由電腦開；關掉就給第二位玩家 */
     botOn = true;
-    /** 連你一共幾個人、從第幾個存點出發 */
+    /** 連你一共幾個人、從第幾個存點出發、要不要自動滑行 */
     players = 4;
     stop = 0;
+    cruise = Cruise.TRIAL;
+    /** 用練習項目跳過路段；這一輪不算冒險進度 */
+    drilled = false;
     private bots: Bot[] = [];
     private rest = Rest.NONE;
     private left = 0;
@@ -38,6 +47,7 @@ export class Practice implements Session {
 
     frame(_now: number, dt: number, hand: (i: number) => Drive) {
         const { match } = this;
+        match.pace.cruise = this.rest ? Cruise.OFF : this.cruise; // 停著等的時候，車子不能自己滑走
         this.left += Math.min(dt, 0.1);
         for (; this.left >= DT; this.left -= DT) {
             const list = match.carts.map((c, i) => (!c.here ? IDLE : !this.auto(i) ? hand(i) : this.rest ? { ...IDLE, yaw: match.spots[i].yaw } : this.bots[i].think(match, DT)));
@@ -65,16 +75,45 @@ export class Practice implements Session {
         this.match.begin(HABITS.slice(0, players).map((_, i) => i), stop);
         this.match.events.length = this.shown.length = 0;
         this.rest = Rest.START;
+        this.drilled = false;
         this.view.reset();
     }
 
+    /** 開始第幾項練習，順序和 DRILLS 相同。 */
+    exercise(n: number) {
+        this.drilled = true;
+        const at = (s: number, d = 0) => ({ s, d });
+        if (n === 0) this.drill([at(FLAT), at(FLAT + 3.8)], FLAT - 12);
+        else if (n === 1) this.drill([at(FLAT), at(FLAT + 11.4)], FLAT - 12);
+        else if (n === 2) this.drill([at(FLAT, -1.3), at(FLAT, 1.3)], FLAT - 12);
+        else if (n === 3) this.drill([at(FLAT), at(FLAT + 5.2)], FLAT - 12, ({ carts, crew }) => { // 你沒有車，隊友停在前面等：跑過去抓上車
+            Object.assign(carts[0], { hasCart: false, role: Role.FOOT });
+            crew.reset();
+        });
+        else if (n === 4) this.drill([at(GAP - 10, -3), at(GAP + 1.5, -3)], GAP - 22, ({ crew, course }) => { // 隊友衝出斷口掛在崖邊：開過去拉他
+            const p = course.path.place(GAP - 1, -3, 0);
+            Object.assign(crew.men[1], { safeX: p.x, safeY: p.y, safeZ: p.z });
+        });
+        else if (n - 5 < JOBS.length) this.approach(ROUTE.tasks.find((t) => t.job === JOBS[n - 5])!.from - BEFORE);
+        else this.approach(ROUTE.falls[0].s0 - ROUTE.falls[0].gather - BEFORE);
+    }
+
     /** 擺好練習的場面：list 是前幾位的位置，其他人排在 parked 後面停著。mess 可以再改車的狀態。 */
-    drill(list: { s: number; d: number }[], parked: number, checkpoint: number, mess?: (match: Match) => void) {
+    private drill(list: { s: number; d: number }[], parked: number, mess?: (match: Match) => void) {
         const { match } = this, row = match.roster.map((_, k) => list[k] ?? { s: parked - 5 * ((k - list.length) >> 1), d: (k - list.length) % 2 ? 4 : -4 });
-        match.place(row, checkpoint, 0);
+        match.place(row);
         mess?.(match);
         for (const b of this.bots) b.reset();
         this.rest = Rest.DRILL;
+        this.view.reset();
+    }
+
+    /** 全員排在里程 s 前面的路上，準備練習那裡的機關；電腦隊友等玩家先動。 */
+    private approach(s: number) {
+        const { match } = this;
+        match.place(match.roster.map((_, k) => ({ s: s - 5 * (k >> 1), d: k % 2 ? 2.2 : -2.2 })));
+        for (const b of this.bots) b.reset();
+        this.rest = Rest.START;
         this.view.reset();
     }
 

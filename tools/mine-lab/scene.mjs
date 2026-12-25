@@ -63,6 +63,7 @@ glow('Crystal', 0xffffff, 0x14c4e0, 0.75, { ...VC, ...INST });
 glow('CrystalPink', 0xff86d9, 0xc81484, 0.48, { ...VC, ...INST }); // 第二幕、第三幕換色
 glow('CrystalGold', 0xffc24d, 0xe07a08, 0.5, { ...VC, ...INST });
 glow('Puff', 0xf2d8b8, 0xe8c49a, 0.16, INST);
+glow('Foam', 0xf4fbff, 0xd8ecf4, 0.2, INST); // 水花、蒸氣與雲
 glow('Hit', 0xffffff, 0xffb648, 0.55, { ...VC, ...INST });
 material('Clay', STANDARD, INST, { mainColor: col(0xb4b0aa), roughness: 0.85, metallic: 0, specularIntensity: 0.3 });
 material('ContactShadow', UNLIT, { ...VC, USE_TEXTURE: true }, { mainTexture: tex('ContactShadow') }, { tech: 1, passes: 3 });
@@ -71,13 +72,34 @@ material('Shaft', UNLIT, { USE_TEXTURE: true }, { mainTexture: tex('LightShaft')
 const SLICK = metaFile('materials/Slick.pmtl', '1.0.1', 'physics-material', ['.json']);
 writeFileSync(A('materials/Slick.pmtl'), JSON.stringify({ __type__: 'cc.PhysicMaterial', _name: 'Slick', _objFlags: 0, _native: '', _friction: 0, _rollingFriction: 0, _spinningFriction: 0, _restitution: 0 }, null, 2));
 
+// ---------- 礦區的岩石、冰，以及會流動的表面 ----------
+for (const [k, c] of [[2, 0x9d84ee], [3, 0xd6effc], [4, 0x6fb09c], [5, 0x8f86a8], [6, 0x86566a], [7, 0x5f70bc], [8, 0xc08a76]]) material('Rock' + k, STANDARD, { ...VC, ...INST, USE_ALBEDO_MAP: true }, { mainTexture: tex('RockAlbedo'), mainColor: col(c), roughness: 0.88, metallic: 0, specularIntensity: 0.25 });
+material('Ice', STANDARD, { ...VC, ...INST }, { roughness: 0.14, metallic: 0, specularIntensity: 0.7 });
+material('Moss', STANDARD, INST, { mainColor: col(0x7fb14a), roughness: 0.95, metallic: 0, specularIntensity: 0.15 });
+glow('Warn', 0xff6a5c, 0xff2a1e, 0.4, INST);
+glow('Dark', 0x4a4a66, 0x000000, 0, INST);
+const EFFECT = Object.fromEntries(['Flow', 'Sky'].map((n) => [n, metaFile(`effects/${n}.effect`, '1.7.1', 'effect', ['.json'])]));
+/** 花紋每單位重複幾次（兩層）、每秒移動幾次、底色、花紋的顏色、花紋從多亮到多亮、底色與花紋的亮度 */
+const flow = (name, texture, tiling, speed, low, high, shape, { clear = false, world = false, tint = true } = {}) => material(name, EFFECT.Flow, { ...(tint ? VC : {}), ...INST, ...(world ? { USE_WORLD_UV: true } : {}) }, { mainTexture: tex(texture), tiling: vec(4, tiling), speed: vec(4, speed), low: col(...low), high: col(...high), shape: vec(4, shape) }, { tech: clear ? 1 : 0, passes: 1 });
+flow('Pond', 'Ripple', [0.085, 0.085, 0.13, 0.13], [0.02, 0.05, -0.03, 0.03], [0x2596ae], [0xc8fbff], [0.34, 0.62, 0.8, 1], { world: true });
+flow('Lava', 'Ripple', [0.06, 0.06, 0.1, 0.1], [0.008, 0.016, -0.012, 0.008], [0xf0561a], [0xffd45a], [0.18, 0.6, 1, 1.5], { world: true });
+flow('Stream', 'Ripple', [1, 1, 1.6, 0.8], [0, 0.83, 0, 0.7], [0x34aecb, 150], [0xf0feff, 235], [0.3, 0.6, 1, 1.05], { clear: true });
+flow('Belt', 'Chevron', [1, 1, 1, 1], [0, 2, 0, 2], [0x464961], [0xd99a45], [0.4, 0.6, 1, 0.95]);
+flow('Boost', 'Chevron', [1, 1, 1, 1], [0, 2.6, 0, 2.6], [0x146a5c], [0x7dffd0], [0.4, 0.6, 1, 1.45]);
+flow('BoostOff', 'Chevron', [1, 1, 1, 1], [0, 0, 0, 0], [0x3c3c50], [0x66667e], [0.4, 0.6, 1, 1]);
+flow('Magnetic', 'Ripple', [1, 1, 1.4, 1.4], [0.1, 0.24, -0.12, 0.2], [0x6a3fd0, 120], [0xe6c4ff, 230], [0.3, 0.6, 1, 1.25], { clear: true });
+flow('Water', 'Ripple', [0.5, 0.3, 0.9, 0.42], [0, -1.1, 0, -1.7], [0x49bdd2], [0xf2ffff], [0.26, 0.56, 0.95, 1.05], { tint: false });
+flow('Lavafall', 'Ripple', [0.5, 0.22, 0.8, 0.3], [0, -0.35, 0, -0.55], [0xff6a1a], [0xffe27a], [0.2, 0.6, 1, 1.5], { tint: false });
+flow('Magma', 'Ripple', [1, 1, 1, 1], [0, 0, 0, 0], [0xffffff], [0xffffff], [0.4, 0.6, 1.35, 1.6]);
+material('Sky', EFFECT.Sky, {}, {}, { passes: 1 });
+
 // ---------- 腳本與模型引用 ----------
 const TYPE = {};
-for (const n of ['CartController', 'CartVisual', 'ChaseCamera', 'ContactShadow', 'LightingLab', 'LabHud', 'DustPuffs', 'MineStage', 'HudPaint', 'PunchGloves', 'CouplerVisual', 'HitBurst', 'DuoMatch', 'SplitView', 'DuoHud', 'RopeLine', 'WreckDebris', 'RescueVisual', 'Lobby', 'TouchPad', 'FitScreen', 'AutoQuality', 'RoadView', 'GateView']) TYPE[n] = compress(metaFile(`scripts/${n}.ts`, '4.0.24', 'typescript', []), 5);
+for (const n of ['CartController', 'CartVisual', 'ChaseCamera', 'ContactShadow', 'LightingLab', 'LabHud', 'DustPuffs', 'MineStage', 'HudPaint', 'PunchGloves', 'CouplerVisual', 'HitBurst', 'DuoMatch', 'SplitView', 'DuoHud', 'RopeLine', 'WreckDebris', 'RescueVisual', 'Lobby', 'TouchPad', 'FitScreen', 'AutoQuality', 'RoadView', 'GateView', 'HazardView', 'Scenery']) TYPE[n] = compress(metaFile(`scripts/${n}.ts`, '4.0.24', 'typescript', []), 5);
 TYPE.Pipeline = compress('de1c2107-70c8-4021-8459-6399f24d01c6', 5);
 const MESH = {};
 const stats = JSON.parse(readFileSync(join(ROOT, 'tools/mine-lab/model-stats.json'), 'utf8'));
-for (const f of ['Track', 'Props', 'MineCart', 'Hamster', 'Duck', 'Duo', 'Crew', 'Works']) {
+for (const f of ['Track', 'Props', 'MineCart', 'Hamster', 'Duck', 'Duo', 'Crew', 'Works', 'Areas']) {
     const m = JSON.parse(readFileSync(A(`models/${f}.glb.meta`), 'utf8'));
     for (const s of Object.values(m.subMetas)) if (s.importer === 'gltf-mesh') { const name = s.name.replace(/\.mesh$/, ''); MESH[name] = { uuid: s.uuid, materials: stats.find((q) => q.mesh === name)?.materials }; }
 }
@@ -121,7 +143,7 @@ const sun = comp('cc.DirectionalLight', sunNode, {
 const postMat = (u) => asset(u, 'cc.Material');
 function gameCamera(name, enabled = true) {
 const cameraNode = node(name, 1, { at: [0, 3.7, 9], rot: [-12, 0, 0] });
-const camera = comp('cc.Camera', cameraNode, { _enabled: enabled, _projection: 1, _priority: 0, _fov: 62, _fovAxis: 0, _orthoHeight: 10, _near: 0.2, _far: 260, _color: col(0x52aebf), _depth: 1, _stencil: 0, _clearFlags: 14, _rect: { __type__: 'cc.Rect', x: 0, y: 0, width: 1, height: 1 }, _aperture: 19, _shutter: 7, _iso: 0, _screenScale: 1, _visibility: 1822425087, _targetTexture: null });
+const camera = comp('cc.Camera', cameraNode, { _enabled: enabled, _projection: 1, _priority: 0, _fov: 62, _fovAxis: 0, _orthoHeight: 10, _near: DUO ? 0.35 : 0.2, _far: 260, _color: col(0x52aebf), _depth: 1, _stencil: 0, _clearFlags: DUO ? 7 : 14, _rect: { __type__: 'cc.Rect', x: 0, y: 0, width: 1, height: 1 }, _aperture: 19, _shutter: 7, _iso: 0, _screenScale: 1, _visibility: 1822425087, _targetTexture: null });
 comp(TYPE.Pipeline, cameraNode, {
     _settings: {
         msaa: { enabled: true, sampleCount: 4 }, enableShadingScale: false, shadingScale: 1,
@@ -138,7 +160,7 @@ const [cameraNode, camera1] = gameCamera('P1Camera'), [camera2Node, camera2] = D
 
 // ---------- 世界 ----------
 const world = node('World', 1);
-let cave = null, shafts = null, road = null, gates = null, pool = [];
+let cave = null, shafts = null, road = null, hazards = null, gates = null, scenery = null, pool = [];
 if (!DUO) { // 光影樣板的測試道：60 m（z = +6 → -54），寬 20.2 m
     const track = node('Track', world), ramp = Math.atan(1.2 / 8) / D, drop = -Math.atan(0.8 / 3) / D;
     const deck = (mesh, at, len, rot = 0, w = 20.2) => { const n = part(mesh, track, mesh, { at, rot: [rot, 0, 0] }); boxCollider(n, [0, -0.25, 0], [w, 0.5, len]); return n; };
@@ -201,18 +223,47 @@ if (!DUO) {
 
 // ---------- 路與機關的模型樣板 ----------
 if (DUO) {
-    const templates = node('Templates', 1, { active: false }), still = { cast: false }, model = (name, mesh = name, opt = {}) => part(name, templates, mesh, opt);
-    for (const n of ['Lantern', 'SignRight', 'SignLeft', 'SignSlow', 'SignJump', 'SignMerge', 'Depot', 'Finish', 'TunnelGate', 'WinchBase', 'WinchDrum', 'Pulley', 'RopePost', 'WeightRail', 'WeightBlock', 'PlateBase', 'PlateCap', 'Rope']) model(n);
-    for (const n of ['RockA_Low', 'RockB_Low', 'RockC_Low', 'CheckRing', 'DepotRing', 'WeightFrame', 'PostRing', 'PostArrow', 'Crystal']) model(n, n, still);
+    const templates = node('Templates', 1, { active: false }), still = { cast: false }, bare = { cast: false, receive: false }, model = (name, mesh = name, opt = {}) => part(name, templates, mesh, opt);
+    for (const n of ['Lantern', 'SignRight', 'SignLeft', 'SignSlow', 'SignJump', 'SignMerge', 'Depot', 'Finish', 'WinchBase', 'WinchDrum', 'Pulley', 'RopePost', 'WeightRail', 'WeightBlock', 'PlateBase', 'PlateCap', 'Rope']) model(n);
+    for (const n of ['CheckRing', 'DepotRing', 'WeightFrame', 'PostRing', 'PostArrow', 'Crystal']) model(n, n, still);
     for (const n of ['CrystalPink', 'CrystalGold']) model(n, 'Crystal', { ...still, swap: { Crystal: n } });
     model('Crate', 'Crate1m');
     model('Shaft', 'Shaft', { cast: false, receive: false });
     const sweeper = model('Sweeper');
     for (const [n, x] of [['DrillL', -1.9], ['DrillR', 1.9]]) part(n, sweeper, 'SweeperDrill', { at: [x, 0.98, 0] });
     part('Lamp', sweeper, 'SweeperLamp', still);
-    const shared = { materials: ['Wood', 'Steel', 'Paint'].map((n) => asset(MAT[n], 'cc.Material')), templates: ref(templates) };
+    // 八個礦區的岩石：第一區是原本的青綠岩石，其他區是同一組灰石頭換顏色
+    for (const c of 'ABC') { model('Rock1' + c, `Rock${c}_Low`, still); for (let k = 2; k <= 8; k++) model(`Rock${k}${c}`, 'Stone' + c, { ...still, swap: { Rock: 'Rock' + k } }); }
+    for (const n of ['OreCart', 'Barrel', 'OrePile', 'Crane', 'Scaffold', 'Snow', 'IceBlock', 'Pipe', 'Valve', 'ValveWheel', 'WaterWheel', 'GearBrass', 'GearSteel', 'Tank', 'Chimney', 'Panel', 'Hook', 'Mushroom', 'Chain', 'Alarm', 'Tree', 'Bush', 'Magnet', 'SensorPost']) model(n, n, still);
+    for (const n of ['Bumper', 'Crusher', 'Roller', 'WreckBall']) model(n);
+    model('Basalt', 'Basalt', { ...still, swap: { Rock: 'Rock6' } });
+    model('Island', 'Island', { ...still, swap: { Rock: 'Rock7' } });
+    model('Rubble', 'Rubble', { ...still, swap: { Rock: 'Rock8' } });
+    model('Moss', 'Snow', { ...still, swap: { Paint: 'Moss' } });
+    model('Boulder', 'StoneB', { swap: { Rock: 'Rock8' } });
+    model('Brick', 'Brick', { swap: { Rock: 'Rock8' } });
+    model('IceBrick', 'Brick', { swap: { Rock: 'Ice' } });
+    model('IceSpikes');
+    model('IceTooth', 'Crystal', { ...still, swap: { Crystal: 'Ice' } });
+    model('Foam', 'Cloud', { ...bare, swap: { Puff: 'Foam' } });
+    model('Cloud', 'Cloud', { ...bare, swap: { Puff: 'Foam' } });
+    model('Fall', 'Fall', bare);
+    model('LavaFall', 'Fall', { ...bare, swap: { Water: 'Lavafall' } });
+    model('Vent', 'Vent', { ...still, swap: { Rock: 'Rock6' } });
+    model('Mound', 'Vent', { ...still, swap: { Rock: 'Rock6' } });
+    model('SteamVent', 'Vent', { ...still, swap: { Rock: 'Steel', Magma: 'Dark' } });
+    model('Jet', 'Jet', bare);
+    model('Steam', 'Steam', { ...bare, swap: { Puff: 'Foam' } });
+    for (const n of ['SpinDisc', 'Swirl', 'Bar', 'Bulb']) model(n, n, still);
+    model('Warn', 'Bar', { ...still, swap: { AmberGlow: 'Warn' } });
+    model('SignalLamp', 'SignalLamp', { ...still, swap: { GuideGlow: 'Dark' } });
+    for (const n of ['GiantCart', 'GiantWheel']) model(n);
+    const glowing = (n) => asset(MAT[n], 'cc.Material'), shared = { materials: ['Wood', 'Steel', 'Paint', 'Rock', 'Ice', 'Pond', 'Lava', 'Stream', 'Belt', 'Boost', 'BoostOff', 'Magnetic'].map(glowing), templates: ref(templates) }, lights = { waiting: glowing('AmberGlow'), good: glowing('GuideGlow'), danger: glowing('Warn') };
     road = comp(TYPE.RoadView, node('Road', world), { ...shared, sun: ref(sunNode), lamps: pool.map(ref) });
-    gates = comp(TYPE.GateView, node('Gates', world), { ...shared, waiting: asset(MAT.AmberGlow, 'cc.Material'), good: asset(MAT.GuideGlow, 'cc.Material') });
+    hazards = comp(TYPE.HazardView, node('Hazards', world), { ...shared, ...lights });
+    gates = comp(TYPE.GateView, node('Gates', world), { ...shared, ...lights, dark: glowing('Dark') });
+    const skyNode = node('Sky', 1), sky = comp('cc.MeshRenderer', skyNode, { _materials: [glowing('Sky')], _visFlags: 0, _mesh: null, _shadowCastingMode: 0, _shadowReceivingMode: 0 });
+    scenery = comp(TYPE.Scenery, skyNode, { sky: ref(sky), sun: ref(sun), lamps: pool.map(ref), cameras: [camera1, camera2].map(ref) });
 }
 
 // ---------- 礦車 ----------
@@ -266,27 +317,27 @@ hull(root, slick);
 // 雙人場的位置由共用規則（scripts/sim）決定，車上不放剛體與碰撞體；光影場沒有裁判，自己用剛體推進
 const drive = (root, view, seat) => comp(TYPE.CartController, root, { view: ref(view), seat, ...(DUO ? {} : { checkpoints: [v3(...START), v3(0, 0, -14), v3(0, 0.4, -48.5)] }) });
 const blob = (name, target) => { const n = node(name, 1); comp('cc.MeshRenderer', n, { _materials: [asset(MAT.ContactShadow, 'cc.Material')], _visFlags: 0, _mesh: null, _shadowCastingMode: 0, _shadowReceivingMode: 0 }); return [n, comp(TYPE.ContactShadow, n, { target: ref(target) })]; };
-const dusty = (n, controller, wheels, puff) => comp(TYPE.DustPuffs, n, { cart: ref(controller), wheels: wheels.slice(2).map(ref), template: ref(puff) });
+const dusty = (n, controller, wheels, puff, spark) => comp(TYPE.DustPuffs, n, { cart: ref(controller), wheels: wheels.slice(2).map(ref), template: ref(puff), ...(spark ? { spark: ref(spark) } : {}) });
 let lab, match;
 if (DUO) {
     // 每個座位一台車，順序就是座位的順序；沒有人坐的由 DuoMatch 收起來
     const PAINTS = { Hamster: 'CartOrange', Duck: 'CartBlue', Chicken: 'CartGreen', Frog: 'CartPurple', Penguin: 'CartPink', Capybara: 'CartCream' }, views = [cameraNode, camera2Node], refs = (list) => list.map(ref);
     const crew = Object.entries(PAINTS).map(([rider, paint], i) => { const c = cart(`P${i + 1}Cart`, rider, paint, { at: [i * 2.4 - 6, 0, -4.5] }), view = views[i] ?? cameraNode; return { ...c, paint, controller: drive(c.root, view, Math.min(i + 1, 3)), view }; });
     const chases = views.map((view, i) => comp(TYPE.ChaseCamera, view, { cart: ref(crew[i].controller) })), visuals = crew.map((c) => visualComp(c, c.controller, c.view));
-    const shadows = crew.map((c, i) => blob(`P${i + 1}ContactShadow`, c.visual)[1]), effects = node('Effects', 1), puff = part('PuffTemplate', effects, 'Puff_Low', { active: false, cast: false });
-    const dust = crew.map((c, i) => dusty(node(`P${i + 1}Dust`, effects), c.controller, c.wheels, puff)), labNode = node('Lab', 1);
+    const shadows = crew.map((c, i) => blob(`P${i + 1}ContactShadow`, c.visual)[1]), effects = node('Effects', 1), puff = part('PuffTemplate', effects, 'Puff_Low', { active: false, cast: false }), star = part('StarTemplate', effects, 'HitStar', { active: false, cast: false });
+    const dust = crew.map((c, i) => dusty(node(`P${i + 1}Dust`, effects), c.controller, c.wheels, puff, star)), labNode = node('Lab', 1);
     lab = comp(TYPE.MineStage, labNode, { world: ref(world), chases: refs(chases), visuals: refs(visuals), shadows: refs(shadows), dust: refs(dust) });
     const couplers = [1, 2, 3].map((k) => { const n = node('Coupler' + k, 1), pieces = (mesh, count) => Array.from({ length: count }, (_, i) => ref(part(mesh + i, n, mesh))); return comp(TYPE.CouplerVisual, n, { clamps: pieces('CouplerClamp', 4), springs: pieces('CouplerSpring', 2) }); });
     // 星星也接收陰影：和其他東西用同一份著色器，第一次撞車時才不會為了編譯頓一下
-    const burst = comp(TYPE.HitBurst, node('HitBurst', effects), { star: ref(part('StarTemplate', effects, 'HitStar', { active: false, cast: false })), puff: ref(puff), view: ref(cameraNode) });
+    const burst = comp(TYPE.HitBurst, node('HitBurst', effects), { star: ref(star), puff: ref(puff), view: ref(cameraNode) });
     const ropes = node('Ropes', 1), ropeLine = (name, hook) => { const n = node(name, ropes); return comp(TYPE.RopeLine, n, { links: Array.from({ length: 6 }, (_, i) => ref(part('Link' + i, n, 'Rope'))), hook: hook ? ref(part('Hook', n, 'RopeHook')) : null }); };
     const wrecks = node('Wrecks', 1), wreck = (name, paint) => { // 四個輪子加六片車斗，位置就是在車上的位置
         const n = node(name, wrecks), swap = { CartPaint: paint };
         const pieces = [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([x, z]) => part('Wheel', n, 'Wheel', { at: [x * 0.88, 0.38, z * 0.74] })).concat([[-0.8, -0.4, 90], [-0.8, 0.45, 90], [0.8, -0.4, -90], [0.8, 0.45, -90], [0, -0.95, 0], [0, 0.95, 180]].map(([x, z, r]) => part('Chunk', n, 'CartChunk', { at: [x, 0.9, z], rot: [0, r, 0], swap })));
         return comp(TYPE.WreckDebris, n, { pieces: refs(pieces) });
     };
-    const rescue = comp(TYPE.RescueVisual, labNode, { safety: refs(crew.map((_, i) => ropeLine(`P${i + 1}Safety`, true))), tows: refs([1, 2, 3].map((k) => ropeLine('TowRope' + k, false))), debris: refs(crew.map((c, i) => wreck(`P${i + 1}Debris`, c.paint))) });
-    match = comp(TYPE.DuoMatch, labNode, { stage: ref(lab), carts: refs(crew.map((c) => c.controller)), gloves: refs(crew.map((c) => c.gloves)), bodies: refs(crew.map((c) => c.parts)), couplers: refs(couplers), burst: ref(burst), crew: ref(rescue), road: ref(road), gates: ref(gates) });
+    const rescue = comp(TYPE.RescueVisual, labNode, { safety: refs(crew.map((_, i) => ropeLine(`P${i + 1}Safety`, true))), tows: refs([1, 2, 3].map((k) => ropeLine('TowRope' + k, false))), links: refs([1, 2, 3, 4, 5].map((k) => ropeLine('LinkRope' + k, false))), debris: refs(crew.map((c, i) => wreck(`P${i + 1}Debris`, c.paint))) });
+    match = comp(TYPE.DuoMatch, labNode, { stage: ref(lab), carts: refs(crew.map((c) => c.controller)), gloves: refs(crew.map((c) => c.gloves)), bodies: refs(crew.map((c) => c.parts)), couplers: refs(couplers), burst: ref(burst), crew: ref(rescue), road: ref(road), hazards: ref(hazards), gates: ref(gates), scenery: ref(scenery) });
     comp(TYPE.AutoQuality, labNode, { cameras: refs([camera1, camera2]), sun: ref(sun), lamps: refs(pool) });
 } else {
     const follow = (view, target) => comp(TYPE.ChaseCamera, view, { cart: ref(target), pitZ: -35.5 });
@@ -322,20 +373,20 @@ const label = (name, at, text, size, { parent = content, anchor = [0.5, 0.5], al
 };
 if (DUO) {
     const two = (f) => [0, 1].map((i) => ref(f(i)));
-    const speeds = two((i) => label(`Speed${i + 1}`, [0, 0, 0], '0', 54, {})), modes = two((i) => label(`Mode${i + 1}`, [0, 0, 0], 'km/h', 17, {})), notes = two((i) => label(`Note${i + 1}`, [0, -250, 0], '', 26, {})), marks = Array.from({ length: 10 }, (_, i) => ref(label(`Mark${i + 1}`, [0, 0, 0], '', 17, {}))); // 每個畫面五張名牌
-    const route = label('Route', [0, 306, 0], '', 17, { color: 0xfff5cd, outline: 3 }), gate = label('Gate', [0, 262, 0], '', 21, { color: 0xffd36b }), toast = label('Toast', [0, 260, 0], '', 28, { color: 0xfff5cd });
+    const speeds = two((i) => label(`Speed${i + 1}`, [0, 0, 0], '0', 54, {})), modes = two((i) => label(`Mode${i + 1}`, [0, 0, 0], 'km/h', 17, {})), notes = two((i) => label(`Note${i + 1}`, [0, -250, 0], '', 26, {})), rears = two((i) => label(`Rear${i + 1}`, [0, -140, 0], '', 22, {})), marks = Array.from({ length: 10 }, (_, i) => ref(label(`Mark${i + 1}`, [0, 0, 0], '', 17, {}))); // 每個畫面五張名牌
+    const route = label('Route', [0, 306, 0], '', 17, { color: 0xfff5cd, outline: 3 }), gate = label('Gate', [0, 262, 0], '', 21, { color: 0xffd36b }), card = label('Card', [0, 230, 0], '', 31, { color: 0xffd36b }), cardText = label('CardText', [0, 200, 0], '', 19, { color: 0xfff5cd }), toast = label('Toast', [0, 260, 0], '', 28, { color: 0xfff5cd });
     const status = label('Status', [-600, 330, 0], 'P2', 17, { anchor: [0, 1], align: 0, flags: 9, _left: 34, _top: 26 }), statsL = label('Stats', [600, 330, 0], 'FPS', 17, { anchor: [1, 1], align: 2, flags: 33, _right: 34, _top: 26 });
     const count = label('Count', [0, 112, 0], '', 120, { outline: 8 }), mouse = label('MouseHint', [0, 236, 0], '', 20, { color: 0xfff5cd });
     const help = label('Help', [0, -325, 0], 'WASD 駕駛', 15, { color: 0xfff5cd, outline: 2, flags: 12, anchor: [0, 0.5], align: 0, _left: 34, _bottom: 24 });
     const screens = comp(TYPE.SplitView, canvas, { cameras: [camera1, camera2].map(ref), layer: ref(splitLayer) });
     s[match].screens = ref(screens);
-    const hud = comp(TYPE.DuoHud, canvas, { match: ref(match), content: ref(content), panels: ref(graphics), speeds, modes, notes, marks, route: ref(route), gate: ref(gate), toast: ref(toast), count: ref(count), mouse: ref(mouse), help: ref(help), status: ref(status), stats: ref(statsL) });
+    const hud = comp(TYPE.DuoHud, canvas, { match: ref(match), content: ref(content), panels: ref(graphics), speeds, modes, notes, rears, marks, route: ref(route), gate: ref(gate), card: ref(card), cardText: ref(cardText), toast: ref(toast), count: ref(count), mouse: ref(mouse), help: ref(help), status: ref(status), stats: ref(statsL) });
 
     // 觸控操作：外形由 TouchPad 畫在 paint 上，位置依畫面大小決定
     const brush = (parent) => comp('cc.Graphics', ui('Paint', parent, {}, [1280, 720]), { _customMaterial: null, _srcBlendFactor: 2, _dstBlendFactor: 4, _color: col(0xffffff), _lineWidth: 1, _strokeColor: col(0), _lineJoin: 2, _lineCap: 0, _fillColor: col(0xffffff), _miterLimit: 10 });
     const pad = ui('Pad', canvas, {}, [1280, 720]); widget(pad, 45);
-    const padPaint = brush(pad), [padLeft, padRight, padAct, padCenter] = [['Left', '撥', 24], ['Right', '撥', 24], ['Act', '拉他', 30], ['Center', '回正', 20]].map(([n, text, size]) => label(n, [0, 0, 0], text, size, { parent: pad }));
-    comp(TYPE.TouchPad, pad, { match: ref(match), paint: ref(padPaint), left: ref(padLeft), right: ref(padRight), act: ref(padAct), center: ref(padCenter) });
+    const padPaint = brush(pad), [padLeft, padRight, padAct, padCenter, padTurbo] = [['Left', '撥', 24], ['Right', '撥', 24], ['Act', '拉他', 30], ['Center', '回正', 20], ['Turbo', '超載', 30]].map(([n, text, size]) => label(n, [0, 0, 0], text, size, { parent: pad }));
+    comp(TYPE.TouchPad, pad, { match: ref(match), paint: ref(padPaint), left: ref(padLeft), right: ref(padRight), act: ref(padAct), center: ref(padCenter), turbo: ref(padTurbo) });
 
     // 房間介面：六頁疊在一起，一次只開一頁；底色與按鈕外形由 Lobby 畫在 paint 上
     const INK = 0x2f2947, lobby = ui('Lobby', canvas, {}, [1280, 720]); widget(lobby, 45);
@@ -347,31 +398,32 @@ if (DUO) {
         const n = ui(name, parent, { at: [x, y, 0] }, [w, h]), line = (k, text, color) => ref(words(n, k, [-w / 2, h / 2, 0], text, 24, { anchor: [0, 1], align: 0, box: [w, h], color }));
         return ref(comp('cc.EditBox', n, { editingDidBegan: [], textChanged: [], editingDidEnded: [], editingReturn: [], _textLabel: line('TEXT_LABEL', '', 0xffffff), _placeholderLabel: line('PLACEHOLDER_LABEL', hint, 0x9c8fbe), _returnType: 0, _string: '', _tabIndex: tab, _backgroundImage: null, _inputFlag: flag, _inputMode: 6, _maxLength: max }));
     };
-    const seatRow = (i) => { const row = ui('Seat' + (i + 1), room, { at: [0, 196 - i * 50, 0] }, [660, 30]); return [words(row, 'Name', [-286, 0, 0], '', 21, { anchor: [0, 0.5], align: 0 }), words(row, 'State', [318, 0, 0], '', 18, { anchor: [1, 0.5], align: 2 })]; };
+    const seatRow = (i) => { const row = ui('Seat' + (i + 1), room, { at: [i % 2 ? 180 : -180, 207 - (i >> 1) * 64, 0] }, [316, 38]); return [words(row, 'Name', [-124, 11, 0], '', 20, { anchor: [0, 0.5], align: 0 }), words(row, 'State', [-124, -13, 0], '', 15, { anchor: [0, 0.5], align: 0 })]; }; // 兩欄三列
     const stepper = (parent, name, y, size, far) => [words(parent, name, [0, y, 0], '', size, {}), button(parent, name + 'Less', -far, y, 60, 48, '‹', 34, false), button(parent, name + 'More', far, y, 60, 48, '›', 34, false)]; // 左右兩個箭頭換選項
     words(home, 'Title', [0, 262, 0], '煞不住啦！', 84, { outline: 7 }); words(home, 'Sub', [0, 196, 0], 'NO BRAKES!　2～6 人一起玩', 24, { color: 0xffb334, outline: 4 });
     words(home, 'NameHead', [-236, 122, 0], '暱稱', 21, { anchor: [0, 0.5], align: 0, color: 0xfff5cd });
     const nameBox = field(home, 'NameBox', 42, 122, 356, 36, '取個名字', 12, 5, 1), codeBox = field(home, 'CodeBox', -96, -34, 248, 36, '朋友的房號', 200, 4, 2);
-    const create = button(home, 'Create', 0, 50, 472, 58, '建立房間', 26), join = button(home, 'Join', 152, -34, 168, 52, '加入', 24), solo = button(home, 'Solo', 0, -116, 472, 50, '單機練習', 22, false), back = button(home, 'Back', 0, -182, 472, 50, '回到房間', 22);
+    const create = button(home, 'Create', 0, 50, 472, 58, '建立房間', 26), trip = button(home, 'Trip', 122, 50, 228, 58, '', 22), join = button(home, 'Join', 152, -34, 168, 52, '加入', 24), solo = button(home, 'Solo', 0, -116, 472, 50, '單機練習', 22, false), back = button(home, 'Back', 0, -182, 472, 50, '回到房間', 22);
     const homeNote = words(home, 'Note', [0, -246, 0], '', 19, { color: 0xffd9a0 });
-    const keys = words(home, 'Keys', [0, -326, 0], 'WASD 駕駛　Shift 煞車　空白鍵 救人／搭車　滑鼠左右鍵 撥人　滑鼠 轉鏡頭　Esc 放開滑鼠', 17, { color: 0xfff5cd, outline: 3 });
+    const keys = words(home, 'Keys', [0, -326, 0], '', 17, { color: 0xfff5cd, outline: 3 });
     const fill = button(home, 'Fill', 536, 318, 168, 46, '全螢幕', 20, false), outside = button(home, 'Outside', -536, 318, 168, 46, '回水豚大廳', 20, false);
     words(room, 'CodeHead', [-314, 274, 0], '房號', 20, { anchor: [0, 0.5], align: 0, color: 0xfff5cd });
     const roomCode = words(room, 'Code', [-66, 274, 0], '', 60, { color: 0xffd36b, outline: 5 }), copy = button(room, 'Copy', 214, 274, 216, 48, '複製邀請連結', 20, false), rows = [0, 1, 2, 3, 4, 5].map(seatRow);
-    const [from, fromLess, fromMore] = stepper(room, 'From', -114, 21, 294);
-    const ready = button(room, 'Ready', -118, -184, 388, 60, '準備', 27), leave = button(room, 'Leave', 208, -184, 224, 60, '離開房間', 20, false), roomNote = words(room, 'Note', [0, -254, 0], '', 17, { color: 0xffd9a0 });
+    const [area, areaLess, areaMore] = stepper(room, 'Area', 14, 20, 320), [from, fromLess, fromMore] = stepper(room, 'From', -42, 20, 320), [cruise, cruiseLess, cruiseMore] = stepper(room, 'Cruise', -98, 20, 320);
+    const ready = button(room, 'Ready', -118, -168, 388, 60, '準備', 27), leave = button(room, 'Leave', 208, -168, 224, 60, '離開房間', 20, false), roomNote = words(room, 'Note', [0, -244, 0], '', 17, { color: 0xffd9a0 });
     const title = words(dialog, 'Title', [0, 138, 0], '', 42, { color: 0xffd36b }), text = words(dialog, 'Text', [0, 44, 0], '', 21, {}), main = button(dialog, 'Main', 0, -78, 320, 58, '', 25), side = button(dialog, 'Side', 0, -152, 220, 46, '', 20, false);
     const menu = button(play, 'Menu', 548, 200, 136, 50, '選單', 21, false), agree = button(play, 'Agree', 0, 110, 200, 54, '同意重來', 23);
-    words(menuPage, 'Title', [0, 206, 0], '選單', 38, { color: 0xffd36b });
-    const menuNote = words(menuPage, 'Note', [0, 160, 0], '', 19, { color: 0xfff5cd }), again = button(menuPage, 'Again', -164, 102, 312, 54, '', 21, false), wide = button(menuPage, 'Wide', 164, 102, 312, 54, '全螢幕', 21, false), resume = button(menuPage, 'Resume', 0, 30, 640, 58, '繼續玩', 25), quit = button(menuPage, 'Quit', 0, -46, 312, 50, '', 21, false);
-    const drills = ['撥人', '追撞', '合車', '搭便車', '救援', '開橋', '渡台'].map((t, i) => button(menuPage, 'Drill' + (i + 1), i < 4 ? (i - 1.5) * 164 : (i - 5) * 164, i < 4 ? -132 : -196, 148, 50, t, 21, false));
-    words(plan, 'Title', [0, 164, 0], '單機練習', 38, { color: 0xffd36b });
-    const [men, menLess, menMore] = stepper(plan, 'Men', 92, 23, 254), [stop, stopLess, stopMore] = stepper(plan, 'Stop', 24, 23, 254);
-    const second = button(plan, 'Second', 0, -46, 568, 50, '', 21, false), begin = button(plan, 'Begin', 0, -124, 568, 62, '開始', 27), cancel = button(plan, 'Cancel', 0, -204, 260, 48, '返回', 21, false);
+    words(menuPage, 'Title', [0, 224, 0], '選單', 38, { color: 0xffd36b });
+    const menuNote = words(menuPage, 'Note', [0, 180, 0], '', 19, { color: 0xfff5cd }), again = button(menuPage, 'Again', -164, 126, 312, 54, '', 21, false), wide = button(menuPage, 'Wide', 164, 126, 312, 54, '全螢幕', 21, false), resume = button(menuPage, 'Resume', 0, 54, 640, 58, '繼續玩', 25), quit = button(menuPage, 'Quit', -164, -20, 312, 50, '', 21, false), bind = button(menuPage, 'Bind', 164, -20, 312, 50, '', 20, false);
+    const names = JSON.parse(readFileSync(A('scripts/net/Practice.ts'), 'utf8').match(/export const DRILLS = (\[[^\]]+\])/)[1].replace(/'/g, '"'));
+    const drills = names.map((t, i) => button(menuPage, 'Drill' + (i + 1), (i % 4 - 1.5) * 164, -98 - (i >> 2) * 62, 148, 50, t, 21, false));
+    words(plan, 'Title', [0, 254, 0], '單機練習', 38, { color: 0xffd36b });
+    const [men, menLess, menMore] = stepper(plan, 'Men', 190, 22, 280), [zone, zoneLess, zoneMore] = stepper(plan, 'Zone', 132, 21, 280), [stop, stopLess, stopMore] = stepper(plan, 'Stop', 74, 22, 280), [glide, glideLess, glideMore] = stepper(plan, 'Glide', 16, 22, 280);
+    const second = button(plan, 'Second', 0, -50, 620, 50, '', 21, false), begin = button(plan, 'Begin', 0, -126, 620, 62, '開始', 27), cancel = button(plan, 'Cancel', 0, -208, 260, 48, '返回', 21, false);
     comp(TYPE.Lobby, lobby, {
-        match: ref(match), hud: ref(hud), paint: ref(paint), pages: [home, room, dialog, play, menuPage, plan].map(ref), nameBox, codeBox, create, join, solo, back, homeNote: ref(homeNote), keys: ref(keys), expand: fill, outside,
-        roomCode: ref(roomCode), copy, seatNames: rows.map((r) => ref(r[0])), seatStates: rows.map((r) => ref(r[1])), from: ref(from), fromLess, fromMore, ready, leave, roomNote: ref(roomNote),
-        men: ref(men), menLess, menMore, stop: ref(stop), stopLess, stopMore, second, begin, cancel, title: ref(title), text: ref(text), main, side, menu, agree, menuNote: ref(menuNote), drills, again, wide, resume, quit,
+        match: ref(match), hud: ref(hud), paint: ref(paint), pages: [home, room, dialog, play, menuPage, plan].map(ref), nameBox, codeBox, create, trip, join, solo, back, homeNote: ref(homeNote), keys: ref(keys), expand: fill, outside,
+        roomCode: ref(roomCode), copy, seatNames: rows.map((r) => ref(r[0])), seatStates: rows.map((r) => ref(r[1])), area: ref(area), areaLess, areaMore, from: ref(from), fromLess, fromMore, cruise: ref(cruise), cruiseLess, cruiseMore, ready, leave, roomNote: ref(roomNote),
+        men: ref(men), menLess, menMore, zone: ref(zone), zoneLess, zoneMore, stop: ref(stop), stopLess, stopMore, glide: ref(glide), glideLess, glideMore, second, begin, cancel, title: ref(title), text: ref(text), main, side, menu, agree, menuNote: ref(menuNote), drills, again, wide, resume, quit, bind,
     });
 } else {
 const dial = ui('Dial', content, { at: [500, -250, 0] }, [10, 10]); widget(dial, 36, { _right: 126, _bottom: 86 });

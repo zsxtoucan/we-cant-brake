@@ -1,5 +1,6 @@
 import { _decorator, Component, Enum, ERigidBodyType, EventKeyboard, geometry, input, Input, KeyCode, Node, PhysicsSystem, RigidBody, Vec3 } from 'cc';
 import { offFocusLost, onFocusLost } from './FocusLost';
+import { platform } from './Platform';
 import { Cart, Drive, IDLE, Mode } from './sim/Cart';
 import { TUNE } from './sim/Tuning';
 const { ccclass, property } = _decorator;
@@ -23,7 +24,7 @@ export function groundBelow(x: number, y: number, z: number, distance: number, n
     return physics.raycastClosest(ray, SOLID, distance, false) ? physics.raycastClosestResult.hitPoint.y : null;
 }
 
-/** 誰的按鍵：自己一台電腦時方向鍵與兩邊 Shift 都能用；兩人共用時 P1 用 WASD＋左 Shift、P2 用方向鍵＋右 Shift；NONE 是別台電腦在開。hold 是按著操作機關。 */
+/** 誰的按鍵：自己一台電腦時方向鍵與兩邊 Shift 都能用；兩人共用時 P1 用 WASD＋左 Shift、P2 用方向鍵＋右 Shift；NONE 是別台電腦在開。hold 是按著操作機關；超載鍵 P1 可以自己換（platform.turboKey），P2 固定用 /。 */
 export enum Seat { SOLO, P1, P2, NONE }
 Enum(Seat);
 const BINDS = {
@@ -98,8 +99,8 @@ export class CartController extends Component {
 
     /** 現在按著的駕駛鍵；yaw 是鏡頭朝向。 */
     read(): Drive {
-        const bind = BINDS[this.seat], f = this.view.forward;
-        return { ...IDLE, x: this.key(bind.right) - this.key(bind.left), y: this.key(bind.up) - this.key(bind.down), yaw: Math.atan2(f.x, -f.z), brake: !!this.key(bind.brake), hold: !!this.key(bind.hold) };
+        const bind = BINDS[this.seat], f = this.view.forward, turbo = this.seat === Seat.NONE || !this.managed ? [] : [this.seat === Seat.P2 ? KeyCode.SLASH : platform.turboKey]; // 光影測試場的 E 是轉鏡頭
+        return { ...IDLE, x: this.key(bind.right) - this.key(bind.left), y: this.key(bind.up) - this.key(bind.down), yaw: Math.atan2(f.x, -f.z), brake: !!this.key(bind.brake), hold: !!this.key(bind.hold), turbo: !!this.key(turbo) };
     }
 
     // ---------- 沒有裁判時：用剛體推進（光影測試場） ----------

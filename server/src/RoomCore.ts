@@ -1,6 +1,6 @@
-import { SEATS } from '../../assets/mine/scripts/sim/Match';
+import { Cruise, SEATS } from '../../assets/mine/scripts/sim/Match';
 import { ROUTE, STARTS } from '../../assets/mine/scripts/sim/Route';
-import { ASLEEP, CODE, HERE, IDLE_MINUTES, JoinOptions, packPing, Phase, PROTOCOL, RoomInfo, SeatInfo, SeatNote, TAKEN, unpackPing, Wire } from '../../assets/mine/scripts/net/Protocol';
+import { ASLEEP, CODE, HERE, IDLE_MINUTES, JoinOptions, packPing, Phase, PROTOCOL, RoomInfo, SeatInfo, SeatNote, TAKEN, tally, unpackPing, Wire } from '../../assets/mine/scripts/net/Protocol';
 import { Authority } from './Authority';
 
 /** 至少幾個人才能開始；中途走到剩下不到這麼多人，就回到準備畫面 */
@@ -54,8 +54,9 @@ export class RoomCore {
     private readonly seats: (Seat | null)[] = Array(SEATS).fill(null);
     private phase = Phase.LOBBY;
     private host = 0;
-    /** 從第幾個存點出發，房主選的 */
+    /** 從第幾個存點出發、要不要自動滑行，房主選的 */
     private start = 0;
+    private cruise = Cruise.TRIAL;
     /** 線上的人等斷線的人（剛建好時是等房主）到什麼時候；0 是不用等 */
     private hold = performance.now() + RoomCore.times.hold;
     private asking = false;
@@ -211,11 +212,12 @@ export class RoomCore {
 
     /** 一般訊息：準備、要不要繼續等、切到別的分頁、還有人在操作。 */
     message(line: Line, type: string, message: unknown) {
-        const i = this.seatOf(line), seat = this.seats[i], m = message as { on?: unknown; wait?: unknown; stop?: unknown } | null | undefined;
+        const i = this.seatOf(line), seat = this.seats[i], m = message as { on?: unknown; wait?: unknown; stop?: unknown; cruise?: unknown } | null | undefined;
         if (!seat) return;
         if (type === 'ready') this.ready(i, m?.on === true);
         else if (type === 'verdict') this.verdict(i, m?.wait === true);
         else if (type === 'start') this.choose(i, m?.stop);
+        else if (type === 'cruise') this.steer(i, m?.cruise);
         else if (type === 'away') {
             seat.away = m?.on === true;
             this.tell();
@@ -242,6 +244,7 @@ export class RoomCore {
             this.phase = Phase.PLAYING;
             this.result = null;
             this.gone = '';
+            this.authority.match.pace.cruise = this.cruise;
             this.authority.begin(performance.now(), RoomCore.times.countdown, taken, this.start);
         }
         this.tell();
@@ -252,6 +255,13 @@ export class RoomCore {
         if (i !== this.host || this.phase !== Phase.LOBBY || !STARTS.some((k) => k === stop)) return;
         this.start = stop as number;
         this.gather();
+        this.tell();
+    }
+
+    /** 房主選要不要自動滑行；開始之後就不能改，大家才在比同一種開法。 */
+    private steer(i: number, cruise: unknown) {
+        if (i !== this.host || this.phase !== Phase.LOBBY || cruise !== Cruise.OFF && cruise !== Cruise.TRIAL && cruise !== Cruise.ALL) return;
+        this.cruise = cruise;
         this.tell();
     }
 
@@ -282,10 +292,9 @@ export class RoomCore {
         if (now - this.active > RoomCore.times.idle) { this.expire(); return; }
         this.authority.advance(now);
         if (this.phase === Phase.PLAYING && match.roster.length && match.shared === match.last) {
-            const { time, crashes, saves, falls, resets } = match.team;
             this.phase = Phase.FINISHED;
             this.start = 0;
-            this.result = { time, crashes, saves, falls, resets, men: match.carts.map(({ here, punches, flips, thrown }, i) => (here ? { name: this.seats[i]?.name ?? '', punches, flips, thrown, saved: match.crew.men[i].saved, rode: match.crew.men[i].rode } : null)) };
+            this.result = tally(match, this.seats.map((s) => s?.name ?? ''));
             this.tell();
         } else if (this.phase === Phase.FINISHED && match.shared !== match.last) { // 在終點一起按重來；過關後才進來的人也一起
             this.phase = Phase.PLAYING;
@@ -328,7 +337,7 @@ export class RoomCore {
     private tell() {
         this.nextTell = performance.now() + PINGS;
         const seats = this.seats.map((s) => s && { name: s.name, ready: s.ready, online: s.online, away: s.away, ping: s.ping });
-        const info: RoomInfo = { code: this.code, phase: this.phase, host: this.host, judge: this.judge, seats, start: this.start, hold: this.hold, asking: this.asking, result: this.result, gone: this.gone };
+        const info: RoomInfo = { code: this.code, phase: this.phase, host: this.host, judge: this.judge, seats, start: this.start, cruise: this.cruise, hold: this.hold, asking: this.asking, result: this.result, gone: this.gone };
         this.each((s) => s.line.send('room', info));
     }
 }

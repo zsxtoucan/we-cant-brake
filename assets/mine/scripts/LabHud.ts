@@ -43,13 +43,13 @@ export class LabHud extends Component {
 
     lateUpdate(dt: number) {
         if (!this.content.active) return;
-        const { lab } = this, cart = lab.cart.state, danger = cart.speed > TUNE.flipSpeed || cart.flip > 0;
+        const { lab } = this, cart = lab.cart.state, tip = cart.risk > TUNE.flipWarn || cart.tip > 0;
         this.speed.string = `${Math.round(cart.speed * 3.6)}`;
         this.mode.string = `km/h\n${MODE_TEXT[cart.mode]}`;
-        setText(this.warning, cart.flip > 0 ? '▲ 翻車！' : danger ? '▲ 紅區！急煞會翻車' : '');
+        setText(this.warning, cart.flip > 0 ? '▲ 翻車！' : tip ? '▲ 要翻了！放開煞車' : '');
         const g = this.panels, t = this.content.getComponent(UITransform)!, ratio = cart.speed / TUNE.maxSpeed, red = TUNE.flipSpeed / TUNE.maxSpeed, at = this.dialAt.position;
         g.clear();
-        paintSpeedLines(g, -t.width / 2, t.width / 2, t.height, ratio);
+        paintSpeedLines(g, -t.width / 2, t.width / 2, t.height, (ratio - 0.8) / 0.2);
         paintDial(g, at.x, at.y, ratio, red);
         this.speed.color = ratio > red ? CREAM : WHITE;
         paintBox(g, this.status);

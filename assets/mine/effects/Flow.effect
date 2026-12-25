@@ -1,0 +1,104 @@
+// 會流動的表面：水面、水流、岩漿、瀑布、輸送帶與加速地板。兩層花紋各自移動，疊起來像水波；不受光影響，會被霧蓋住。
+CCEffect %{
+  techniques:
+  - name: opaque
+    passes:
+    - vert: flow-vs:vert
+      frag: flow-fs:frag
+      properties: &props
+        mainTexture: { value: grey }
+        tiling:      { value: [0.1, 0.1, 0.16, 0.16] }
+        speed:       { value: [0, 0, 0, 0] }
+        low:         { value: [0.1, 0.4, 0.5, 1], linear: true, editor: { type: color } }
+        high:        { value: [1, 1, 1, 1], linear: true, editor: { type: color } }
+        shape:       { value: [0.4, 0.6, 1, 1] }
+  - name: transparent
+    passes:
+    - vert: flow-vs:vert
+      frag: flow-fs:frag
+      rasterizerState:
+        cullMode: none
+      depthStencilState:
+        depthTest: true
+        depthWrite: false
+      blendState:
+        targets:
+        - blend: true
+          blendSrc: src_alpha
+          blendDst: one_minus_src_alpha
+          blendSrcAlpha: src_alpha
+          blendDstAlpha: one_minus_src_alpha
+      properties: *props
+}%
+
+CCProgram flow-vs %{
+  precision highp float;
+  #include <legacy/input>
+  #include <builtin/uniforms/cc-global>
+  #include <legacy/decode-base>
+  #include <legacy/local-batch>
+
+  #if USE_VERTEX_COLOR
+    in lowp vec4 a_color;
+    out lowp vec4 v_color;
+  #endif
+  out highp vec2 v_a;
+  out highp vec2 v_b;
+  out highp vec3 v_world;
+
+  uniform FlowMove {
+    vec4 tiling; // 兩層花紋每公尺重複幾次
+    vec4 speed;  // 兩層花紋每秒移動幾次
+  };
+
+  vec4 vert () {
+    vec4 position;
+    CCVertInput(position);
+    mat4 matWorld;
+    CCGetWorldMatrix(matWorld);
+    vec4 world = matWorld * position;
+    v_world = world.xyz;
+    #if USE_WORLD_UV
+      vec2 uv = world.xz;
+    #else
+      vec2 uv = a_texCoord;
+    #endif
+    v_a = uv * tiling.xy + fract(speed.xy * cc_time.x);
+    v_b = uv * tiling.zw + fract(speed.zw * cc_time.x);
+    #if USE_VERTEX_COLOR
+      v_color = a_color;
+    #endif
+    return cc_matProj * (cc_matView * world);
+  }
+}%
+
+CCProgram flow-fs %{
+  precision highp float;
+  #include <legacy/output-standard>
+  #include <legacy/fog-fs>
+
+  in highp vec2 v_a;
+  in highp vec2 v_b;
+  in highp vec3 v_world;
+  #if USE_VERTEX_COLOR
+    in lowp vec4 v_color;
+  #endif
+
+  uniform sampler2D mainTexture;
+  uniform FlowLook {
+    vec4 low;   // 底色
+    vec4 high;  // 花紋的顏色
+    vec4 shape; // 花紋從多亮開始出現、到多亮最明顯；底色與花紋各要多亮，超過 1 會發光
+  };
+
+  vec4 frag () {
+    float k = (texture(mainTexture, v_a).r + texture(mainTexture, v_b).r) * 0.5;
+    vec4 o = mix(vec4(low.rgb * shape.z, low.a), vec4(high.rgb * shape.w, high.a), smoothstep(shape.x, shape.y, k));
+    #if USE_VERTEX_COLOR
+      o.rgb *= SRGBToLinear(v_color.rgb);
+      o.a *= v_color.a;
+    #endif
+    CC_APPLY_FOG(o, v_world);
+    return CCFragOutput(o);
+  }
+}%

@@ -4,8 +4,9 @@
 import { writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
+import { areas } from './areas.mjs';
 import { crew } from './crew.mjs';
-import { add, beam, BEAM, bolt, CORAL, cross, DARK, dot, field, GAP, glb, helmet, hex, ID, lerp3, lift, Mesh, mul, norm, ORANGE, PURPLE, range, reseed, RIM, rnd, smooth, STEEL, sub, tint, wood, Xf } from './mesh.mjs';
+import { add, beam, BEAM, bolt, boulder, CORAL, cross, DARK, dot, field, GAP, glb, helmet, hex, ID, lerp3, lift, Mesh, mul, norm, ORANGE, PURPLE, range, reseed, RIM, rnd, smooth, STEEL, sub, tint, wood, Xf } from './mesh.mjs';
 import { works } from './works.mjs';
 
 const stats = [];
@@ -128,36 +129,8 @@ const LOW = []; // 岩石的低面數版本，放進 Duo.glb
             quad([at(j, top, r), at(j + 1, top, r), [0, h, 0]], up, [mid, mid, hi]);
         }
     });
-    // 岩石：一顆球被十幾個平面削過，稜線修圓。每一面各給一個深淺，形成大塊亮暗
-    const ico = (depth) => {
-        const t = (1 + Math.sqrt(5)) / 2; let v = [[-1, t, 0], [1, t, 0], [-1, -t, 0], [1, -t, 0], [0, -1, t], [0, 1, t], [0, -1, -t], [0, 1, -t], [t, 0, -1], [t, 0, 1], [-t, 0, -1], [-t, 0, 1]].map(norm);
-        let f = [[0, 11, 5], [0, 5, 1], [0, 1, 7], [0, 7, 10], [0, 10, 11], [1, 5, 9], [5, 11, 4], [11, 10, 2], [10, 7, 6], [7, 1, 8], [3, 9, 4], [3, 4, 2], [3, 2, 6], [3, 6, 8], [3, 8, 9], [4, 9, 5], [2, 4, 11], [6, 2, 10], [8, 6, 7], [9, 8, 1]];
-        for (let d = 0; d < depth; d++) { const memo = new Map(), mid = (a, b) => { const k = a < b ? a + '_' + b : b + '_' + a; if (!memo.has(k)) { memo.set(k, v.length); v.push(norm(add(v[a], v[b]))); } return memo.get(k); }; f = f.flatMap(([a, b, c]) => { const x = mid(a, b), y = mid(b, c), z = mid(c, a); return [[a, x, z], [b, y, x], [c, z, y], [x, y, z]]; }); }
-        return { v, f };
-    };
-    const { v: DIR, f: FACE } = ico(4), COARSE = ico(3).f, SHADE = hex(0x2b6689), TEAL = hex(0x359a9e), CAP = hex(0x58c4bb);
-    for (const [name, s0] of [['RockA', 301], ['RockB', 77], ['RockC', 913]]) {
-        m = M(name); reseed(s0);
-        const cuts = Array.from({ length: 22 }, (_, i) => { const y = i < 14 ? range(-0.28, 0.34) : range(0.45, 0.95) * (i % 3 ? 1 : -1), a = i * 2.399963 + range(-0.4, 0.4), q = Math.sqrt(1 - y * y); return { n: [Math.cos(a) * q, y, Math.sin(a) * q], h: range(0.66, 0.94), t: rnd() }; });
-        const P = [], C = [];
-        for (const d of DIR) {
-            const R = cuts.map((c) => { const k = dot(d, c.n); return k > 0.05 ? c.h / k : 9; }), lo = Math.min(...R), K = 0.022; let w = 0, t = 0, r = 0;
-            R.forEach((v, i) => { const e = Math.exp(-(v - lo) / K); w += e; r += v * e; t += cuts[i].t * Math.exp(-(v - lo) / 0.012); });
-            const sharp = R.reduce((q, v) => q + Math.exp(-(v - lo) / 0.012), 0), p = mul(d, Math.min(1.12, r / w - 0.03 * (w - 1))), k = t / sharp;
-            P.push(p); C.push(lerp3(lerp3(SHADE, TEAL, smooth(0.05, 0.9, k)), CAP, smooth(0.45, 0.95, p[1]) * 0.55 + (k > 0.8 ? 0.18 : 0)));
-        }
-        const N = P.map(() => [0, 0, 0]);
-        for (const t of FACE) { const n = cross(sub(P[t[1]], P[t[0]]), sub(P[t[2]], P[t[0]])); t.forEach((i) => { N[i] = add(N[i], n); }); }
-        const skin = (m, tris, count) => {
-            const g = m.group('Rock'), put = (i, u) => m.vert(g, ID, P[i], norm(N[i]), [u * 3, P[i][1] * 1.2], C[i]), turn = (i) => Math.atan2(P[i][2], P[i][0]) / Math.PI, ids = P.slice(0, count).map((_, i) => put(i, turn(i)));
-            for (const t of tris) { // 貼圖接縫跨過的面，另一側的點要多轉一圈
-                const u = t.map(turn), seam = Math.max(...u) - Math.min(...u) >= 3 / Math.PI;
-                m.tri(g, ...t.map((i, k) => (seam && u[k] < 0 ? put(i, u[k] + 2) : ids[i])));
-            }
-        };
-        skin(m, FACE, P.length);
-        const low = new Mesh(name + '_Low'); skin(low, COARSE, 642); LOW.push(low); // 遊戲場景用：面數剩四分之一，法線與顏色沿用細的那顆，每盞礦燈都要重畫一次岩壁，所以差很多
-    }
+    const TEAL = { shade: hex(0x2b6689), mid: hex(0x359a9e), cap: hex(0x58c4bb) };
+    for (const [name, seed] of [['RockA', 301], ['RockB', 77], ['RockC', 913]]) { const [full, low] = boulder(name, seed, TEAL); list.push(full); LOW.push(low); }
     m = M('Puff'); m.blob('Puff', [[0, 0, 0, 0.17], [0.15, 0.01, 0.03, 0.12], [-0.14, 0.02, 0.05, 0.13], [0.03, 0.13, -0.02, 0.13], [0.02, 0.0, -0.15, 0.115], [-0.05, 0.01, 0.16, 0.12]].map(([x, y, z, r]) => ({ at: [x, y, z], r: [r, r, r], col: [1, 1, 1] })), { k: 0.045, seg: 40 });
     m = M('Shaft'); // 光束：單位寬、單位長的十字雙面片，頂端在原點往 -Y
     for (const a of [0, 60, 120]) for (const s of [1, -1]) m.poly('Shaft', new Xf([0, 0, 0], [0, a, 0]), [[-0.5, 0, 0], [0.5, 0, 0], [0.5, -1, 0], [-0.5, -1, 0]], [[0, 0, s]], [[0, 0], [1, 0], [1, 1], [0, 1]], [1, 1, 1]);
@@ -297,6 +270,6 @@ const WHEEL = { x: 0.88, z: 0.74, r: 0.38 };
     list.push(...LOW);
     stats.push(...glb('Duo', list));
 }
-stats.push(...crew(), ...works());
+stats.push(...crew(), ...works(), ...areas());
 console.table(stats.map((s) => ({ mesh: s.mesh, tris: s.triangles, materials: s.materials.join(' '), size: s.size.join(' x '), min: s.min.join(' ') })));
 writeFileSync(join(dirname(fileURLToPath(import.meta.url)), 'model-stats.json'), JSON.stringify(stats, null, 1));

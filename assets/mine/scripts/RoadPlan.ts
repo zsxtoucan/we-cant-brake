@@ -1,7 +1,11 @@
-import { Carpenter, Dice, Line, ROW, spot, Vec } from './Carpenter';
+import { BOARDS, Carpenter, Coat, Dice, Floor, Line, PLANKS, spot, STEEL, Vec } from './Carpenter';
+import { decorate } from './Decor';
+import { divider, frameOff, gantry, lampPost, lintel, ribbon, vault } from './Mason';
 import { Course, FENCE, Look, Prop, Rail, Slab } from './sim/Course';
-import { Spot } from './sim/Path';
-import { Job, Mark, Route } from './sim/Layout';
+import { Path, Spot } from './sim/Path';
+import { Arm, Blast, Current, Flow, Harm, Job, Mark, Route } from './sim/Layout';
+import { TUNE } from './sim/Tuning';
+import { Frame, ICY, Theme, themeAt, THEMES } from './Themes';
 
 /** 一段路幾公尺；畫面一次搭一段 */
 export const CHUNK = 24;
@@ -9,83 +13,89 @@ export const CHUNK = 24;
 /** 擺一個現成的模型：位置相對於這一段路的原點，旋轉是角度。 */
 export interface Piece { name: string; at: Vec; turn: Vec; size: Vec }
 
-/** 自己會動的一組木工：左右搖的橋面、踩踏板才升起的護欄。原點在 at，順著 line 的前方。 */
-export interface Moving { slab: Slab; line: Line; work: Carpenter }
+/** 會動的路面與護欄怎麼動：左右搖或歪、踩踏板才升起、左右漂、通電才伸出來、一塊一塊崩落、通電才亮的加速地板。 */
+export enum Motion { SWAY, GUARD, FLOE, POWER, FALL, BOOST }
+
+/** 自己會動的一組木工。原點在 line；group 是第幾組線路（護欄是第幾座、崩落是第幾段），s 是從哪個里程開始、long 是多長。 */
+export interface Moving { kind: Motion; slab: Slab | null; group: number; s: number; long: number; line: Line; work: Carpenter }
 
 export interface Chunk {
     index: number;
     /** 原點在世界中的位置 */
     origin: Vec;
     work: Carpenter;
-    sways: Moving[];
-    guards: Moving[];
+    movers: Moving[];
     pieces: Piece[];
     /** 燈籠的位置，補光燈放在這附近 */
     lanterns: Vec[];
 }
 
 /** 一塊路面的一側。more 是後面接著同一條護欄，柱子由後面那段立。 */
-interface Side { slab: Slab; side: -1 | 1; rail: Rail; guard: boolean; more: boolean }
+interface Side { side: -1 | 1; rail: Rail; guard: boolean; more: boolean }
 
 /** 護欄柱子的間距、橋腳的間距與深度 */
 const SPAN = 4, LEG = 8, DEEP = 14;
-/** 第幾公尺開始換成下一幕的水晶 */
-const ACTS = [1200, 2400];
-export const CRYSTALS = ['Crystal', 'CrystalPink', 'CrystalGold'];
-const ROCKS = ['RockA_Low', 'RockB_Low', 'RockC_Low'];
+/** 沿路每幾公尺一格，記下附近的路面 */
+const CELL = 12;
 const SIGNS = { [Mark.RIGHT]: 'SignRight', [Mark.LEFT]: 'SignLeft', [Mark.SLOW]: 'SignSlow', [Mark.JUMP]: 'SignJump', [Mark.MERGE]: 'SignMerge' };
-const DEG = 180 / Math.PI;
-/** 路朝正前方（-Z）時光束的方向；主光也是這個角度轉半圈 */
-export const SUN = 53.13;
+const DEG = 180 / Math.PI, HERE = new Spot();
 /** 沿路每隔幾公尺記一次中心與寬度，找岩石能放的地方用 */
 const STEP = 3;
-
-/** 依節點的角度（先 X、再 Z、再 Y）轉一個方向；back 是轉回去。 */
-const spin = (v: Vec, turn: Vec, back = false): Vec => {
-    let [x, y, z] = v;
-    const [cx, sx, cy, sy, cz, sz] = [turn[0], turn[1], turn[2]].reduce<number[]>((o, a) => o.concat(Math.cos(a / DEG), Math.sin(a / DEG) * (back ? -1 : 1)), []);
-    const about = { x: () => { [y, z] = [y * cx - z * sx, y * sx + z * cx]; }, y: () => { [z, x] = [z * cy - x * sy, z * sy + x * cy]; }, z: () => { [x, y] = [x * cz - y * sz, x * sz + y * cz]; } };
-    for (const axis of back ? (['y', 'z', 'x'] as const) : (['x', 'z', 'y'] as const)) about[axis]();
-    return [x, y, z];
-};
+/** 貼圖一格是水流走幾秒的距離：流得越快，花紋拉得越長 */
+const BEAT = 0.5;
+const FLOWS = { [Flow.STREAM]: Coat.STREAM, [Flow.BELT]: Coat.BELT, [Flow.BOOST]: Coat.BOOST, [Flow.MAGNET]: Coat.MAGNET };
 
 const lane = (b: Slab, s: number) => { const t = Math.max(0, Math.min(1, (s - b.s0) / (b.s1 - b.s0))); return { l: b.l0 + (b.l1 - b.l0) * t, r: b.r0 + (b.r1 - b.r0) * t, h: b.h0 + (b.h1 - b.h0) * t, slope: (b.h1 - b.h0) / (b.s1 - b.s0) }; };
 
+/** 里程 s、比路線高 h 的橫線；slope 是路面自己另外的坡度。origin 是原點。 */
+export function lineAt(path: Path, s: number, h: number, slope: number, origin: Vec): Line {
+    const { fx, fz, grade } = path.at(s, HERE), p = path.place(s, 0, h), g = grade + slope, q = 1 / Math.hypot(1, g);
+    return { at: [p.x - origin[0], p.y - origin[1], p.z - origin[2]], f: [fx * q, g * q, fz * q], r: [-fz, 0, fx], u: [-fx * g * q, q, -fz * g * q] };
+}
+
 /**
  * 整條路要怎麼搭：路面、護欄、橋腳、支架照碰撞用的同一份資料產生，所以看到的邊緣就是規則裡的邊緣；
- * 岩壁、水晶、支架的位置由種子決定，每台電腦看到的都一樣。不碰引擎。
+ * 岩壁、佈景的位置由種子決定，每台電腦看到的都一樣。每一區的材料與顏色在 Themes，路旁的佈景在 Decor。不碰引擎。
  */
 export class RoadPlan {
     readonly count: number;
+    /** 每一區從哪裡開始 */
+    readonly starts: number[];
     private readonly slabs: Slab[];
-    private readonly sides: Side[] = [];
+    private readonly cells: Slab[][] = [];
     private readonly arches: number[] = [];
     private readonly centers: { x: number; z: number; half: number }[] = [];
     private readonly spot = new Spot();
 
     constructor(private readonly course: Course, private readonly route: Route) {
         this.count = Math.ceil(course.path.length / CHUNK);
+        this.starts = route.areas.map((a) => a.s);
         this.slabs = route.slabs.filter((b) => b.look !== Look.LEAF && b.look !== Look.RAFT); // 斷橋與渡台由 GateView 搭
-        for (const slab of this.slabs) for (const side of [-1, 1] as const) {
-            const own = side < 0 ? slab.left : slab.right, guard = own === Rail.NONE && slab.guard >= 0, rail = guard ? Rail.LOW : own, end = side < 0 ? slab.l1 : slab.r1;
-            const more = rail !== Rail.NONE && this.slabs.some((b) => Math.abs(b.s0 - slab.s1) < 0.01 && Math.abs(b.h0 - slab.h1) < 0.01 && Math.abs((side < 0 ? b.l0 : b.r0) - end) < 0.4 && (side < 0 ? b.left : b.right) !== Rail.NONE);
-            this.sides.push({ slab, side, rail, guard, more });
-        }
+        for (const b of this.slabs) for (let k = Math.max(0, Math.floor((b.s0 - 1) / CELL)); k <= Math.floor((b.s1 + 1) / CELL); k++) (this.cells[k] ??= []).push(b);
         for (let s = 0; s <= course.path.length; s += STEP) {
             const { x, z } = course.path.place(s, 0, 0), [l, r] = this.outer(s);
             this.centers.push({ x, z, half: Math.max(-l, r) });
         }
-        const dice = new Dice(41), busy = route.tasks.map((t) => (t.job === Job.WINCH ? [t.to - 15, t.to + 20] : [t.start - 12, t.end + 10]));
+        const dice = new Dice(41), busy = [...route.tasks.map((t) => (t.job === Job.WINCH ? [t.to - 15, t.to + 20] : t.job === Job.FERRY ? [t.start - 12, t.end + 10] : [t.start - 4, t.end + 4])), ...route.sweepers.map((q) => [q.s - 4, q.s + 4]), ...route.blasts.filter((q) => q.kind === Harm.CRUSHER || q.kind === Harm.ICICLE).map((q) => [q.s - 4, q.s + 4]), ...route.duos.map((q) => [q.s - 3, q.s + 30])];
         for (let s = 9; s < course.path.length - 20; s += dice.range(19, 27)) {
-            const here = this.slabs.filter((b) => b.s0 < s + 3 && b.s1 > s - 3);
-            if (here.length && here.every((b) => b.look === Look.DECK && b.s0 < s - 1 && b.s1 > s + 1) && !busy.some(([a, b]) => s > a && s < b) && !route.depots.some((d) => Math.abs(d.s - s) < 5)) this.arches.push(s);
+            const here = this.near(s).filter((b) => b.s0 < s + 3 && b.s1 > s - 3);
+            if (here.length && here.every((b) => b.look === Look.DECK && b.s0 < s - 1 && b.s1 > s + 1 && b.fall < 0) && !busy.some(([a, b]) => s > a && s < b) && !route.depots.some((d) => Math.abs(d.s - s) < 5)) this.arches.push(s);
         }
+    }
+
+    /** 里程 s 附近的路面。 */
+    private near(s: number) {
+        return this.cells[Math.max(0, Math.floor(s / CELL))] ?? [];
+    }
+
+    theme(s: number): Theme {
+        return THEMES[themeAt(this.starts, s)];
     }
 
     /** 里程 s 兩側最外面的邊緣；那裡是空隙就用附近的寬度。 */
     outer(s: number): [number, number] {
         let l = Infinity, r = -Infinity;
-        for (let far = 0; l > r && far < 60; far += 4) for (const b of this.slabs) {
+        for (let far = 0; l > r && far < 60; far += 4) for (let k = Math.floor((s - far) / CELL); k <= Math.floor((s + far) / CELL); k++) for (const b of this.cells[k] ?? []) {
             if (b.s0 > s + far || b.s1 < s - far) continue;
             const at = lane(b, s);
             l = Math.min(l, at.l);
@@ -96,22 +106,29 @@ export class RoadPlan {
 
     /** 一直都在的路面有沒有蓋到這裡。 */
     private covered(s: number, d: number) {
-        return this.slabs.some((b) => { if (s < b.s0 || s > b.s1) return false; const { l, r } = lane(b, s); return d >= l && d <= r; });
+        return this.near(s).some((b) => { if (s < b.s0 || s > b.s1) return false; const { l, r } = lane(b, s); return d >= l && d <= r; });
     }
 
-    /** 里程 s、比路線高 h 的橫線；slope 是路面自己另外的坡度。origin 是原點。 */
-    line(s: number, h: number, slope: number, origin: Vec): Line {
-        const { path } = this.course, { fx, fz, grade } = path.at(s, this.spot), p = path.place(s, 0, h), g = grade + slope, q = 1 / Math.hypot(1, g);
-        return { at: [p.x - origin[0], p.y - origin[1], p.z - origin[2]], f: [fx * q, g * q, fz * q], r: [-fz, 0, fx], u: [-fx * g * q, q, -fz * g * q] };
+    /** 里程 s 的正中央是不會動的一般路面。 */
+    solid(s: number) {
+        return this.near(s).some((b) => s > b.s0 && s < b.s1 && b.look === Look.DECK && b.fall < 0 && b.power < 0);
     }
 
-    /** 路線方向換成節點的角度。 */
-    private yaw(s: number) {
+    line(s: number, h: number, slope: number, origin: Vec) {
+        return lineAt(this.course.path, s, h, slope, origin);
+    }
+
+    /** 路線方向與坡度換成節點的角度。 */
+    yaw(s: number) {
         return -this.course.path.at(s, this.spot).yaw * DEG;
     }
 
+    pitch(s: number) {
+        return Math.atan(this.course.path.at(s, this.spot).grade) * DEG;
+    }
+
     /** 一塊石頭放在 (x, z) 會不會壓到附近的路。 */
-    private free(x: number, z: number, s: number, radius: number) {
+    free(x: number, z: number, s: number, radius: number) {
         const from = Math.max(0, Math.floor((s - 130) / STEP)), to = Math.min(this.centers.length - 1, Math.ceil((s + 130) / STEP));
         for (let i = from; i <= to; i++) { const c = this.centers[i], far = radius + c.half + 1; if ((c.x - x) ** 2 + (c.z - z) ** 2 < far * far) return false; }
         return true;
@@ -119,125 +136,184 @@ export class RoadPlan {
 
     /** 搭第 k 段。每搭好一小部分就交還一次，讓畫面可以分好幾幀做完。 */
     *build(k: number): Generator<void, Chunk> {
-        const from = k * CHUNK, to = from + CHUNK, start = this.course.path.place(from, 0, 0), origin: Vec = [start.x, start.y, start.z], inside = (s: number) => s >= from && s < to;
-        const chunk: Chunk = { index: k, origin, work: new Carpenter(1000 + k), sways: [], guards: [], pieces: [], lanterns: [] }, near = this.slabs.filter((b) => b.s0 < to + 1 && b.s1 > from - 1);
-        const moving = new Map<Slab, Moving>();
-        for (const b of near) {
-            if (b.sway) { // 會搖的橋自己一組，座標相對於這一小段的起點
-                const s = Math.max(b.s0, from), line = this.line(s, lane(b, s).h, 0, origin), m: Moving = { slab: b, line, work: new Carpenter(3000 + k) };
-                moving.set(b, m);
-                chunk.sways.push(m);
-            }
-            const m = moving.get(b), work = m?.work ?? chunk.work, zero: Vec = m ? [origin[0] + m.line.at[0], origin[1] + m.line.at[1], origin[2] + m.line.at[2]] : origin;
-            yield* this.deck(b, work, zero, inside, from);
-        }
-        for (const side of this.sides) if (near.indexOf(side.slab) >= 0) {
-            const m = moving.get(side.slab), zero: Vec = m ? [origin[0] + m.line.at[0], origin[1] + m.line.at[1], origin[2] + m.line.at[2]] : origin;
-            this.edge(side, chunk, m?.work ?? chunk.work, zero, inside);
+        const from = k * CHUNK, to = from + CHUNK, start = this.course.path.place(from, 0, 0), origin: Vec = [start.x, start.y, start.z], inside = (s: number) => s >= from && s < to, theme = this.theme(from + CHUNK / 2);
+        const chunk: Chunk = { index: k, origin, work: new Carpenter(1000 + k, theme.wood), movers: [], pieces: [], lanterns: [] };
+        for (const b of this.slabs) {
+            if (b.s0 >= to + 1 || b.s1 <= from - 1) continue;
+            const pick = this.pick(b, chunk, theme, from);
+            yield* this.deck(b, pick, inside, from, theme);
+            this.edges(b, pick, chunk, inside, theme);
         }
         yield;
-        for (const s of this.arches) if (inside(s)) {
-            const [l, r] = this.outer(s), line = this.line(s, 0, 0, origin);
-            for (const at of chunk.work.arch({ ...line, u: [0, 1, 0] }, l - 0.62, r + 0.62, 3)) {
-                chunk.lanterns.push(at);
-                chunk.pieces.push({ name: 'Lantern', at, turn: [0, this.yaw(s), 0], size: [1, 1, 1] });
-            }
-        }
+        for (const s of this.arches) if (inside(s)) this.arch(chunk, s, theme);
         yield;
-        this.furniture(chunk, inside);
+        this.furniture(chunk, inside, theme);
         yield;
-        this.cave(chunk, from);
+        yield* this.hazards(chunk, inside, theme);
+        yield* decorate(this, this.course.path, this.route, chunk, from, themeAt(this.starts, from + CHUNK / 2));
         return chunk;
+    }
+
+    /** 新的一組會動的東西，原點在里程 s。 */
+    private mover(chunk: Chunk, kind: Motion, s: number, h: number, slab: Slab | null, group: number, theme: Theme, long = 0): Moving {
+        const m: Moving = { kind, slab, group, s, long, line: this.line(s, h, 0, chunk.origin), work: new Carpenter(3000 + Math.round(s * 7), theme.wood) };
+        chunk.movers.push(m);
+        return m;
+    }
+
+    /** 這塊路面在里程 s 的部分要蓋在哪一組木工上：不會動的就是整段的木工；會崩的路每 4 公尺一塊。 */
+    private pick(b: Slab, chunk: Chunk, theme: Theme, from: number) {
+        const still = { work: chunk.work, zero: chunk.origin }, zero = ({ line: { at }, work }: Moving) => ({ work, zero: [chunk.origin[0] + at[0], chunk.origin[1] + at[1], chunk.origin[2] + at[2]] as Vec });
+        if (b.fall >= 0) {
+            const n = Math.max(1, Math.round((b.s1 - b.s0) / SPAN)), long = (b.s1 - b.s0) / n, slices: { work: Carpenter; zero: Vec }[] = [];
+            return (s: number) => { const i = Math.max(0, Math.min(n - 1, Math.floor((s - b.s0) / long))), at = b.s0 + long * i; return slices[i] ??= zero(this.mover(chunk, Motion.FALL, at, lane(b, at).h, b, b.fall, theme, long)); };
+        }
+        const kind = b.reach ? Motion.FLOE : b.power >= 0 ? Motion.POWER : b.sway || b.lean >= 0 ? Motion.SWAY : -1;
+        if (kind < 0) return () => still;
+        let one: { work: Carpenter; zero: Vec } | null = null;
+        return () => one ??= zero(this.mover(chunk, kind, Math.max(b.s0, from), lane(b, Math.max(b.s0, from)).h, b, b.power, theme));
     }
 
     // ---------- 路面 ----------
 
-    private *deck(b: Slab, work: Carpenter, zero: Vec, inside: (s: number) => boolean, from: number) {
-        const len = b.s1 - b.s0, n = Math.max(1, Math.round(len / ROW)), pitch = len / n, bridge = b.look === Look.BRIDGE, first = Math.max(0, Math.floor((from - b.s0) / pitch) - 1);
-        let a: Line | null = null, count = 0;
+    private style(b: Slab, theme: Theme): Floor {
+        if (b.ice > 0) return ICY;
+        return b.look === Look.DECK || b.look === Look.RAMP ? theme.deck ?? PLANKS : theme.bridge ?? BOARDS;
+    }
+
+    private *deck(b: Slab, pick: ReturnType<RoadPlan['pick']>, inside: (s: number) => boolean, from: number, theme: Theme) {
+        const style = this.style(b, theme), len = b.s1 - b.s0, n = Math.max(1, Math.round(len / style.row)), pitch = len / n, first = Math.max(0, Math.floor((from - b.s0) / pitch) - 1), pale = theme.frame === Frame.POST && b.look === Look.BRIDGE;
+        let a: Line | null = null, was: Carpenter | null = null, count = 0;
         for (let i = first; i < n; i++) {
             const s = b.s0 + pitch * i;
             if (!inside(s + pitch / 2)) { if (s > from) break; continue; }
-            const p = lane(b, s), q = lane(b, s + pitch);
+            const p = lane(b, s), q = lane(b, s + pitch), { work, zero } = pick(s + pitch / 2);
+            if (work !== was) { a = null; was = work; }
             a ??= this.line(s, p.h, p.slope, zero);
             const next = this.line(s + pitch, q.h, q.slope, zero);
-            work.row(a, next, p.l, p.r, q.l, q.r, bridge, bridge ? 0.07 : 0);
+            work.row(a, next, p.l, p.r, q.l, q.r, style);
             if (b.look === Look.RAMP && b.h1 > b.h0 && b.h1 > 0.5 && i % 3 === 1) for (let d = p.l + 1.6; d < p.r - 1; d += 2.4) work.chevron(a, next, d, 0.8);
             a = next;
             if (++count % 6 === 0) yield;
         }
         for (const [s, back] of [[b.s0, 1], [b.s1, -1]]) { // 懸空的頭尾貼警示條
             const at = lane(b, s), mid = (at.l + at.r) / 2;
-            if (!inside(s + back * 0.3) || at.r - at.l < 1 || s < 1 || s > this.course.path.length - 1 || this.covered(s - back * 0.4, mid)) continue;
-            const line = this.line(s + back * 0.27, at.h, at.slope, zero);
+            if (!inside(s + back * 0.3) || at.r - at.l < 1 || s < 1 || s > this.course.path.length - 1 || !b.reach && this.covered(s - back * 0.4, mid)) continue;
+            const { work, zero } = pick(s + back * 0.3), line = this.line(s + back * 0.27, at.h, at.slope, zero);
             work.stripes(spot(line, at.l + 0.05, 0.015), spot(line, at.r - 0.05, 0.015), 0.5, 0.06, line.u);
         }
+        if (b.reach) { this.floe(b, pick(b.s0), style); return; }
         for (let s = Math.ceil(Math.max(b.s0 + 1, from) / LEG) * LEG - LEG / 2; s < b.s1 - 0.6; s += LEG) {
             if (s < b.s0 + 0.6 || !inside(s)) continue;
             const at = lane(b, s);
             if (at.r - at.l < 3) continue;
-            const line = this.line(s, at.h, 0, zero);
-            if (!b.sway) { work.trestle(line, at.l, at.r, DEEP); continue; }
-            for (const d of [at.l + 0.12, at.r - 0.12]) work.bar(work.frame.paint, spot(line, d, -0.4), [spot(line, d)[0], spot(line, d)[1] + 17, spot(line, d)[2]], 0.09, 0.09, { up: line.f, col: [1, 0.91, 0.72], round: 0.03, caps: false }); // 會搖的橋是吊著的
+            const { work, zero } = pick(s), line = this.line(s, at.h, 0, zero);
+            if (!b.sway && !pale) {
+                if (style.coat === Coat.STEEL) work.trestle(line, at.l, at.r, DEEP, work.floor.steel, [0.44, 0.5, 0.64]);
+                else if (theme.frame === Frame.VAULT) work.trestle(line, at.l, at.r, DEEP, work.floor.stone, [theme.stone[0] * 0.8, theme.stone[1] * 0.8, theme.stone[2] * 0.8]);
+                else work.trestle(line, at.l, at.r, theme.frame === Frame.POST ? 7 : DEEP);
+                continue;
+            }
+            for (const d of [at.l + 0.12, at.r - 0.12]) work.bar(work.frame.paint, spot(line, d, -0.4), [spot(line, d)[0], spot(line, d)[1] + 17, spot(line, d)[2]], 0.09, 0.09, { up: line.f, col: [1, 0.91, 0.72], round: 0.03, caps: false }); // 會搖的橋、深淵裡的橋是吊著的
             work.bar(work.floor.wood, spot(line, at.l, -0.42), spot(line, at.r, -0.42), 0.36, 0.3, { up: line.f });
         }
     }
 
-    /** 路面一側的護欄、邊條與底下的側樑。 */
-    private edge({ slab: b, side, rail, guard, more }: Side, chunk: Chunk, work: Carpenter, zero: Vec, inside: (s: number) => boolean) {
-        const len = b.s1 - b.s0, n = Math.max(1, Math.round(len / SPAN)), at = (s: number) => { const p = lane(b, s); return { line: this.line(s, p.h, p.slope, zero), d: (side < 0 ? p.l : p.r) - side * FENCE / 2, gap: p.r - p.l }; };
+    /** 浮台底下：冰塊是厚厚一塊冰，水上的是浮筒。 */
+    private floe(b: Slab, { work, zero }: { work: Carpenter; zero: Vec }, style: Floor) {
+        const at = (s: number) => this.line(s, 0, 0, zero);
+        if (style.coat === Coat.ICE) {
+            const g = work.floor.of(Coat.ICE), a = at(b.s0 + 0.5), c = at(b.s1 - 0.5);
+            for (const [d, wide, deep, k] of [[b.l0 + 0.8, 1.4, 1.3, 0.92], [b.r0 - 0.8, 1.4, 1.3, 0.92], [(b.l0 + b.r0) / 2, b.r0 - b.l0 - 2.6, 1.9, 0.8]]) work.bar(g, spot(a, d, -0.22 - deep / 2), spot(c, d, -0.22 - deep / 2), wide, deep, { col: [0.5 * k, 0.82 * k, 1 * k], round: 0.3 });
+            return;
+        }
+        for (let s = b.s0 + 1.6; s < b.s1; s += 3.6) for (const d of [b.l0 + 0.9, b.r0 - 0.9]) { const p = at(s); work.bar(work.floor.paint, spot(p, d - 0.9, -0.75), spot(p, d + 0.9, -0.75), 1, 1, { up: p.f, col: [0.96, 0.56, 0.18], round: 0.36 }); }
+        for (const d of [b.l0 + 0.9, b.r0 - 0.9]) work.bar(work.floor.wood, spot(at(b.s0 + 0.2), d, -0.3), spot(at(b.s1 - 0.2), d, -0.3), 0.3, 0.24);
+    }
+
+    /** 路面兩側的護欄、邊條與底下的側樑。 */
+    private edges(b: Slab, pick: ReturnType<RoadPlan['pick']>, chunk: Chunk, inside: (s: number) => boolean, theme: Theme) {
+        for (const side of [-1, 1] as const) {
+            const own = side < 0 ? b.left : b.right, guard = own === Rail.NONE && b.guard >= 0, rail = guard ? Rail.LOW : own, end = side < 0 ? b.l1 : b.r1;
+            const more = rail !== Rail.NONE && this.near(b.s1).some((q) => Math.abs(q.s0 - b.s1) < 0.01 && Math.abs(q.h0 - b.h1) < 0.01 && Math.abs((side < 0 ? q.l0 : q.r0) - end) < 0.4 && (side < 0 ? q.left : q.right) !== Rail.NONE);
+            this.edge(b, { side, rail, guard, more }, pick, chunk, inside, theme);
+        }
+    }
+
+    private edge(b: Slab, { side, rail, guard, more }: Side, pick: ReturnType<RoadPlan['pick']>, chunk: Chunk, inside: (s: number) => boolean, theme: Theme) {
+        const len = b.s1 - b.s0, n = Math.max(1, Math.round(len / SPAN)), { coat, tone } = this.style(b, theme), wooden = coat === Coat.WOOD;
         for (let i = 0; i < n; i++) {
             const s0 = b.s0 + len * i / n, s1 = b.s0 + len * (i + 1) / n;
             if (!inside((s0 + s1) / 2)) continue;
-            const p = at(s0), q = at(s1);
+            let { work, zero } = pick((s0 + s1) / 2);
+            const at = (s: number) => { const p = lane(b, s); return { line: this.line(s, p.h, p.slope, zero), d: (side < 0 ? p.l : p.r) - side * FENCE / 2, gap: p.r - p.l }; };
+            let p = at(s0), q = at(s1);
             if (p.gap < 0.3 && q.gap < 0.3) continue;
-            work.bar(work.floor.wood, spot(p.line, p.d, -0.37), spot(q.line, q.d, -0.37), 0.3, 0.52, { caps: i === 0 || i === n - 1, col: [0.78, 0.61, 0.5] });
+            work.bar(work.floor.of(coat), spot(p.line, p.d, -0.37), spot(q.line, q.d, -0.37), 0.3, 0.52, { caps: i === 0 || i === n - 1 || b.fall >= 0, col: wooden ? work.under : [tone[0] * 0.72, tone[1] * 0.74, tone[2] * 0.78] });
             if (rail === Rail.NONE) {
                 const a = spot(p.line, p.d, 0.01), c = spot(q.line, q.d, 0.01);
-                if (b.look === Look.BRIDGE) work.trim(a, c, p.line.u); else work.stripes(side < 0 ? c : a, side < 0 ? a : c, 0.34, 0.05, p.line.u);
+                if (b.look === Look.BRIDGE || b.look === Look.FLOE) work.trim(a, c, p.line.u); else work.stripes(side < 0 ? c : a, side < 0 ? a : c, 0.34, 0.05, p.line.u);
                 continue;
             }
-            let target = work, a = p, c = q;
             if (guard) { // 先沉在橋面下，踩了踏板才升起來
-                const base = this.line(s0, lane(b, s0).h, 0, chunk.origin), g: Moving = { slab: b, line: base, work: new Carpenter(5000 + i) }, move = (o: typeof p) => ({ ...o, line: { ...o.line, at: [o.line.at[0] - base.at[0], o.line.at[1] - base.at[1], o.line.at[2] - base.at[2]] as Vec } });
-                chunk.guards.push(g);
-                target = g.work;
-                a = move(p);
-                c = move(q);
+                const m = this.mover(chunk, Motion.GUARD, s0, lane(b, s0).h, b, b.guard, theme);
+                work = m.work;
+                zero = [chunk.origin[0] + m.line.at[0], chunk.origin[1] + m.line.at[1], chunk.origin[2] + m.line.at[2]];
+                p = at(s0);
+                q = at(s1);
             }
-            target.post(spot(a.line, a.d), a.line.u, 1.12, a.line.f);
-            if (i === n - 1 && !more) target.post(spot(c.line, c.d), c.line.u, 1.12, c.line.f);
-            target.rail(a.line, a.d, c.line, c.d, rail === Rail.SOFT, i);
-            if (rail === Rail.SOFT) target.pole(a.line, a.d);
+            work.post(spot(p.line, p.d), p.line.u, 1.12, p.line.f);
+            if (i === n - 1 && !more) work.post(spot(q.line, q.d), q.line.u, 1.12, q.line.f);
+            work.rail(p.line, p.d, q.line, q.d, rail === Rail.SOFT, i);
+            if (rail === Rail.SOFT) work.pole(p.line, p.d);
         }
     }
 
     // ---------- 路上的東西 ----------
 
-    private furniture(chunk: Chunk, inside: (s: number) => boolean) {
-        const { course, route } = this, { path } = course, { origin, pieces, work } = chunk;
-        const put = (name: string, s: number, d: number, h = 0, turn = 0, size: number | Vec = 1) => { const p = path.place(s, d, h); pieces.push({ name, at: [p.x - origin[0], p.y - origin[1], p.z - origin[2]], turn: [0, this.yaw(s) - turn, 0], size: typeof size === 'number' ? [size, size, size] : size }); };
+    /** 橫跨路面的支架，掛兩盞燈籠。 */
+    private arch(chunk: Chunk, s: number, { frame, stone }: Theme) {
+        const { work } = chunk, [l, r] = this.outer(s), line: Line = { ...this.line(s, 0, 0, chunk.origin), u: [0, 1, 0] };
+        const hang = frame === Frame.TIMBER ? work.arch(line, l - 0.62, r + 0.62, 3) : frame === Frame.VAULT ? vault(work, line, l - 0.9, r + 0.9, 7, stone) : frame === Frame.GANTRY ? gantry(work, line, l - 0.7, r + 0.7, 5, stone) : [lampPost(work, line, l, -1), lampPost(work, line, r, 1)];
+        for (const at of hang) {
+            chunk.lanterns.push(at);
+            chunk.pieces.push({ name: 'Lantern', at, turn: [0, this.yaw(s), 0], size: [1, 1, 1] });
+        }
+    }
+
+    /** 把模型擺在路上：往右 d、離路面 h，正面朝著開過來的車；turn 是再往右轉幾度，lie 是順著坡度躺平。 */
+    private put({ origin, pieces }: Chunk, name: string, s: number, d: number, h = 0, turn = 0, size: number | Vec = 1, lie = false) {
+        const p = this.course.path.place(s, d, h);
+        pieces.push({ name, at: [p.x - origin[0], p.y - origin[1], p.z - origin[2]], turn: [lie ? this.pitch(s) : 0, this.yaw(s) - turn, 0], size: typeof size === 'number' ? [size, size, size] : size });
+    }
+
+    private furniture(chunk: Chunk, inside: (s: number) => boolean, theme: Theme) {
+        const { route } = this, { path } = this.course, { origin, work } = chunk, rock = theme.rock;
         for (const b of route.blocks) {
             if (!inside(b.s)) continue;
-            if (b.look === Prop.CRATE) put('Crate', b.s, b.d, b.h, b.turn, b.wide * 2);
+            if (b.look === Prop.CRATE) this.put(chunk, 'Crate', b.s, b.d, b.h, b.turn, b.wide * 2);
             else if (b.look === Prop.BARRIER) work.barrier(this.line(b.s, 0, 0, origin), b.d - b.wide, b.d + b.wide);
+            else if (b.look === Prop.SPRING) this.put(chunk, 'Bumper', b.s, b.d, 0, b.turn, 1);
+            else if (b.look === Prop.DIVIDER) divider(work, this.line(b.s - b.long, 0, 0, origin), this.line(b.s + b.long, 0, 0, origin), b.d, b.tall);
             else if (b.look === Prop.PILLAR) {
                 const k = b.wide * 1.32;
-                put(ROCKS[Math.round(b.s) % 3], b.s, b.d, 1.2, b.turn, [k, 6.2, k]);
-                put(CRYSTALS[this.act(b.s)], b.s + 0.2, b.d + b.wide * 0.55, 3.2, b.turn, 0.9);
+                if (rock === 5) { this.put(chunk, 'Chimney', b.s, b.d, 0, b.turn, [b.wide / 1.15, 0.62, b.wide / 1.15]); continue; } // 工廠裡是鋼柱
+                this.put(chunk, `Rock${rock}${'ABC'[Math.round(b.s) % 3]}`, b.s, b.d, 1.2, b.turn, [k, 6.2, k]);
+                this.put(chunk, ['Crystal', 'CrystalPink', 'CrystalGold'][Math.round(b.s) % 3], b.s + 0.2, b.d + b.wide * 0.55, 3.2, b.turn, 0.9);
             }
         }
-        for (const [i, { s }] of route.stops.entries()) if (inside(s) && !route.tasks.some((t) => t.stop === i)) put('CheckRing', s, 0, 0.012);
-        for (const { s, d, mark } of route.signs) if (inside(s)) put(SIGNS[mark], s, d, 0, Math.sign(d) * -10);
+        for (const [i, { s }] of route.stops.entries()) if (inside(s) && !route.tasks.some((t) => t.stop === i)) this.put(chunk, 'CheckRing', s, 0, 0.012);
+        for (const { s, d, mark } of route.signs) if (inside(s)) {
+            const [l, r] = this.outer(s);
+            if (Math.abs(d) > 3) { this.put(chunk, SIGNS[mark], s, d < 0 ? Math.min(d, l - 0.1) : Math.max(d, r + 0.1), 0, Math.sign(d) * -10); continue; } // 立在護欄邊，不擋路
+            const coat = theme.frame === Frame.GANTRY ? Coat.STEEL : theme.frame === Frame.VAULT ? Coat.STONE : Coat.WOOD; // 說的是整條路：架在頭頂
+            lintel(work, { ...this.line(s, 0, 0, origin), u: [0, 1, 0] }, l - 0.6, r + 0.6, 4.7, coat, coat === Coat.WOOD ? work.beam : theme.stone);
+            this.put(chunk, SIGNS[mark], s, 0, 5.4, 0, 1.25);
+        }
         for (const { s, d } of route.depots) if (inside(s)) {
             const side = Math.sign(d), edge = this.outer(s)[side < 0 ? 0 : 1];
-            put('DepotRing', s, d, 0.012);
-            put('Depot', s, edge + side * 1.5, 0, side * 90);
-        }
-        for (const q of route.sweepers) if (inside(q.s)) { // 採礦機的軌道與危險範圍
-            const reach = q.reach + q.wide;
-            for (const ds of [-0.62, 0.62]) { const line = this.line(q.s + ds, 0, 0, origin); work.bar(work.floor.steel, spot(line, -reach, 0.03), spot(line, reach, 0.03), 0.16, 0.1, { col: [0.44, 0.5, 0.62], round: 0.03 }); }
-            for (const ds of [-q.long - 0.75, q.long + 0.75]) { const line = this.line(q.s + ds, 0, 0, origin); work.stripes(spot(line, -reach, 0.012), spot(line, reach, 0.012), 0.32, 0.04, line.u); }
+            this.put(chunk, 'DepotRing', s, d, 0.012);
+            this.put(chunk, 'Depot', s, edge + side * 1.5, 0, side * 90);
         }
         for (const { from, to } of route.nets) {
             if (!inside(from)) continue;
@@ -248,7 +324,7 @@ export class RoadPlan {
         if (inside(0)) this.end(work, this.line(0.2, 0, 0, origin), 0.2);
         if (inside(path.length - 0.2)) this.end(work, this.line(path.length - 0.2, 0, 0, origin), path.length - 0.2);
         const goal = route.stops[route.stops.length - 1].s;
-        if (inside(goal + 4)) put('Finish', goal + 4, 0);
+        if (inside(goal + 4)) this.put(chunk, 'Finish', goal + 4, 0);
     }
 
     /** 路的盡頭：橫一道護欄。 */
@@ -260,47 +336,60 @@ export class RoadPlan {
         }
     }
 
-    private act(s: number) {
-        return ACTS.filter((a) => s >= a).length;
+    // ---------- 會動的危險：這裡只搭不動的部分，會動的在 HazardView ----------
+
+    private *hazards(chunk: Chunk, inside: (s: number) => boolean, theme: Theme): Generator<void> {
+        const { route } = this, { origin, work } = chunk;
+        for (const q of route.sweepers) if (inside(q.s)) { // 機器的軌道與危險範圍；吊球掛在高高的架子上
+            const reach = q.reach + q.wide, [l, r] = this.outer(q.s);
+            if (q.look === Arm.BALL) gantry(work, this.line(q.s, 0, 0, origin), l - 0.7, r + 0.7, 5, STEEL, 10.5);
+            else for (const ds of [-0.62, 0.62]) { const line = this.line(q.s + ds, 0, 0, origin); work.bar(work.floor.steel, spot(line, -reach, 0.03), spot(line, reach, 0.03), 0.16, 0.1, { col: [0.44, 0.5, 0.62], round: 0.03 }); }
+            for (const ds of [-q.long - 0.75, q.long + 0.75]) { const line = this.line(q.s + ds, 0, 0, origin); work.stripes(spot(line, -reach, 0.012), spot(line, reach, 0.012), 0.32, 0.04, line.u); }
+        }
+        yield;
+        const rows = new Set<number>();
+        for (const q of route.blasts) if (inside(q.s)) {
+            this.blast(chunk, q, rows, theme);
+            yield;
+        }
+        for (const q of route.currents) this.current(chunk, q, inside, theme);
+        for (const { s } of route.duos) if (inside(s)) {
+            const [l, r] = this.outer(s);
+            for (const d of [l + 0.6, r - 0.6]) this.put(chunk, 'SensorPost', s + TUNE.duoLong / 2, d);
+            gantry(work, this.line(s + 27, 0, 0, origin), this.outer(s + 27)[0] - 0.7, this.outer(s + 27)[1] + 0.7, 4, STEEL);
+        }
     }
 
-    // ---------- 礦洞 ----------
+    /** 定時的危險：地上的警示框、噴口、滾輪，以及把壓碎機與冰柱掛起來的架子。 */
+    private blast(chunk: Chunk, q: Blast, rows: Set<number>, theme: Theme) {
+        const { origin, work } = chunk, near = this.line(q.s - q.long, 0, 0, origin), far = this.line(q.s + q.long, 0, 0, origin), hung = q.kind === Harm.CRUSHER || q.kind === Harm.ICICLE;
+        if (q.long < 8) frameOff(work, near, far, q.d - q.wide, q.d + q.wide);
+        if (hung && !rows.has(q.s)) { // 同一排只要一座架子
+            rows.add(q.s);
+            const [l, r] = this.outer(q.s), line = this.line(q.s, 0, 0, origin);
+            if (q.kind === Harm.CRUSHER) gantry(work, line, l - 0.7, r + 0.7, 5, theme.stone, 8.2);
+            else lintel(work, line, l - 0.7, r + 0.7, 8.6, Coat.ICE, [0.72, 0.93, 1]);
+        }
+        if (q.kind !== Harm.LAVA && q.kind !== Harm.STEAM) return;
+        const across = Math.max(1, Math.round(q.wide / 1.25)), deep = Math.max(1, Math.round(q.long / (q.long < 8 ? 1.7 : 4.6)));
+        for (let i = 0; i < across; i++) for (let j = 0; j < deep; j++) this.put(chunk, q.kind === Harm.LAVA ? 'Vent' : 'SteamVent', q.s + q.long * ((j + 0.5) / deep * 2 - 1), q.d + q.wide * ((i + 0.5) / across * 2 - 1), 0.01, 0, 0.82, true);
+    }
 
-    /** 兩側的岩壁、頭頂的岩頂、水晶與光束。每一塊都先確定不會壓到路。 */
-    private cave(chunk: Chunk, from: number) {
-        const { origin, pieces } = chunk, dice = new Dice(7000 + chunk.index * 13), { path } = this.course, crystal = CRYSTALS[this.act(from + CHUNK / 2)], last = path.length;
-        const put = (name: string, s: number, d: number, h: number, size: Vec, turn: Vec, radius: number): Piece | null => {
-            const p = path.place(s, d, h), piece: Piece = { name, at: [p.x - origin[0], p.y - origin[1], p.z - origin[2]], turn, size };
-            if (radius && !this.free(p.x, p.z, s, radius)) return null;
-            pieces.push(piece);
-            return piece;
+    /** 會帶著車走的地面：順著方向流動的花紋，越快花紋越長。轉盤在 HazardView。 */
+    private current(chunk: Chunk, q: Current, inside: (s: number) => boolean, theme: Theme) {
+        if (q.kind === Flow.MAGNET && inside(q.s0)) for (let s = q.s0 + 3; s < q.s1; s += 14) for (const side of [-1, 1]) this.put(chunk, 'Magnet', s, this.outer(s)[side < 0 ? 0 : 1] + side * 1.3, 0, side < 0 ? 0 : 180, 1.35);
+        if (q.kind === Flow.SPIN) return;
+        const from = Math.max(q.s0, chunk.index * CHUNK), to = Math.min(q.s1, (chunk.index + 1) * CHUNK);
+        if (to - from < 0.05) return;
+        const m = q.kind === Flow.BOOST && q.group >= 0 ? this.mover(chunk, Motion.BOOST, from, 0, null, q.group, theme) : null, work = m?.work ?? chunk.work, zero: Vec = m ? [chunk.origin[0] + m.line.at[0], chunk.origin[1] + m.line.at[1], chunk.origin[2] + m.line.at[2]] : chunk.origin;
+        const pad = q.kind === Flow.BOOST, speed = Math.hypot(q.along, q.side) || 3, ex = q.side / speed, ey = q.along || q.side ? q.along / speed : 1, long = pad ? 3.5 : speed * BEAT * (q.kind === Flow.STREAM ? 2.4 : 1), soft = q.kind === Flow.STREAM ? 1.6 : 0;
+        const n = Math.max(1, Math.ceil((to - from) / 1.5)), at = (i: number) => from + (to - from) * i / n, lines = Array.from({ length: n + 1 }, (_, i) => this.line(at(i), 0, 0, zero));
+        const span = (i: number): [number, number][] => { // 只鋪在路面上，靠近頭尾與兩側時淡掉
+            const s = at(i), [l, r] = this.outer(s), a = Math.max(q.l, l + 0.3), b = Math.min(q.r, r - 0.3), k = soft ? Math.min(1, (s - q.s0) / 3, (q.s1 - s) / 3) : 1;
+            return soft ? [[a, k * 0.25], [a + soft, k], [b - soft, k], [b, k * 0.25]] : [[a, 1], [b, 1]];
         };
-        const rock = (s: number, d: number, h: number, size: Vec, radius = Math.max(size[0], size[2]) * 0.86) => put(ROCKS[Math.floor(dice.next() * 3)], s, d, h, size, [dice.range(-22, 22), dice.range(0, 360), dice.range(-22, 22)], radius);
-        /** 從岩石表面長出一叢水晶：從岩石中心往（路的右方、上方、前方）的方向找表面，底部埋在石頭裡。 */
-        const grow = (stone: Piece | null, s: number, right: number, up: number, ahead: number, k: number, low = true) => {
-            if (!stone) return;
-            const { fx, fz, rx, rz } = path.at(s, this.spot), far = Math.hypot(right, up, ahead), way: Vec = [(rx * right + fx * ahead) / far, up / far, (rz * right + fz * ahead) / far], w = spin(way, stone.turn, true), { size, at } = stone;
-            const t = 0.58 / Math.hypot(w[0] / size[0], w[1] / size[1], w[2] / size[2]), out = spin([w[0] / size[0] ** 2, w[1] / size[1] ** 2, w[2] / size[2] ** 2], stone.turn), l = Math.hypot(out[0], out[1], out[2]), n: Vec = [out[0] / l, out[1] / l, out[2] / l], base: Vec = [at[0] + way[0] * t, at[1] + way[1] * t, at[2] + way[2] * t];
-            if (low && !this.free(base[0] + n[0] * k * 2 + origin[0], base[2] + n[2] * k * 2 + origin[2], s, 0.4)) return; // 尖端不能伸到路上
-            pieces.push({ name: crystal, at: base, turn: [0, Math.atan2(n[2], -n[0]) * DEG, Math.acos(Math.max(-1, Math.min(1, n[1]))) * DEG], size: [k, k, k] });
-        };
-        for (let i = 0; i < 3; i++) for (const side of [-1, 1]) {
-            const s = from + (i + 0.5) * CHUNK / 3 + dice.range(-1.5, 1.5), edge = this.outer(s)[side < 0 ? 0 : 1], tall = side < 0 ? dice.range(9, 12.5) : dice.range(11, 16);
-            const h = side < 0 ? dice.range(-3, 0) : dice.range(0, 3.5), wall = rock(s, edge + side * dice.range(9.3, 11.5), h, [dice.range(6, 8), tall, dice.range(6, 8)]);
-            const stone = rock(s + dice.range(-2, 2), edge + side * dice.range(3.2, 4.4), dice.range(-3.4, -2.3), [dice.range(2.2, 3.2), dice.range(2.3, 3.3), dice.range(2.3, 3.2)]);
-            if (dice.next() < 0.8) grow(stone, s, -side * dice.range(0.1, 0.6), 1, dice.range(-0.7, 0.7), dice.range(1.5, 2.3));
-            if (dice.next() < 0.55) grow(wall, s, -side * 7, dice.range(2.6, 6.5) - h, dice.range(-3.5, 3.5), dice.range(2.7, 3.7));
-        }
-        for (let i = 0; i < 2; i++) if (dice.next() < 0.62) {
-            const s = from + dice.range(0, CHUNK), roof = rock(s, dice.range(-9, 15), dice.range(17.5, 22), [dice.range(11, 15), dice.range(4.5, 6.5), dice.range(10, 13)], 0);
-            if (dice.next() < 0.6) grow(roof, s, dice.range(-1.4, 1.4), -1, dice.range(-1.2, 1.2), dice.range(2.4, 3.4), false);
-        }
-        if (chunk.index % 2) for (const [dx, dz, w, len] of [[-20, 0, 7.5, 34], [-23, 10, 5, 32]]) { // 洞口的光束；主光跟著路轉，光束也要
-            const s = from + CHUNK / 2 - dz, p = path.place(s, dx, 22);
-            pieces.push({ name: 'Shaft', at: [p.x - origin[0], p.y - origin[1], p.z - origin[2]], turn: [54, SUN + this.yaw(s), 0], size: [w, len, w] });
-        }
-        if (chunk.index === 0) for (let i = -3; i <= 3; i++) { rock(-7 - dice.range(0, 3), i * 6, dice.range(-1, 2), [dice.range(4.5, 6), dice.range(8, 12), dice.range(4.5, 6)], 0); }
-        if (from + CHUNK >= last) for (let i = -3; i <= 3; i++) if (i) rock(last + 8 + dice.range(0, 3), i * 6.5, dice.range(-1, 2), [dice.range(4.5, 6), dice.range(9, 13), dice.range(4.5, 6)], 0);
-        if (from + CHUNK >= last) { const p = path.place(last + 9, 0, -0.4); pieces.push({ name: 'TunnelGate', at: [p.x - origin[0], p.y - origin[1], p.z - origin[2]], turn: [0, this.yaw(last - 1), 0], size: [1, 1, 1] }); }
+        const wide = pad || q.kind === Flow.BELT ? 2.3 : 5.5;
+        ribbon(work.floor.of(FLOWS[q.kind]), lines, span, q.kind === Flow.STREAM ? 0.07 : 0.035, (i, d) => { const s = at(i); return [(d * ey - s * ex) / wide, -(s * ey + d * ex) / long]; });
+        if (pad || q.kind === Flow.BELT) for (const s of [q.s0, q.s1]) if (inside(s)) { const line = this.line(s, 0, 0, chunk.origin), [l, r] = this.outer(s); chunk.work.bar(chunk.work.floor.steel, spot(line, Math.max(q.l, l + 0.3), 0.04), spot(line, Math.min(q.r, r - 0.3), 0.04), 0.3, 0.14, { col: STEEL, round: 0.05 }); }
     }
 }

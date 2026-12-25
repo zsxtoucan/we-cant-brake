@@ -1,11 +1,12 @@
 import { _decorator, Color, Component, EditBox, EventKeyboard, Game, game, Graphics, input, Input, KeyCode, Label, Node, UITransform } from 'cc';
 import { DuoHud } from './DuoHud';
 import { DuoMatch, NICKS } from './DuoMatch';
+import { stars } from './Guide';
 import { CHIPS, CORAL, MINT, ORANGE, paintButton, paintCard, paintField, PLUM, setText } from './HudPaint';
-import { CODE, IDLE_MINUTES, Phase, Result, RoomInfo, Score } from './net/Protocol';
+import { CODE, IDLE_MINUTES, Phase, Result, RoomInfo, Score, tally } from './net/Protocol';
 import { readCode, RoomLink, SeatKey, Trouble } from './net/RoomLink';
 import { platform } from './Platform';
-import { SEATS } from './sim/Match';
+import { Cruise, SEATS } from './sim/Match';
 import { ROUTE, STARTS } from './sim/Route';
 const { ccclass, property } = _decorator;
 
@@ -32,14 +33,28 @@ const ACTS = [Input.EventType.KEY_DOWN, Input.EventType.MOUSE_MOVE, Input.EventT
 /** 名單上有人與沒有人的字色 */
 const LIVE = new Color(255, 255, 255), EMPTY_SEAT = new Color(156, 143, 190);
 
-/** 從某個存點出發時，要說是從哪一段開始。 */
-function startName(stop: number) {
-    const { segments, stops } = ROUTE, k = segments.findIndex((q) => q.s > stops[stop].s - 20);
-    return `第 ${k + 1} 段　${segments[k].name}`;
+/** 從某個存點出發是第幾段、第幾區（0 起算）。 */
+const segmentOf = (stop: number) => ROUTE.segments.findIndex((q) => q.s > ROUTE.stops[stop].s - 20);
+const areaOf = (stop: number) => { const { s } = ROUTE.segments[segmentOf(stop)]; return ROUTE.areas.filter((q) => q.s <= s + 1).length - 1; };
+const startName = (stop: number) => `第 ${segmentOf(stop) + 1} 段　${ROUTE.segments[segmentOf(stop)].name}`;
+const areaName = (stop: number) => { const { name, level } = ROUTE.areas[areaOf(stop)]; return `第 ${areaOf(stop) + 1} 區　${name}　${stars(level)}`; };
+
+/** 選前一段或後一段出發，到底就停住；換區會跳到那一區的第一段。 */
+const nextStart = (stop: number, by: number) => STARTS[Math.max(0, Math.min(STARTS.length - 1, STARTS.indexOf(stop) + by))];
+const nextArea = (stop: number, by: number) => STARTS.find((k) => areaOf(k) === areaOf(stop) + by) ?? stop;
+
+/** 自動滑行的選項，順序和 Cruise 相同 */
+const CRUISES = ['關閉', '只在試車道', '全程'];
+const cruiseName = (cruise: Cruise) => `自動滑行　${CRUISES[cruise]}`;
+
+/** 上次冒險走到第幾個存點；地圖換過就不算，沒有是 0。 */
+function lastTrip() {
+    const [map, stop] = platform.trip.split(':');
+    return map === ROUTE.version && STARTS.indexOf(Number(stop)) > 0 ? Number(stop) : 0;
 }
 
-/** 選前一個或後一個出發點，到底就停住。 */
-const nextStart = (stop: number, by: number) => STARTS[Math.max(0, Math.min(STARTS.length - 1, STARTS.indexOf(stop) + by))];
+/** 幾小時幾分幾秒。 */
+const span = (time: number) => `${time >= 3600 ? `${Math.floor(time / 3600)} 小時 ` : ''}${Math.floor(time / 60) % 60} 分 ${Math.floor(time % 60)} 秒`;
 
 /** 過關時的稱號：每一項頒給數字最大的那一位，沒有人做過就不頒。 */
 const TITLES: { title: string; key: Exclude<keyof Score, 'name'>; least: number; say(n: number): string }[] = [
@@ -47,6 +62,7 @@ const TITLES: { title: string; key: Exclude<keyof Score, 'name'>; least: number;
     { title: '撥人王', key: 'punches', least: 1, say: (n) => `撥開 ${n} 次` },
     { title: '翻車王', key: 'flips', least: 1, say: (n) => `翻了 ${n} 次` },
     { title: '空中飛人', key: 'thrown', least: 1, say: (n) => `被撞飛 ${n} 次` },
+    { title: '最遠彈飛', key: 'far', least: 8, say: (n) => `飛了 ${Math.round(n)} 公尺` },
     { title: '最會搭便車', key: 'rode', least: 3, say: (n) => `搭了 ${Math.round(n)} 秒` },
 ];
 
@@ -58,6 +74,9 @@ function praise({ men }: Result) {
     if (calm.length) lines.push(`最冷靜　${calm.map((m) => m.name).slice(0, 3).join('、')}（沒翻車也沒被撞飛）`);
     return lines.filter(Boolean);
 }
+
+/** 成績單的文字。 */
+const report = (r: Result) => [`${span(r.time)}　互撞 ${r.crashes}${r.chain > 1 ? `（最長 ${r.chain} 連撞）` : ''}　救援 ${r.saves}　墜落 ${r.falls}　重來 ${r.resets}`, '', ...praise(r)];
 
 /**
  * 房間介面：暱稱、建房、用房號加入、選出發點、準備、遊戲中的選單、斷線等待與過關成績。
@@ -80,6 +99,8 @@ export class Lobby extends Component {
     codeBox: EditBox = null!;
     @property(Label)
     create: Label = null!;
+    @property({ type: Label, tooltip: '從上次走到的地方建房；沒有紀錄就不顯示' })
+    trip: Label = null!;
     @property(Label)
     join: Label = null!;
     @property(Label)
@@ -109,6 +130,18 @@ export class Lobby extends Component {
     fromLess: Label = null!;
     @property({ type: Label, tooltip: '房主換後一個出發點' })
     fromMore: Label = null!;
+    @property({ type: Label, tooltip: '從哪一區出發' })
+    area: Label = null!;
+    @property(Label)
+    areaLess: Label = null!;
+    @property(Label)
+    areaMore: Label = null!;
+    @property({ type: Label, tooltip: '要不要自動滑行' })
+    cruise: Label = null!;
+    @property(Label)
+    cruiseLess: Label = null!;
+    @property(Label)
+    cruiseMore: Label = null!;
     @property({ type: Label, tooltip: '準備；房主是開始' })
     ready: Label = null!;
     @property(Label)
@@ -128,6 +161,18 @@ export class Lobby extends Component {
     stopLess: Label = null!;
     @property(Label)
     stopMore: Label = null!;
+    @property({ type: Label, tooltip: '單機：從哪一區出發' })
+    zone: Label = null!;
+    @property(Label)
+    zoneLess: Label = null!;
+    @property(Label)
+    zoneMore: Label = null!;
+    @property({ type: Label, tooltip: '單機：要不要自動滑行' })
+    glide: Label = null!;
+    @property(Label)
+    glideLess: Label = null!;
+    @property(Label)
+    glideMore: Label = null!;
     @property({ type: Label, tooltip: '單機：第二位玩家用同一個鍵盤；用手指玩時不顯示' })
     second: Label = null!;
     @property(Label)
@@ -150,7 +195,7 @@ export class Lobby extends Component {
 
     @property({ type: Label, tooltip: '選單裡的說明' })
     menuNote: Label = null!;
-    @property({ type: [Label], tooltip: '單機的練習項目，順序和 DuoMatch 的 DRILLS 相同' })
+    @property({ type: [Label], tooltip: '單機的練習項目，順序和 net/Practice 的 DRILLS 相同' })
     drills: Label[] = [];
     @property(Label)
     again: Label = null!;
@@ -160,6 +205,8 @@ export class Lobby extends Component {
     resume: Label = null!;
     @property({ type: Label, tooltip: '離開房間，或從單機練習回主畫面' })
     quit: Label = null!;
+    @property({ type: Label, tooltip: '選單裡換超載鍵；用手指玩時不顯示' })
+    bind: Label = null!;
 
     link: RoomLink = null!;
     private page = Page.HOME;
@@ -172,12 +219,20 @@ export class Lobby extends Component {
     private last: SeatKey | null = null;
     private hover: Button | null = null;
     private copied = 0;
+    /** 正在等玩家按下新的超載鍵；剛按的鍵不能用，提示還要停幾秒 */
+    private binding = false;
+    private denied = 0;
+    /** 單機走完全程的成績；還沒走完是 null */
+    private done: Result | null = null;
+    /** 冒險進度：上次走到第幾個存點，0 是沒有 */
+    private reached = 0;
     private buttons: Button[] = [];
 
     start() {
         const { link } = this, seat = platform.lastSeat();
         this.nameBox.string = platform.name || `礦工${10 + Math.floor(Math.random() * 90)}`;
         this.codeBox.string = readCode(platform.invited);
+        this.reached = this.match.practice.stop = lastTrip();
         this.sync();
         if (seat?.reload) link.back(seat.key, this.nameBox.string);
     }
@@ -190,6 +245,7 @@ export class Lobby extends Component {
         const { link } = this, { practice } = this.match, idle = () => !link.joining, info = () => link.info!, me = () => link.info?.seats[link.me], host = () => link.info?.host === link.me;
         const add = (label: Label, page: Page, color: () => Color, act: () => void, on: () => boolean) => this.buttons.push({ label, page, color, act, on });
         add(this.create, Page.HOME, () => ORANGE, () => this.enter((name) => link.create(name)), idle);
+        add(this.trip, Page.HOME, () => MINT, () => this.enter(async (name) => { const from = this.reached, done = await link.create(name); if (done) link.start(from); return done; }), idle);
         add(this.join, Page.HOME, () => ORANGE, () => this.enter((name) => link.join(this.codeBox.string, name)), () => idle() && this.codeBox.string.length === CODE);
         add(this.solo, Page.HOME, () => PLUM, () => { this.setup = true; link.trouble = ''; this.sync(); }, idle);
         add(this.back, Page.HOME, () => MINT, () => this.enter((name) => link.back(this.last!, name)), idle);
@@ -197,11 +253,20 @@ export class Lobby extends Component {
         const go = () => link.ready(host() || !me()?.ready), can = () => !host() || !this.waiting(info());
         add(this.ready, Page.ROOM, () => (me()?.ready ? MINT : ORANGE), go, can);
         add(this.leave, Page.ROOM, () => PLUM, () => link.leave(), () => true);
-        for (const [label, by] of [[this.fromLess, -1], [this.fromMore, 1]] as const) add(label, Page.ROOM, () => PLUM, () => link.start(nextStart(info().start, by)), () => nextStart(info().start, by) !== info().start);
-        add(this.main, Page.DIALOG, () => (me()?.ready ? MINT : ORANGE), () => (info().phase === Phase.FINISHED ? go() : link.verdict(info().asking)), () => info().phase !== Phase.FINISHED || can());
-        add(this.side, Page.DIALOG, () => CORAL, () => (this.judging() ? link.verdict(false) : link.leave()), () => true);
-        for (const [label, by] of [[this.menLess, -1], [this.menMore, 1]] as const) add(label, Page.SOLO, () => PLUM, () => { practice.players += by; }, () => practice.players + by >= LEAST && practice.players + by <= SEATS);
-        for (const [label, by] of [[this.stopLess, -1], [this.stopMore, 1]] as const) add(label, Page.SOLO, () => PLUM, () => { practice.stop = nextStart(practice.stop, by); }, () => nextStart(practice.stop, by) !== practice.stop);
+        // 左右兩個箭頭換選項：現在是什麼、往前或往後會變成什麼（沒得換就回傳一樣的）、換成它
+        const step = <T>(page: Page, less: Label, more: Label, now: () => T, next: (value: T, by: number) => T, set: (value: T) => void) => {
+            for (const [label, by] of [[less, -1], [more, 1]] as const) add(label, page, () => PLUM, () => set(next(now(), by)), () => next(now(), by) !== now());
+        };
+        const nextCruise = (value: Cruise, by: number) => Math.max(Cruise.OFF, Math.min(Cruise.ALL, value + by)) as Cruise, nextMen = (value: number, by: number) => Math.max(LEAST, Math.min(SEATS, value + by));
+        step(Page.ROOM, this.areaLess, this.areaMore, () => info().start, nextArea, (stop) => link.start(stop));
+        step(Page.ROOM, this.fromLess, this.fromMore, () => info().start, nextStart, (stop) => link.start(stop));
+        step(Page.ROOM, this.cruiseLess, this.cruiseMore, () => info().cruise, nextCruise, (cruise) => link.cruise(cruise));
+        add(this.main, Page.DIALOG, () => (me()?.ready ? MINT : ORANGE), () => (this.done ? this.replay() : info().phase === Phase.FINISHED ? go() : link.verdict(info().asking)), () => !!this.done || info().phase !== Phase.FINISHED || can());
+        add(this.side, Page.DIALOG, () => CORAL, () => (this.done ? this.home() : this.judging() ? link.verdict(false) : link.leave()), () => true);
+        step(Page.SOLO, this.menLess, this.menMore, () => practice.players, nextMen, (players) => { practice.players = players; });
+        step(Page.SOLO, this.zoneLess, this.zoneMore, () => practice.stop, nextArea, (stop) => { practice.stop = stop; });
+        step(Page.SOLO, this.stopLess, this.stopMore, () => practice.stop, nextStart, (stop) => { practice.stop = stop; });
+        step(Page.SOLO, this.glideLess, this.glideMore, () => practice.cruise, nextCruise, (cruise) => { practice.cruise = cruise; });
         add(this.second, Page.SOLO, () => (practice.botOn ? PLUM : MINT), () => { practice.botOn = !practice.botOn; }, () => true);
         add(this.begin, Page.SOLO, () => ORANGE, () => { this.setup = false; this.alone = true; if (platform.touch) practice.botOn = true; this.match.open(practice, -1); this.sync(); }, () => true);
         add(this.cancel, Page.SOLO, () => PLUM, () => { this.setup = false; this.sync(); }, () => true);
@@ -214,7 +279,8 @@ export class Lobby extends Component {
         add(this.again, Page.MENU, () => PLUM, retry, always);
         add(this.wide, Page.MENU, () => PLUM, full, () => platform.canFill);
         add(this.resume, Page.MENU, () => ORANGE, () => this.show(false), always);
-        add(this.quit, Page.MENU, () => CORAL, () => { this.alone = false; link.leave(); this.sync(); }, always);
+        add(this.quit, Page.MENU, () => CORAL, () => this.home(), always);
+        add(this.bind, Page.MENU, () => (this.binding ? CORAL : PLUM), () => { this.binding = !this.binding; this.denied = 0; }, always);
         for (const b of this.buttons) {
             const { node } = b.label, off = () => { if (this.hover === b) this.point(null); };
             node.on(Node.EventType.MOUSE_ENTER, () => this.point(b));
@@ -253,9 +319,27 @@ export class Lobby extends Component {
         this.link.away(false);
     }
 
+    /** 離開房間或單機練習，回首頁。 */
+    private home() {
+        this.alone = false;
+        this.done = null;
+        this.link.leave();
+        this.sync();
+    }
+
+    /** 單機走完之後從頭再玩一次。 */
+    private replay() {
+        const { practice } = this.match;
+        this.done = null;
+        practice.stop = 0;
+        practice.start();
+        this.sync();
+    }
+
     /** 打開或收起遊戲中的選單。 */
     private show(open: boolean) {
         this.open = open;
+        this.binding = false;
         this.sync();
     }
 
@@ -274,6 +358,11 @@ export class Lobby extends Component {
 
     /** Enter 等於按下這一頁的主要按鈕；Esc 開關選單（滑鼠被鏡頭接管時，第一下 Esc 由瀏覽器拿去放開滑鼠）。 */
     private down(e: EventKeyboard) {
+        if (this.binding) {
+            if (e.keyCode === KeyCode.ESCAPE || platform.bindTurbo(e.keyCode)) this.binding = false;
+            else this.denied = 1.6;
+            return;
+        }
         if (e.keyCode === KeyCode.ESCAPE && (this.page === Page.PLAY || this.page === Page.MENU)) this.show(this.page === Page.PLAY);
         else if (e.keyCode === KeyCode.ESCAPE && this.page === Page.SOLO) this.press(this.buttonOf(this.cancel));
         if (e.keyCode !== KeyCode.ENTER && e.keyCode !== KeyCode.NUM_ENTER) return;
@@ -307,7 +396,7 @@ export class Lobby extends Component {
 
     private pick(info: RoomInfo | null) {
         const play = this.open ? Page.MENU : Page.PLAY;
-        if (!info) return this.alone ? play : this.setup ? Page.SOLO : Page.HOME;
+        if (!info) return this.alone ? this.done ? Page.DIALOG : play : this.setup ? Page.SOLO : Page.HOME;
         if (this.link.retrying) return Page.DIALOG;
         return info.phase === Phase.LOBBY ? Page.ROOM : info.phase === Phase.PLAYING ? play : Page.DIALOG;
     }
@@ -321,7 +410,7 @@ export class Lobby extends Component {
         else if (!predictor && match.online) match.open(match.practice, -1);
         info?.seats.forEach((s, i) => { if (s) match.names[i] = s.name; }); // 離開的人還留著名字，才說得出是誰走了
         this.hud.link = info ? link : null;
-        if (info) this.alone = this.setup = false;
+        if (info) { this.alone = this.setup = false; this.done = null; }
 
         const page = this.pick(info);
         this.pages.forEach((p, i) => { p.active = i === page; });
@@ -336,6 +425,10 @@ export class Lobby extends Component {
         setText(this.homeNote, link.joining ? '連線中……' : TROUBLE[trouble]);
         this.last = page === Page.HOME && !link.joining ? platform.lastSeat()?.key ?? null : null;
         this.back.node.active = !!this.last;
+        this.trip.node.active = this.reached > 0; // 有上次的進度時，建房的按鈕讓一半給「繼續冒險」
+        this.create.node.setPosition(this.reached ? -122 : 0, 50);
+        this.create.getComponent(UITransform)!.setContentSize(this.reached ? 228 : 472, 58);
+        if (this.reached) setText(this.trip, `繼續第 ${segmentOf(this.reached) + 1} 段`);
         this.homeNote.node.setPosition(0, this.back.node.active ? -246 : -184);
         if (this.last) setText(this.back, `回到房間 ${this.last.code}`);
         if (info) this.fill(info);
@@ -347,44 +440,76 @@ export class Lobby extends Component {
         info.seats.forEach((s, i) => {
             setText(this.seatNames[i], s ? `${s.name}${i === me ? '（你）' : ''}` : '空位');
             setText(this.seatStates[i], `${NICKS[i]}${s ? `　${!s.online ? '斷線了' : s.away ? '切到別的畫面' : i === info.host ? '房主' : s.ready ? '準備好了' : '還沒準備'}` : ''}`);
-            this.seatNames[i].color = this.seatStates[i].color = s ? LIVE : EMPTY_SEAT;
+            this.seatNames[i].color = s ? LIVE : EMPTY_SEAT;
+            this.seatStates[i].color = s?.ready || s && i === info.host ? MINT : EMPTY_SEAT;
         });
+        setText(this.area, areaName(info.start));
         setText(this.from, `從${startName(info.start)}　出發`);
-        this.fromLess.node.active = this.fromMore.node.active = host;
+        setText(this.cruise, cruiseName(info.cruise));
+        for (const label of [this.areaLess, this.areaMore, this.fromLess, this.fromMore, this.cruiseLess, this.cruiseMore]) label.node.active = host;
         setText(this.ready, host ? this.waiting(info) || `開始（${count} 人）` : info.seats[me]?.ready ? '取消準備' : '準備');
         setText(this.roomNote, info.gone ? `${info.gone} 離開了` : count < LEAST ? `把房號或連結傳給朋友，2～6 人都能玩；${IDLE_MINUTES} 分鐘沒有人操作就會關房\n清除瀏覽器資料後就回不到這個座位` : host ? '大家都按準備之後，由你按開始；開始之後還可以有人加入' : '大家都準備好，房主就會開始');
     }
 
     /** 對話框：斷線重連、等隊友回來、過關。文字含倒數，所以每一幀更新。 */
-    private talk(info: RoomInfo) {
-        const { link } = this, clock = link.predictor?.clock, lost = info.seats.filter((s) => s && !s.online).map((s) => s!.name), out = lost.join('、') || '隊友', left = clock?.ready ? ` ${Math.max(0, Math.ceil((info.hold - clock.at(performance.now())) / 1000))} 秒` : '中', judging = this.judging(), over = info.phase === Phase.FINISHED && !link.retrying;
+    private talk(info: RoomInfo | null) {
+        const { link } = this;
+        if (!info) { // 單機走完全程
+            this.lay(true);
+            this.tell('過關！', report(this.done!).join('\n'), '從頭再玩一次', '回主畫面');
+            return;
+        }
+        const clock = link.predictor?.clock, lost = info.seats.filter((s) => s && !s.online).map((s) => s!.name), out = lost.join('、') || '隊友', left = clock?.ready ? ` ${Math.max(0, Math.ceil((info.hold - clock.at(performance.now())) / 1000))} 秒` : '中', judging = this.judging(), over = info.phase === Phase.FINISHED && !link.retrying;
         const enough = info.seats.filter((s) => s?.online).length >= LEAST, host = info.host === link.me;
-        this.title.node.setPosition(0, over ? 212 : 138);
-        this.text.node.setPosition(0, over ? 38 : 44);
-        this.main.node.setPosition(0, over ? -146 : -78);
-        this.side.node.setPosition(0, over ? -218 : -152);
-        const say = (title: string, text: string, main: string, side: string) => {
-            setText(this.title, title);
-            setText(this.text, text);
-            setText(this.main, main);
-            setText(this.side, side);
-            this.main.node.active = !!main;
-        };
+        const say = this.tell.bind(this);
+        this.lay(over);
         if (link.retrying) say('連線中斷', '正在重新連線，座位會幫你保留……', '', '離開房間');
         else if (over) {
             const r = info.result!, again = info.seats.filter((s, i) => s?.ready && i !== link.me).map((s) => s!.name), wait = this.waiting(info);
-            say('過關！', [`${Math.floor(r.time / 60)} 分 ${(r.time % 60).toFixed(1)} 秒　互撞 ${r.crashes}　救援 ${r.saves}　墜落 ${r.falls}　重來 ${r.resets}`, '', ...praise(r), ...(again.length ? ['', `${again.join('、')} 想再來一次！`] : [])].join('\n'), host ? wait || '再來一次' : info.seats[link.me]?.ready ? '等房主開始……' : '再來一次', '離開房間');
+            say('過關！', [...report(r), ...(again.length ? ['', `${again.join('、')} 想再來一次！`] : [])].join('\n'), host ? wait || '再來一次' : info.seats[link.me]?.ready ? '等房主開始……' : '再來一次', '離開房間');
         } else if (judging) say(`${out} 還沒回來`, '已經等了 30 秒，要繼續等嗎？', '繼續等', enough ? '不等了，先玩' : '讓他離開');
         else if (info.asking) say(`${out} 斷線了`, `等 ${info.seats[info.judge]?.name ?? '房主'} 決定要不要繼續等`, '', '離開房間');
         else say(`${out} 斷線了`, `遊戲先暫停，座位保留${left}${enough ? '\n先玩的話，他回來會搭上隊友的車' : ''}`, enough && info.judge === link.me ? '不等了，先玩' : '', '離開房間');
     }
 
+    /** 對話框的排法：過關的成績單比較高。 */
+    private lay(over: boolean) {
+        this.title.node.setPosition(0, over ? 222 : 138);
+        this.text.node.setPosition(0, over ? 40 : 44);
+        this.main.node.setPosition(0, over ? -156 : -78);
+        this.side.node.setPosition(0, over ? -226 : -152);
+    }
+
+    private tell(title: string, text: string, main: string, side: string) {
+        setText(this.title, title);
+        setText(this.text, text);
+        setText(this.main, main);
+        setText(this.side, side);
+        this.main.node.active = !!main;
+    }
+
+    /** 冒險進度：全隊比出發的地方多走了一段就記下來，下次可以接著玩；走完全程就清掉。用練習項目跳過去的不算。單機走完時順便算成績。 */
+    private follow() {
+        const { match } = this, { rules, practice } = match, { info } = this.link, { shared, last, roster } = rules, from = info ? info.start : practice.stop;
+        if (!roster.length || !(info ? info.phase === Phase.PLAYING || info.phase === Phase.FINISHED : this.alone && !practice.drilled)) return;
+        const over = shared === last, stop = over ? 0 : STARTS.filter((k) => k <= shared).pop() ?? 0;
+        if (over ? this.reached > 0 : stop > from && stop > this.reached) {
+            this.reached = stop;
+            platform.trip = stop ? `${ROUTE.version}:${stop}` : '';
+        }
+        if (over && !info && !this.done) {
+            this.done = tally(rules, match.names);
+            this.sync();
+        }
+    }
+
     lateUpdate(dt: number) {
         this.link.tend(dt);
+        this.follow();
         const { paint: g, page, link, hover } = this, { info } = link, t = this.getComponent(UITransform)!, chase = this.match.stage.chases[0];
         g.clear();
         if (page === Page.PLAY) this.play(t.width, t.height);
-        else paintCard(g, t.width, t.height, page === Page.MENU ? this.alone ? [0, 0, 760, 500] : [0, 70, 760, 360] : page === Page.DIALOG ? info?.phase === Phase.FINISHED && !link.retrying ? [0, -4, 700, 540] : [0, -8, 600, 400] : page === Page.ROOM ? [0, 14, 740, 628] : page === Page.SOLO ? [0, -30, 640, 480] : this.back.node.active ? [0, -58, 560, 470] : [0, -26, 560, 406]);
+        else paintCard(g, t.width, t.height, page === Page.MENU ? this.alone ? [0, -8, 760, 540] : [0, 98, 760, 330] : page === Page.DIALOG ? this.done || info?.phase === Phase.FINISHED && !link.retrying ? [0, -2, 740, 560] : [0, -8, 600, 400] : page === Page.ROOM ? [0, 14, 740, 628] : page === Page.SOLO ? [0, 6, 660, 580] : this.back.node.active ? [0, -58, 560, 470] : [0, -26, 560, 406]);
         if (page === Page.HOME) {
             // 平板的螢幕鍵盤會蓋住下半邊：打字時把整頁往上移。按鈕按到一半時不能動，不然手指放開就點不到
             const box = platform.touch ? [this.nameBox, this.codeBox].find((b) => b.isFocused()) : null, lift = box ? Math.max(0, t.height * 0.3 - box.node.position.y) : 0;
@@ -393,19 +518,23 @@ export class Lobby extends Component {
             this.expand.node.setPosition(t.width / 2 - 104, t.height / 2 - 42);
             this.outside.node.active = platform.hosted;
             this.outside.node.setPosition(104 - t.width / 2, t.height / 2 - 42);
-            setText(this.keys, platform.touch ? '左邊拖曳 開車　右邊滑動 轉鏡頭　右下角 煞車、撥人與拉緊' : 'WASD 駕駛　Shift 煞車　空白鍵 救人／搭車／拉緊　滑鼠左右鍵 撥人　滑鼠 轉鏡頭　Esc 放開滑鼠');
+            setText(this.keys, platform.touch ? '左邊拖曳 開車　右邊滑動 轉鏡頭　右下角 煞車、超載、撥人與拉緊' : `WASD 駕駛　Shift 煞車　${platform.turboName} 超載　空白鍵 救人／搭車／拉緊　滑鼠左右鍵 撥人　滑鼠 轉鏡頭　Esc 放開滑鼠`);
         }
         if (page === Page.MENU) {
             for (const label of this.drills) label.node.active = this.alone;
             setText(this.menuNote, this.alone ? '下面挑一項，直接練習那個玩法' : '隊友還在開，遊戲不會停下來');
             setText(this.again, this.alone ? '回存點重來' : '提議回存點重來');
             setText(this.quit, this.alone ? '回主畫面' : '離開房間');
+            this.denied = Math.max(0, this.denied - dt);
+            this.bind.node.active = !platform.touch;
+            this.quit.node.setPosition(platform.touch ? 0 : -164, -20);
+            setText(this.bind, this.denied > 0 ? '這個鍵有別的用途' : this.binding ? '按下想用的鍵……' : `超載鍵　${platform.turboName}（按這裡更換）`);
         }
         for (const label of [this.expand, this.wide]) setText(label, platform.filled ? '離開全螢幕' : '全螢幕');
         if (page === Page.HOME) for (const box of [this.nameBox, this.codeBox]) paintField(g, box.node, box.isFocused());
         if (page === Page.ROOM && info) info.seats.forEach((s, i) => paintField(g, this.seatNames[i].node.parent!, false, s ? CHIPS[i] : undefined));
         if (page === Page.SOLO) this.plan();
-        if (page === Page.DIALOG && info) this.talk(info);
+        if (page === Page.DIALOG) this.talk(info);
         this.copied = Math.max(0, this.copied - dt);
         setText(this.copy, this.copied > 0 ? '已複製，貼給朋友吧！' : '複製邀請連結');
         for (const b of this.buttons) if (b.page === page && b.label.node.active) paintButton(g, b.label, b.color(), b === hover && b.on(), !b.on());
@@ -413,9 +542,11 @@ export class Lobby extends Component {
 
     /** 單機練習的設定：幾個人、從哪一段出發、第二位玩家。 */
     private plan() {
-        const { players, stop, botOn } = this.match.practice, { touch } = platform, own = touch || botOn ? 1 : 2;
+        const { players, stop, botOn, cruise } = this.match.practice, { touch } = platform, own = touch || botOn ? 1 : 2;
         setText(this.men, `${players} 個人　${own === 1 ? '你' : '兩位玩家'}${players > own ? `＋${players - own} 位電腦隊友` : ''}`);
+        setText(this.zone, areaName(stop));
         setText(this.stop, startName(stop));
+        setText(this.glide, cruiseName(cruise));
         this.second.node.active = !touch;
         setText(this.second, `第二位玩家（同一個鍵盤）：${botOn ? '沒有' : '有'}`);
     }

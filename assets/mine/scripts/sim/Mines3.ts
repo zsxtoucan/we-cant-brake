@@ -1,5 +1,5 @@
 import { Look, Rail } from './Course';
-import { Builder, Harm, Mark, Pass } from './Layout';
+import { Arm, Builder, Harm, Mark, Pass } from './Layout';
 
 // 第 4、7、8 區。每一段都是 300 公尺；at 從這一段的開頭算起，d 是離中心線往右幾公尺。
 
@@ -121,8 +121,8 @@ export function waterway(b: Builder) {
     b.segment('水上渡台');
     b.run(42, { turn: -30, wide: 17 });
     const wheel = b.group(3);
-    b.sweeper(16, 5.4, 0, wheel, { wide: 2.8, time: 3.4 });
-    b.sweeper(30, 5.4, 0.45, wheel, { wide: 2.8, time: 3.4 });
+    b.sweeper(16, 5.4, 0, wheel, { wide: 2.8, time: 3.4, look: Arm.WHEEL });
+    b.sweeper(30, 5.4, 0.45, wheel, { wide: 2.8, time: 3.4, look: Arm.WHEEL });
     b.plate(37, -5.6, wheel);
     b.run(48, { turn: 45, wide: 14 });
     b.stream(48, 34, -7.5, 7.5, 0, 5);

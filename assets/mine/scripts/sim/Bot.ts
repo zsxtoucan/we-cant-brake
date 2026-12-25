@@ -13,6 +13,8 @@ const ROW = 2, SIDE = 15, COLS = SIDE * 2 + 1;
 const BEFORE = 40, AFTER = 80;
 /** 一次看前面幾排 */
 const AHEAD = 18;
+/** 每個電腦駕駛一步最多幫忙畫幾排路況 */
+const SURVEY = 12;
 
 /** 把一個礦區的路畫成格子，記下每一格離邊緣或障礙多遠。每種路況（開了幾道橋、升了哪些護欄）各一份，大家共用。 */
 class Guide {
@@ -30,11 +32,13 @@ class Guide {
     readonly loose: Uint8Array;
     /** 有一邊沒有護欄 */
     readonly bare: Uint8Array;
+    /** 還有幾排沒畫 */
+    private left: number;
     /** 每種靠邊的喜好各算一次路線 */
     private readonly plans = new Map<number, { next: Int8Array; toll: Float32Array }>();
 
-    /** 里程 s 那一區現在的路況。 */
-    static of(match: Match, s: number) {
+    /** 里程 s 那一區現在的路況。門開了、橋升了就要重畫，一次畫完會卡一下，所以分好幾步，畫好之前先用 old。 */
+    static of(match: Match, s: number, old: Guide | null) {
         const { route, mine } = match, { areas } = route;
         let k = 0;
         while (k < areas.length - 1 && s >= areas[k + 1].s) k++;
@@ -44,12 +48,14 @@ class Guide {
         for (const p of route.plates) if (p.guard >= 0 && p.s > from - 100 && p.s < to + 100) mask |= 1 << p.guard;
         const key = `${route.version}/${k}/${done}/${mine.raised & mask}`;
         let guide = Guide.known.get(key);
-        if (!guide) Guide.known.set(key, guide = new Guide(match, Math.max(0, Math.floor(from / ROW)), Math.min(Math.floor(match.course.path.length / ROW), Math.ceil(to / ROW))));
-        return guide;
+        if (!guide) Guide.known.set(key, guide = new Guide(Math.max(0, Math.floor(from / ROW)), Math.min(Math.floor(match.course.path.length / ROW), Math.ceil(to / ROW))));
+        if (!guide.left) return guide;
+        guide.draw(match, old?.covers(s) ? SURVEY : Infinity);
+        return guide.left ? old! : guide;
     }
 
     /** first 是從整條路的第幾排開始。 */
-    private constructor(match: Match, readonly first: number, last: number) {
+    private constructor(readonly first: number, last: number) {
         this.rows = last - first + 1;
         this.clear = new Uint8Array(this.rows * COLS);
         this.rough = new Uint8Array(this.rows * COLS);
@@ -58,7 +64,17 @@ class Guide {
         this.ice = new Uint8Array(this.rows);
         this.loose = new Uint8Array(this.rows);
         this.bare = new Uint8Array(this.rows);
-        match.course.calmly(() => { for (let r = 0; r < this.rows; r++) this.survey(match, r); });
+        this.left = this.rows;
+    }
+
+    /** 從里程 s 往前看的那幾排，都在這一份裡。 */
+    private covers(s: number) {
+        return s > this.first * ROW && s < (this.first + this.rows - AHEAD) * ROW;
+    }
+
+    /** 再畫幾排。 */
+    private draw(match: Match, rows: number) {
+        match.course.calmly(() => { for (let n = rows; n > 0 && this.left > 0; n--) this.survey(match, --this.left); });
     }
 
     private survey({ course, route }: Match, r: number) {
@@ -159,6 +175,8 @@ export class Bot {
     /** 閃危險時選的走法：固定靠哪裡還是跟著路線偏多少、開多快；幾秒的時候再重想一次 */
     private way = { fixed: false, x: 0, v: 0 };
     private rethink = 0;
+    /** 正在照哪一份路況開 */
+    private guide: Guide | null = null;
     private readonly spot = new Spot();
 
     /** lane 是喜歡靠哪邊開（-1～1），pace 是平常開多快，rash 是只會一路踩到底（測地圖夠不夠難用）。 */
@@ -268,7 +286,7 @@ export class Bot {
 
     /** 沿著算好的路線開，看前面決定能開多快。 */
     private cruise(match: Match, dt: number, out: Drive) {
-        const { carts, spots, course, route, roster, work } = match, me = carts[this.me], at = spots[this.me], guide = Guide.of(match, at.s), line = this.look(guide, match), row = guide.row(at.s);
+        const { carts, spots, course, route, roster, work } = match, me = carts[this.me], at = spots[this.me], guide = this.guide = Guide.of(match, at.s, this.guide), line = this.look(guide, match), row = guide.row(at.s);
         const last = Math.min(...roster.map((j) => carts[j].at)), lead = me.at - last, end = route.stops[match.last].s, reach = clamp(me.speed * 0.55, 4, 8), near = Math.max(0, line.far.findIndex((far) => far >= reach));
         let d = line.d[near] ?? at.d, limit = this.pace, waiting = false;
         if (at.s > end - 4) { this.goto(match, end + 1 + this.me % 3 * 2, d, 6, out); return; }
@@ -480,7 +498,7 @@ export class Bot {
     private split(match: Match, out: Drive) {
         const bond = match.pair(this.me), at = match.spots[this.me];
         if (!bond || bond.age < 3) return false;
-        const { s, d } = match.spots[bond.left], guide = Guide.of(match, s), next = guide.plan(this.lane);
+        const { s, d } = match.spots[bond.left], guide = this.guide = Guide.of(match, s, this.guide), next = guide.plan(this.lane);
         let wide = true, tight = false, solid = true;
         for (let r = guide.row(s) - 7; r < guide.row(s) + 8; r++) if (r < 0 || r >= guide.rows || guide.loose[r] || !guide.clear[clamp(r, 0, guide.rows - 1) * COLS + clamp(Math.round(d) + SIDE, 0, COLS - 1)] && r < guide.row(s)) solid = false;
         for (let n = 0, k = guide.cell(s, d); n < 10 && k + COLS < guide.clear.length; n++) {

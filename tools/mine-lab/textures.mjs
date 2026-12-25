@@ -1,5 +1,5 @@
 // 產生礦坑測試場的替代貼圖，v0.3 明亮卡通版：大色塊、少量淡筆觸，不做鏽斑、毛絲與細木紋。
-// 執行：node tools/mine-lab/textures.mjs [wood rock contact shaft cave]，不給參數會全部重做。
+// 執行：node tools/mine-lab/textures.mjs [wood rock contact shaft cave ripple chevron]，不給參數會全部重做。
 // 只寫入 assets/mine/textures/*.png；.meta 若已存在就保留，不會動到 UUID。
 import { deflateSync } from 'node:zlib';
 import { writeFileSync, mkdirSync, existsSync } from 'node:fs';
@@ -129,6 +129,26 @@ if (want('shaft')) png('LightShaft', 64, 256, 4, (x, y) => {
     return [255, 255, 255, a * 255];
 });
 meta('LightShaft', 'texture', true, 'clamp-to-edge');
+
+// ---------- 水波：一格一格的亮邊，兩張錯開疊起來像水面的光紋；岩漿也用它當裂縫 ----------
+if (want('ripple')) {
+    const n = 256, cells = 6, dot = (a, b) => [(a + 0.15 + 0.7 * hash(mod(a, cells), mod(b, cells), 71)) / cells, (b + 0.15 + 0.7 * hash(mod(a, cells), mod(b, cells), 72)) / cells];
+    png('Ripple', n, n, 3, (x, y) => {
+        const u = x / n + 0.02 * noise(x / n * 6, y / n * 6, 6, 6, 73), v = y / n + 0.02 * noise(x / n * 6, y / n * 6, 6, 6, 74), a = Math.floor(u * cells), b = Math.floor(v * cells), near = [];
+        for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) { const [p, q] = dot(a + i, b + j); near.push(Math.hypot(u - p, v - q)); }
+        near.sort((p, q) => p - q);
+        const k = 255 * (1 - step(0, 0.055, near[1] - near[0]));
+        return [k, k, k];
+    });
+}
+meta('Ripple', 'texture', false, 'repeat');
+
+// ---------- 往前的箭頭（貼圖的 v 往上是前方）：輸送帶與加速地板 ----------
+if (want('chevron')) png('Chevron', 128, 128, 3, (x, y) => {
+    const u = Math.abs(x / 127 - 0.5) * 2, v = mod(1 - y / 128 + u * 0.42, 1), k = 255 * step(0.12, 0.16, v) * (1 - step(0.4, 0.44, v)) * (1 - step(0.80, 0.86, u));
+    return [k, k, k];
+});
+meta('Chevron', 'texture', false, 'repeat');
 
 // ---------- 洞窟全景：青綠岩頂、淡青冷霧，左前上方的洞口透出暖光。-Z 在畫面中央 ----------
 if (want('cave')) png('CavePanorama', 1024, 512, 3, (x, y) => {

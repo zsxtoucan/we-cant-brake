@@ -125,9 +125,11 @@ export class Cart {
     checkpoint = 0;
     /** 每次回存點加一，鏡頭與外觀據此重設 */
     respawns = 0;
-    /** 撥中隊友幾次、自己飛出去幾次，過關畫面用 */
+    /** 撥中隊友幾次、自己飛出去幾次，過關畫面用；這一次飛了幾公尺、最遠飛過幾公尺 */
     punches = 0;
     thrown = 0;
+    flight = 0;
+    farthest = 0;
 
     /** 讀這一步的操作，換算成以鏡頭朝向為準的施力方向。 */
     take(d: Drive) {

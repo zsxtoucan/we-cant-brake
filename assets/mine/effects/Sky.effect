@@ -1,0 +1,70 @@
+// 礦洞的天空：上、中、下三個顏色的漸層，加上一片光、遠處的山稜與洞頂的剪影。顏色由 Scenery 依礦區填入。
+// 中間那一帶和霧同色，所以路的盡頭會自然融進去。畫在一個跟著鏡頭的方塊上，永遠在最遠的地方。
+CCEffect %{
+  techniques:
+  - passes:
+    - vert: sky-vs:vert
+      frag: sky-fs:frag
+      priority: max - 10
+      rasterizerState:
+        cullMode: none
+      depthStencilState:
+        depthTest: true
+        depthWrite: false
+      properties:
+        top:    { value: [0.1, 0.3, 0.4, 1], linear: true, editor: { type: color } }
+        middle: { value: [0.3, 0.6, 0.7, 1], linear: true, editor: { type: color } }
+        bottom: { value: [0.1, 0.3, 0.4, 1], linear: true, editor: { type: color } }
+        glow:   { value: [1, 0.9, 0.7, 1], linear: true, editor: { type: color } }
+        way:    { value: [0, 1, 0, 0.5] }
+        far:    { value: [0.06, 0.3, 0.45, 0.4] }
+}%
+
+CCProgram sky-vs %{
+  precision highp float;
+  #include <builtin/uniforms/cc-global>
+
+  in vec3 a_position;
+  out highp vec3 v_dir;
+
+  vec4 vert () {
+    v_dir = a_position;
+    vec4 pos = cc_matProj * vec4(mat3(cc_matView) * a_position, 1.0);
+    pos.z = 0.99999 * pos.w;
+    return pos;
+  }
+}%
+
+CCProgram sky-fs %{
+  precision highp float;
+  #include <legacy/output-standard>
+
+  in highp vec3 v_dir;
+
+  uniform SkyLook {
+    vec4 top;
+    vec4 middle;
+    vec4 bottom;
+    vec4 glow;
+    vec4 way; // 光的方向、強度
+    vec4 far; // 山稜多高、多深；洞頂多高、多深
+  };
+
+  vec4 frag () {
+    vec3 d = normalize(v_dir);
+    float turn = atan(d.x, d.z), h = d.y;
+    vec3 c = mix(middle.rgb, top.rgb, smoothstep(0.04, 0.8, h));
+    c = mix(c, bottom.rgb, smoothstep(0.03, 0.55, -h));
+
+    float light = max(0.0, dot(d, normalize(way.xyz)));
+    c = mix(c, glow.rgb, min(1.0, pow(light, 5.0) * way.w));
+
+    float back = far.x * (1.0 + 0.55 * sin(turn * 5.0 + 0.7) + 0.35 * sin(turn * 11.0 + 2.1));
+    float front = far.x * 0.45 * (1.0 + 0.7 * sin(turn * 7.0 + 3.9) + 0.4 * sin(turn * 17.0));
+    c = mix(c, mix(middle.rgb, bottom.rgb, 0.5), far.y * 0.6 * smoothstep(0.006, -0.006, h - back));
+    c = mix(c, bottom.rgb, far.y * 0.5 * smoothstep(0.005, -0.005, h - front));
+    float roof = far.z * (1.0 + 0.16 * sin(turn * 6.0 + 1.3) + 0.09 * sin(turn * 19.0) - 0.05 * abs(sin(turn * 31.0)));
+    c = mix(c, top.rgb * 0.82, far.w * smoothstep(-0.008, 0.008, h - roof));
+    return CCFragOutput(vec4(c, 1.0));
+  }
+}%

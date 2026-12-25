@@ -1,5 +1,6 @@
 import { Drive, IDLE } from '../sim/Cart';
 import type { GameEvent } from '../sim/Events';
+import type { Cruise, Match } from '../sim/Match';
 import { RATE } from '../sim/Tuning';
 
 /** 封包格式或規則改了就加一；版本不同的電腦不能進同一間房。 */
@@ -43,8 +44,9 @@ export const HERE = 60_000;
 export interface SeatInfo { name: string; ready: boolean; online: boolean; away: boolean; ping: number }
 
 /** 過關時每個人的表現，照座位排；空位是 null。 */
-export interface Score { name: string; punches: number; saved: number; flips: number; thrown: number; rode: number }
-export interface Result { time: number; crashes: number; saves: number; falls: number; resets: number; men: (Score | null)[] }
+export interface Score { name: string; punches: number; saved: number; flips: number; thrown: number; rode: number; /** 最遠飛了幾公尺 */ far: number }
+/** chain 是最長的一串連環撞 */
+export interface Result { time: number; crashes: number; chain: number; saves: number; falls: number; resets: number; men: (Score | null)[] }
 
 export interface RoomInfo {
     code: string;
@@ -54,8 +56,9 @@ export interface RoomInfo {
     /** 有人斷線太久時由第幾位決定要不要繼續等；通常是房主，房主自己斷線就換別人 */
     judge: number;
     seats: (SeatInfo | null)[];
-    /** 從第幾個存點出發，準備時由房主選 */
+    /** 從第幾個存點出發、要不要自動滑行，準備時由房主選 */
     start: number;
+    cruise: Cruise;
     /** 斷線的座位保留到什麼時候（伺服器時間）；0 是沒有人斷線 */
     hold: number;
     /** 保留時間已過，等房主決定 */
@@ -63,6 +66,12 @@ export interface RoomInfo {
     result: Result | null;
     /** 剛離開的人的暱稱；沒有就是空字串 */
     gone: string;
+}
+
+/** 一場結束時的成績單。names 是每個座位的稱呼。 */
+export function tally({ team, carts, crew }: Match, names: readonly string[]): Result {
+    const { time, crashes, chain, saves, falls, resets } = team;
+    return { time, crashes, chain, saves, falls, resets, men: carts.map(({ here, punches, flips, thrown, farthest }, i) => (here ? { name: names[i], punches, flips, thrown, far: farthest, saved: crew.men[i].saved, rode: crew.men[i].rode } : null)) };
 }
 
 // ---------- 時間 ----------

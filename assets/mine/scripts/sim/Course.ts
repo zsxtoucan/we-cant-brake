@@ -237,12 +237,12 @@ export class Course {
         return best;
     }
 
-    /** 射線最近碰到的障礙有多遠，沒打到回傳 -1。方向要是單位長度；只看障礙，不看路面與護欄。seen 是略過看不見的牆。 */
-    cast(x: number, y: number, z: number, dx: number, dy: number, dz: number, distance: number, near: number, seen = false) {
+    /** 射線最近碰到的障礙有多遠，沒打到回傳 -1。方向要是單位長度；只看障礙，不看路面與護欄。skip 是要略過哪幾種（位元，1 << Prop）。 */
+    cast(x: number, y: number, z: number, dx: number, dy: number, dz: number, distance: number, near: number, skip = 0) {
         const from = this.path.find(x, z, near, this.spot).s, to = this.path.find(x + dx * distance, z + dz * distance, near, this.spot).s;
         let best = distance, found = -1;
         for (let k = Math.max(0, Math.floor(Math.min(from, to) / CELL)); k <= Math.floor(Math.max(from, to) / CELL); k++) for (const b of (this.cells[k] ?? NOTHING).boxes) {
-            const t = this.blocks(b.block) && !(seen && b.block.look === Prop.WALL) ? b.cast(x, y, z, dx, dy, dz, best) : -1;
+            const t = this.blocks(b.block) && !(skip >> b.block.look & 1) ? b.cast(x, y, z, dx, dy, dz, best) : -1;
             if (t >= 0) best = found = t;
         }
         return found;

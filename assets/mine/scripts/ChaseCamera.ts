@@ -1,10 +1,12 @@
 import { _decorator, Camera, Collider, Component, EventKeyboard, EventMouse, game, geometry, input, Input, KeyCode, math, MeshRenderer, PhysicsSystem, sys, Vec3 } from 'cc';
 import { CartController, Seat, SOLID } from './CartController';
 import { offFocusLost, onFocusLost } from './FocusLost';
+import { home } from './Home';
 import { platform } from './Platform';
 import { wrap } from './sim/Cart';
-import type { Course } from './sim/Course';
+import { Course, Prop } from './sim/Course';
 import { Spot } from './sim/Path';
+import { TUNE } from './sim/Tuning';
 const { ccclass, property } = _decorator;
 
 /** 長路線：碰撞與路線中心，以及某個里程兩側最外面的邊緣（離中心線幾公尺）。 */
@@ -23,6 +25,8 @@ const LIFT = 2;
 const CLEAR = 1.2;
 /** 鏡頭看的是前面幾公尺的路：停著時、時速每 1 m/s 再加多少。先轉進彎裡，才看得到彎道後面 */
 const PEEK = 3, PEEK_SPEED = 0.55;
+/** 不會擋住鏡頭的東西：看不見的牆，以及比視線低的反彈水晶 */
+const UNSEEN = 1 << Prop.WALL | 1 << Prop.SPRING;
 const DEG = 180 / Math.PI;
 
 /** 那一點看得到東西嗎。不讓車子飛出去的牆比欄杆高很多，上半截是看不見的。 */
@@ -32,7 +36,7 @@ function visible(collider: Collider, y: number) {
 }
 
 /**
- * 獨立第三人稱鏡頭：滑鼠或 Q／E 轉向，不跟著車頭轉，翻車時地平線也不動。
+ * 獨立第三人稱鏡頭：滑鼠或 Q／F（光影測試場是 Q／E）轉向，不跟著車頭轉，翻車時地平線也不動。
  * 點一下畫面會鎖定滑鼠（Esc 放開）；不鎖定時可用滑鼠中鍵拖曳。觸控由 TouchPad 呼叫 swipe。
  */
 @ccclass('ChaseCamera')
@@ -88,6 +92,8 @@ export class ChaseCamera extends Component {
     private dragging = false;
     private refused = false;
     private readonly keys = new Set<KeyCode>();
+    /** 以下的位置都是規則的座標，只有最後擺鏡頭時才換成畫面的座標 */
+    private readonly here = new Vec3();
     private readonly focus = new Vec3();
     private readonly eye = new Vec3();
     private readonly aim = new Vec3();
@@ -182,7 +188,7 @@ export class ChaseCamera extends Component {
         return sys.isBrowser && document.pointerLockElement === game.canvas;
     }
 
-    /** 接管滑鼠。瀏覽器只接受剛點過畫面的請求；clicked 時還被拒絕，就改用中鍵或 Q／E，左右鍵直接撥人。 */
+    /** 接管滑鼠。瀏覽器只接受剛點過畫面的請求；clicked 時還被拒絕，就改用中鍵或 Q／F，左右鍵直接撥人。 */
     grabMouse(clicked = false) {
         if (!sys.isBrowser || this.locked || platform.touch) return;
         if (!game.canvas!.requestPointerLock) { this.refused = true; return; } // iPad 接滑鼠時沒有這個功能
@@ -225,7 +231,7 @@ export class ChaseCamera extends Component {
     present(dt: number) {
         if (this.frozen) return;
         dt = math.clamp(dt, 0.001, 0.05);
-        const cart = this.cart.state, p = this.cart.node.worldPosition, k = 1 - Math.exp(-16 * dt), path = this.trail?.course.path, at = path?.at(cart.at + PEEK + cart.speed * PEEK_SPEED, this.spot), road = at ? at.yaw * DEG : 0, fresh = this.seenRespawn !== cart.respawns;
+        const cart = this.cart.state, at0 = this.cart.node.worldPosition, p = this.here.set(at0.x + home.x, at0.y, at0.z + home.z), k = 1 - Math.exp(-16 * dt), path = this.trail?.course.path, at = path?.at(cart.at + PEEK + cart.speed * PEEK_SPEED, this.spot), road = at ? at.yaw * DEG : 0, fresh = this.seenRespawn !== cart.respawns;
         if (fresh) {
             this.seenRespawn = cart.respawns;
             this.yaw = this.road = road;
@@ -238,7 +244,7 @@ export class ChaseCamera extends Component {
         this.yaw += turn;
         this.slope += ((path ? path.at(cart.at, this.spot).grade : 0) - this.slope) * (fresh ? 1 : 1 - Math.exp(-6 * dt));
         const held = (k: KeyCode) => (this.keys.has(k) && !this.remote && !this.hold ? 1 : 0);
-        this.yaw += (this.second ? held(KeyCode.KEY_L) - held(KeyCode.KEY_J) : held(KeyCode.KEY_E) - held(KeyCode.KEY_Q)) * 123 * dt;
+        this.yaw += (this.second ? held(KeyCode.KEY_L) - held(KeyCode.KEY_J) : held(this.cart.managed ? KeyCode.KEY_F : KeyCode.KEY_E) - held(KeyCode.KEY_Q)) * 123 * dt; // 遊戲裡 E 是超載，改用 Q／F
         if (this.second) this.tilt = math.clamp(this.tilt + (held(KeyCode.KEY_K) - held(KeyCode.KEY_I)) * 60 * dt, TILT_MIN, TILT_MAX);
         if (this.recenter) { // 平滑回到道路前進方向
             const off = this.offset, back = 1 - Math.exp(-7 * dt);
@@ -250,7 +256,7 @@ export class ChaseCamera extends Component {
         this.focus.x += (p.x - this.focus.x) * k;
         this.focus.z += (p.z - this.focus.z) * k;
         this.focus.y += (p.y - this.focus.y) * (1 - Math.exp(-(cart.grounded ? 9 : 3) * dt));
-        this.boost += (math.clamp((cart.speed - 6) / 6.9, 0, 1) - this.boost) * (1 - Math.exp(-5 * dt));
+        this.boost += (math.clamp((cart.speed - 6) / 6.9, 0, 1) + math.clamp((cart.speed - TUNE.maxSpeed) / 10, 0, 1) * 0.6 - this.boost) * (1 - Math.exp(-5 * dt));
         this.camera.fov = this.fov + this.boost * this.speedFov + this.extraFov;
         this.reach += (this.distance + this.extraDistance - this.reach) * (1 - Math.exp(-4 * dt));
 
@@ -263,8 +269,8 @@ export class ChaseCamera extends Component {
         this.eye.set(f.x - fx * back, f.y + 1.35 + this.reach * Math.sin(tilt) + pit * this.pitRise + this.rise - climb * back, f.z - fz * back);
         if (this.trail) this.stayInside(this.trail, cart.at, dt);
         else this.avoidWalls(dt);
-        this.node.setWorldPosition(this.eye);
-        this.node.lookAt(this.aim);
+        this.node.setWorldPosition(this.eye.x - home.x, this.eye.y, this.eye.z - home.z);
+        this.node.lookAt(this.aim.subtract3f(home.x, 0, home.z));
     }
 
     /** 從頭頂往鏡頭看過去，路上碰到的東西。從頭頂高度起算，貼在車尾的木箱才不會把鏡頭逼到臉上。 */
@@ -299,7 +305,7 @@ export class ChaseCamera extends Component {
         eye.z += at.rz * this.shift;
         const d = Vec3.subtract(this.ray.d, eye, from), length = d.length();
         d.multiplyScalar(1 / length);
-        const hit = course.cast(from.x, from.y, from.z, d.x, d.y, d.z, length + 0.3, near, true);
+        const hit = course.cast(from.x, from.y, from.z, d.x, d.y, d.z, length + 0.3, near, UNSEEN);
         this.pull(dt, hit < 0 ? 1 : Math.max(1.5, hit - 0.3) / length, length, full);
     }
 

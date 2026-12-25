@@ -2,6 +2,8 @@ import { _decorator, Component, math, Node, Quat, Vec3 } from 'cc';
 const { ccclass, property } = _decorator;
 
 const OUT = 0.079, TOTAL = 0.44, BACK = 0.205;
+/** 打得到人的時候，拳頭往前探多少 m、變大多少，一秒幾下 */
+const POKE = 0.22, SWELL = 0.75, BEAT = 1.7;
 
 /** 揮拳的去向，由 DuoMatch 決定；target 是打中的車（VisualRoot），沒打中就是 null；wind 是按下到打中的秒數。 */
 export interface PunchPath { dir: number; fx: number; fz: number; origin: Node; target: Node | null; wind: number }
@@ -16,7 +18,12 @@ export class PunchGloves extends Component {
     @property({ type: [Node], tooltip: '左、右固定座' })
     mounts: Node[] = [];
 
+    /** 現在打得到人：-1 左邊、1 右邊、2 兩邊都可以、0 打不到。由 DuoMatch 每一幀寫入 */
+    hint = 0;
+
     private age = 1;
+    private poke = 0;
+    private clock = 0;
     private path: PunchPath | null = null;
     private readonly rest: Vec3[] = [];
     private readonly end = new Vec3();
@@ -42,7 +49,7 @@ export class PunchGloves extends Component {
     /** 由 MineStage 在車身更新之後呼叫。 */
     present(dt: number) {
         const path = this.path;
-        if (!path) return;
+        if (!path) { this.beckon(dt); return; }
         this.age += dt;
         const start = path.target ? Math.max(0, path.wind - OUT) : 0, t = this.age - start; // 前搖比伸手長時先往後收，剛好在打中的那一刻伸到底
         const i = path.dir < 0 ? 0 : 1, fist = this.fists[i], spring = this.springs[i], home = this.rest[i];
@@ -75,5 +82,21 @@ export class PunchGloves extends Component {
         fist.setScale(big, big, big);
         spring.setWorldRotation(this.turn);
         spring.setScale(1 + 0.35 * extend, 1 + 0.35 * extend, length);
+    }
+
+    /** 打得到人的時候，那一側的拳頭一探一探，提醒現在可以出手。 */
+    private beckon(dt: number) {
+        const { hint } = this;
+        if (!hint && this.poke === 0) return;
+        this.clock += dt;
+        this.poke = math.clamp01(this.poke + (hint ? dt : -dt) * 8);
+        const beat = (0.5 - 0.5 * Math.cos(this.clock * BEAT * Math.PI * 2)) * this.poke;
+        if (this.poke === 0) this.clock = 0;
+        this.fists.forEach((fist, i) => {
+            const k = !hint || hint === 2 || hint === (i ? 1 : -1) ? beat : 0, home = this.rest[i], spring = this.springs[i], size = 1 + SWELL * k;
+            fist.setPosition(home.x, home.y, home.z - POKE * k);
+            fist.setScale(size, size, size);
+            spring.setScale(1, 1, spring.position.z - home.z + POKE * k);
+        });
     }
 }

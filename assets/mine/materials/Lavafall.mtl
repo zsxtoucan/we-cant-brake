@@ -1,0 +1,70 @@
+{
+  "__type__": "cc.Material",
+  "_name": "",
+  "_objFlags": 0,
+  "_native": "",
+  "_effectAsset": {
+    "__uuid__": "fbcf227f-5bb7-4b7e-9bbe-251d7d632fe0",
+    "__expectedType__": "cc.EffectAsset"
+  },
+  "_techIdx": 0,
+  "_defines": [
+    {
+      "USE_INSTANCING": true
+    }
+  ],
+  "_states": [
+    {
+      "rasterizerState": {},
+      "depthStencilState": {},
+      "blendState": {
+        "targets": [
+          {}
+        ]
+      }
+    }
+  ],
+  "_props": [
+    {
+      "mainTexture": {
+        "__uuid__": "847b29b0-d27f-4b5b-a49a-ae3f1a0bdd86@6c48a",
+        "__expectedType__": "cc.Texture2D"
+      },
+      "tiling": {
+        "__type__": "cc.Vec4",
+        "x": 0.5,
+        "y": 0.22,
+        "z": 0.8,
+        "w": 0.3
+      },
+      "speed": {
+        "__type__": "cc.Vec4",
+        "x": 0,
+        "y": -0.35,
+        "z": 0,
+        "w": -0.55
+      },
+      "low": {
+        "__type__": "cc.Color",
+        "r": 255,
+        "g": 106,
+        "b": 26,
+        "a": 255
+      },
+      "high": {
+        "__type__": "cc.Color",
+        "r": 255,
+        "g": 226,
+        "b": 122,
+        "a": 255
+      },
+      "shape": {
+        "__type__": "cc.Vec4",
+        "x": 0.2,
+        "y": 0.6,
+        "z": 1,
+        "w": 1.5
+      }
+    }
+  ]
+}
