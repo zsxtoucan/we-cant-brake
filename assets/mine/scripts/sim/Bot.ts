@@ -188,7 +188,7 @@ export class Bot {
     private readonly spot = new Spot();
 
     /** lane 是喜歡靠哪邊開（-1～1），pace 是平常開多快，rash 是只會一路踩到底（測地圖夠不夠難用）。 */
-    constructor(private readonly me: number, private readonly lane = 0, private readonly pace = 14.9, private readonly rash = false) {}
+    constructor(private readonly me: number, private readonly lane = 0, private readonly pace = 14.9, private readonly rash = false, private readonly practice = false) {}
 
     reset() {
         this.revenge = this.jam = this.back = this.idle = this.hug = 0;
@@ -227,6 +227,7 @@ export class Bot {
         }
         if (this.save(match, out)) return out;
         if (me.role === Role.FOOT) { this.walk(match, out); return out; }
+        if (match.gongs.length && this.gong(match, out)) return out;
         if (this.split(match, out)) return out;
         if (match.hooks.front(this.me) >= 0 && match.hooks.ropes[this.me].age > 2 + this.me * 0.25 && me.reach <= 0) out.act = true; // 復活後接在車尾，坐穩了就自己解開
         const gate = !!task && at.s > task.from - 4 && !work.tied;
@@ -237,6 +238,39 @@ export class Bot {
         } else this.cruise(match, dt, out);
         this.punch(match, out);
         return out;
+    }
+
+    /** 敲鑼靠真的走位和出拳。前車等人打，後車對準光帶，亮一邊就交換。 */
+    private gong(match: Match, out: Drive) {
+        const { carts, spots, roster } = match, i = this.me, me = carts[i], at = spots[i];
+        const game = match.gongs.find((g) => g.near(at.s));
+        if (!game) return false;
+        if (match.pair(i)) { out.punch = 1; return true; }
+        if (match.hooks.front(i) >= 0) { out.act = true; return true; }
+        const { gate, lights } = game, mask = lights.mask;
+        if (this.practice && !mask) {
+            // 讓玩家先撥。車開到門邊也能並排側撞，其他隊友在後面留位置。
+            const player = spots[0], first = i === 1, d = player.d > 0.65 ? -1 : 1;
+            const s = first ? clamp(player.s + 3.2, gate.s - 8, gate.s - 2.3) : gate.s - 14 - i * 2;
+            this.goto(match, s, first ? clamp(player.d + d * 2.4, -5, 5) : (i % 2 ? 1 : -1) * (i > 3 ? 8 : 5), 8, out);
+            return true;
+        }
+        if (this.practice && i === 1 && mask && game.near(spots[0].s)) {
+            // 第二鑼由電腦繞到玩家後方助攻，玩家決定站位。
+            const dir = mask === 1 ? 1 : -1, player = spots[0];
+            this.goto(match, Math.max(gate.s - gate.long - 2, player.s - 3.3), player.d - dir * 0.7, 9, out);
+            if (match.aim(i) === 0 && player.s >= gate.s - gate.long && me.cooldown <= 0) out.punch = dir;
+            return true;
+        }
+        const drivers = roster.filter((j) => carts[j].role === Role.DRIVE && spots[j].s > gate.s - 48);
+        const rank = drivers.indexOf(i), pair = Math.floor(rank / 2);
+        const dir = mask ? (mask === 1 ? 1 : -1) : pair % 2 ? 1 : -1;
+        const front = rank % 2 === (mask ? 0 : 1), row = gate.s - 4 - pair * 3.5;
+        this.goto(match, front ? row : row - 3.5, dir * (front ? 2.3 : 1.3), 10, out);
+        if (me.cooldown > 0 || me.kick > 0 || me.bounced > 0) return true;
+        const side = match.beside(i, dir), j = side >= 0 ? side : match.aim(i);
+        if (j >= 0 && spots[j].s >= gate.s - gate.long && dir * spots[j].d >= -0.4 && (!front || side >= 0)) out.punch = dir;
+        return true;
     }
 
     /** 往路上的某個地方開，到了就停。 */

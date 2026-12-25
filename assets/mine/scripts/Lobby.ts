@@ -1,8 +1,9 @@
 import { _decorator, Color, Component, EditBox, EventKeyboard, Game, game, Graphics, input, Input, KeyCode, Label, Node, UITransform } from 'cc';
 import { DuoHud } from './DuoHud';
-import { DuoMatch, NICKS } from './DuoMatch';
+import { DuoMatch } from './DuoMatch';
+import { WaitingRoom } from './WaitingRoom';
 import { km, stars } from './Guide';
-import { CHIPS, CORAL, MINT, ORANGE, paintButton, paintCard, paintField, PLUM, setText } from './HudPaint';
+import { CORAL, CREAM, MINT, ORANGE, paintButton, paintCard, paintField, PLUM, setText } from './HudPaint';
 import { CODE, IDLE_MINUTES, Phase, Result, RoomInfo, Score, tally } from './net/Protocol';
 import { readCode, RoomLink, SeatKey, Trouble } from './net/RoomLink';
 import { platform } from './Platform';
@@ -31,7 +32,6 @@ const TROUBLE: Record<Trouble, string> = {
 const ACTS = [Input.EventType.KEY_DOWN, Input.EventType.MOUSE_MOVE, Input.EventType.TOUCH_START, Input.EventType.TOUCH_MOVE] as const;
 
 /** 名單上有人與沒有人的字色 */
-const LIVE = new Color(255, 255, 255), EMPTY_SEAT = new Color(156, 143, 190);
 
 /** 可以從哪裡出發：哪一條路線（ROUTES 的編號）的第幾個存點。1 公里試玩路線排在最前面，接著是完整路線的每一段。選單裡換的是這張表的編號 */
 interface Place { route: number; stop: number }
@@ -42,7 +42,11 @@ const LENGTH = TRIAL.stops[TRIAL.stops.length - 1].s;
 /** 從那裡出發是第幾段（0 起算）、第幾區（試玩路線整條算一區，是 -1）。 */
 const segmentOf = ({ route, stop }: Place) => ROUTES[route].segments.findIndex((q) => q.s > ROUTES[route].stops[stop].s - 20);
 const areaOf = (p: Place) => (ROUTES[p.route] === TRIAL ? -1 : ROUTE.areas.filter((q) => q.s <= ROUTE.segments[segmentOf(p)].s + 1).length - 1);
-const startName = (place: number) => { const p = PLACES[place], k = segmentOf(p); return `第 ${k + 1} 段　${ROUTES[p.route].segments[k].name}`; };
+const startName = (place: number) => {
+    const p = PLACES[place], route = ROUTES[p.route], stop = route.stops[p.stop], k = segmentOf(p);
+    if (route.gongs.some((g) => stop.s < g.s && stop.s >= g.s - g.long - 14)) return `${stop.s} m　${stop.name}`;
+    return `第 ${k + 1} 段　${route.segments[k].name}`;
+};
 const areaName = (place: number) => {
     const k = areaOf(PLACES[place]);
     return k < 0 ? `${TRIAL.name}　${km(LENGTH, 0)} 公里` : `第 ${k + 1} 區　${ROUTE.areas[k].name}　${stars(ROUTE.areas[k].level)}`;
@@ -224,6 +228,8 @@ export class Lobby extends Component {
     bind: Label = null!;
 
     link: RoomLink = null!;
+    private waitingRoom: WaitingRoom | null = null;
+    private readonly buttonInk = new Color(47, 41, 71);
     private page = Page.HOME;
     /** 正在單機練習；正在選單機練習的人數與出發點 */
     private alone = false;
@@ -248,6 +254,13 @@ export class Lobby extends Component {
         this.nameBox.string = platform.name || `礦工${10 + Math.floor(Math.random() * 90)}`;
         this.codeBox.string = readCode(platform.invited);
         this.reached = this.match.practice.stop = lastTrip();
+        if (platform.gongPractice && !platform.invited && !seat?.reload) {
+            const stop = TRIAL.stops.findIndex((q) => q.name === '雙鑼開門');
+            if (stop >= 0) {
+                Object.assign(this.match.practice, { route: ROUTES.indexOf(TRIAL), stop });
+                this.setup = true;
+            }
+        }
         this.sync();
         if (seat?.reload) link.back(seat.key, this.nameBox.string);
     }
@@ -432,6 +445,11 @@ export class Lobby extends Component {
         this.pages.forEach((p, i) => { p.active = i === page; });
         if (page !== this.page) { this.point(null); this.paint.node.setPosition(0, 0); }
         this.page = page;
+        if (page === Page.ROOM && info) {
+            this.waitingRoom ??= new WaitingRoom(this, this.pages[Page.ROOM]);
+            this.waitingRoom.sync(info);
+            match.stage.lineup = this.waitingRoom;
+        } else if (match.stage.lineup) this.waitingRoom?.close();
         this.open &&= page === Page.MENU;
         this.hud.covered = page === Page.HOME || page === Page.ROOM || page === Page.SOLO;
         this.hud.idle = page === Page.DIALOG || page === Page.MENU;
@@ -448,25 +466,23 @@ export class Lobby extends Component {
         if (this.reached) setText(this.trip, `繼續第 ${segmentOf({ route: 0, stop: this.reached }) + 1} 段`);
         this.homeNote.node.setPosition(0, this.back.node.active ? -246 : -184);
         if (this.last) setText(this.back, `回到房間 ${this.last.code}`);
-        if (info) this.fill(info);
+        if (page === Page.ROOM && info) this.fill(info);
     }
 
     private fill(info: RoomInfo) {
         const { me } = this.link, host = info.host === me, count = info.seats.filter(Boolean).length;
         setText(this.roomCode, info.code);
-        info.seats.forEach((s, i) => {
-            setText(this.seatNames[i], s ? `${s.name}${i === me ? '（你）' : ''}` : '空位');
-            setText(this.seatStates[i], `${NICKS[i]}${s ? `　${!s.online ? '斷線了' : s.away ? '切到別的畫面' : i === info.host ? '房主' : s.ready ? '準備好了' : '還沒準備'}` : ''}`);
-            this.seatNames[i].color = s ? LIVE : EMPTY_SEAT;
-            this.seatStates[i].color = s?.ready || s && i === info.host ? MINT : EMPTY_SEAT;
-        });
         const place = placeOf(info.route, info.start);
         setText(this.area, areaName(place));
-        setText(this.from, `從${startName(place)}　出發`);
+        setText(this.from, startName(place));
         setText(this.cruise, cruiseName(info.cruise));
         for (const label of [this.areaLess, this.areaMore, this.fromLess, this.fromMore, this.cruiseLess, this.cruiseMore]) label.node.active = host;
-        setText(this.ready, host ? this.waiting(info) || `開始（${count} 人）` : info.seats[me]?.ready ? '取消準備' : '準備');
-        setText(this.roomNote, info.gone ? `${info.gone} 離開了` : count < LEAST ? `把房號或連結傳給朋友，2～6 人都能玩；${IDLE_MINUTES} 分鐘沒有人操作就會關房\n清除瀏覽器資料後就回不到這個座位` : host ? `大家都按準備之後，由你按開始；開始之後還可以有人加入${info.route ? '' : `\n第 1 區再往左一格，是 ${km(LENGTH, 0)} 公里的試玩路線`}` : '大家都準備好，房主就會開始');
+        const wait = host ? this.waiting(info) : '', ready = info.seats[me]?.ready;
+        this.ready.color = wait ? CREAM : this.buttonInk;
+        setText(this.ready, host ? wait || `開始（${count} 人）` : ready ? '取消準備' : '準備');
+        const hint = count < LEAST ? '把房號或邀請連結傳給朋友，2 人就能出發'
+            : host && !wait ? '全員到齊，出發吧！' : ready ? '等房主發車' : '左右拖曳自己的礦車，轉一圈看看';
+        setText(this.roomNote, info.gone ? `${info.gone} 離開了` : hint);
     }
 
     /** 對話框：斷線重連、等隊友回來、過關。文字含倒數，所以每一幀更新。 */
@@ -527,7 +543,8 @@ export class Lobby extends Component {
         const { paint: g, page, link, hover } = this, { info } = link, t = this.getComponent(UITransform)!, chase = this.match.stage.chases[0];
         g.clear();
         if (page === Page.PLAY) this.play(t.width, t.height);
-        else paintCard(g, t.width, t.height, page === Page.MENU ? this.alone ? [0, -8, 760, 540] : [0, 98, 760, 330] : page === Page.DIALOG ? this.done || info?.phase === Phase.FINISHED && !link.retrying ? [0, -2, 740, 560] : [0, -8, 600, 400] : page === Page.ROOM ? [0, 14, 740, 628] : page === Page.SOLO ? [0, 6, 660, 580] : this.back.node.active ? [0, -58, 560, 470] : [0, -26, 560, 406]);
+        else if (page === Page.ROOM) this.waitingRoom!.paint(g, t);
+        else paintCard(g, t.width, t.height, page === Page.MENU ? this.alone ? [0, -8, 760, 540] : [0, 98, 760, 330] : page === Page.DIALOG ? this.done || info?.phase === Phase.FINISHED && !link.retrying ? [0, -2, 740, 560] : [0, -8, 600, 400] : page === Page.SOLO ? [0, 6, 660, 580] : this.back.node.active ? [0, -58, 560, 470] : [0, -26, 560, 406]);
         if (page === Page.HOME) {
             // 平板的螢幕鍵盤會蓋住下半邊：打字時把整頁往上移。按鈕按到一半時不能動，不然手指放開就點不到
             const box = platform.touch ? [this.nameBox, this.codeBox].find((b) => b.isFocused()) : null, lift = box ? Math.max(0, t.height * 0.3 - box.node.position.y) : 0;
@@ -550,7 +567,6 @@ export class Lobby extends Component {
         }
         for (const label of [this.expand, this.wide]) setText(label, platform.filled ? '離開全螢幕' : '全螢幕');
         if (page === Page.HOME) for (const box of [this.nameBox, this.codeBox]) paintField(g, box.node, box.isFocused());
-        if (page === Page.ROOM && info) info.seats.forEach((s, i) => paintField(g, this.seatNames[i].node.parent!, false, s ? CHIPS[i] : undefined));
         if (page === Page.SOLO) this.plan();
         if (page === Page.DIALOG) this.talk(info);
         this.copied = Math.max(0, this.copied - dt);

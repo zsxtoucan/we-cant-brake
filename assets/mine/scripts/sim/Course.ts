@@ -58,7 +58,8 @@ const CELL = 8, REACH = 1.7;
 /** 碰撞每步再切兩半（120 Hz），高速落地與撞牆才穩 */
 const SUBSTEPS = 2;
 /** 礦車的碰撞殼：球心離地高度與半徑。底部是圓的，低速衝進斷口時才不會平掛在對面橋板邊緣 */
-const HULL = [[0.5, 0.5], [1.5, 1.1]];
+export const CART_RADIUS = 1.1;
+const HULL = [[0.5, 0.5], [1.5, CART_RADIUS]];
 /** 路面厚度、護欄厚度、護欄高度（依 Rail）、軟護欄把車彈回來的比例 */
 export const THICK = 0.5, FENCE = 0.3, FENCE_TALL = [0, 7, 1.15];
 const BOUNCE = 0.45;

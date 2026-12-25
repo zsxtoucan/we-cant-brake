@@ -6,6 +6,42 @@ const WHITE: Vec = [1, 1, 1], ORANGE = rgb(0xffa23c), BLUE = rgb(0x3f7fe0);
 const shade = (c: Vec, k: number): Vec => [Math.min(1, c[0] * k), Math.min(1, c[1] * k), Math.min(1, c[2] * k)];
 const along = ({ f }: Line, p: Vec, k: number): Vec => [p[0] + f[0] * k, p[1] + f[1] * k, p[2] + f[2] * k];
 
+/** 朝 +Z 的銅鑼，從中心的凸鼻子往外車出幾層同心圓。 */
+export function gongFace(work: Carpenter) {
+    const g = work.frame.paint, rim = rgb(0x76381c), gold = rgb(0xffb52b), bright = rgb(0xffec87);
+    const ring = (r: number, z: number, col: Vec, tilt: number) => {
+        const start = g.positions.length / 3;
+        for (let i = 0; i < 40; i++) {
+            const a = i * Math.PI / 20, x = Math.cos(a), y = Math.sin(a);
+            g.vert([r * x, r * y, z], [x * tilt, y * tilt, Math.sqrt(1 - tilt * tilt)], x * 0.5 + 0.5, y * 0.5 + 0.5, col);
+        }
+        if (start) for (let i = 0; i < 40; i++) {
+            const a = start + i, b = start + (i + 1) % 40;
+            g.quad(a - 40, a, b, b - 40);
+        }
+    };
+    ring(0, 0.65, bright, 0);
+    ring(0.38, 0.58, gold, 0.5);
+    ring(0.54, 0.26, rim, 0.85);
+    ring(0.64, 0.23, gold, 0.1);
+    ring(1.65, 0.17, bright, 0.05);
+    ring(1.72, 0.19, rim, 0);
+    ring(1.91, 0.2, rim, 0);
+    ring(2.06, 0.38, bright, -0.6);
+    ring(2.24, 0.36, gold, 0.4);
+    ring(2.36, 0, rim, 0.95);
+    for (const x of [-1, 1]) {
+        const ink = { col: rgb(0x331b31), round: 0.08 };
+        for (const y of [-1, 1]) work.bar(g, [x * 1.1, 0.45 + y * 0.29, 0.26], [x * 0.7, 0.45, 0.26], 0.16, 0.16, ink);
+        work.bar(g, [x * 0.95, -0.3, 0.25], [x * 1.35, -0.3, 0.25], 0.13, 0.19, { col: CORAL });
+        work.bar(g, [0, -1.03, 0.25], [x * 0.55, -0.74, 0.25], 0.16, 0.16, ink);
+    }
+    for (let k = 0; k < 12; k++) {
+        const a = k * Math.PI / 6;
+        work.bolt(work.frame, [1.82 * Math.cos(a), 1.82 * Math.sin(a), 0.2], [0, 0, 1], 0.09);
+    }
+}
+
 /** 石拱：兩側粗柱，上面的石塊排成半圓。l、r 是柱子的中心，回傳兩盞燈籠掛的位置。 */
 export function vault(work: Carpenter, at: Line, l: number, r: number, deep: number, col: Vec): Vec[] {
     const g = work.frame.stone, { dice } = work, half = (r - l) / 2, mid = (l + r) / 2, base = 4.4, rise = Math.min(6.2, half * 0.55), n = 9, tone = () => shade(col, dice.range(0.82, 1.05)), hang: Vec[] = [];

@@ -184,7 +184,7 @@ export class RoadPlan {
             return (s: number) => { const i = Math.max(0, Math.min(n - 1, Math.floor((s - b.s0) / long))), at = b.s0 + long * i; return slices[i] ??= zero(this.mover(chunk, Motion.FALL, at, lane(b, at).h, b, b.fall, theme, long)); };
         }
         const kind = b.reach ? Motion.FLOE : b.power >= 0 ? Motion.POWER : b.sway || b.lean >= 0 ? Motion.SWAY : -1;
-        if (kind < 0) return () => still;
+        if (kind === -1) return () => still;
         let one: { work: Carpenter; zero: Vec } | null = null;
         return () => one ??= zero(this.mover(chunk, kind, Math.max(b.s0, from), lane(b, Math.max(b.s0, from)).h, b, b.power, theme));
     }

@@ -31,13 +31,11 @@ export function trial(b: Builder) {
         b.bridge(8, WIDE);
     });
     b.wide = 9;
-    b.run(14, { wide: 26 });
-    b.run(46, { turn: -22 }); // 卸貨場：解開繩子，寬到可以超車、撥人、把朋友推去撞木箱
-    b.pile(186, -7, 3);
-    b.pile(192, 5, 3);
-    b.pile(203, -1, 3);
-    b.pile(212, 8, 2);
-    b.pile(214, -9, 2);
+    b.run(14, { wide: 24 });
+    b.run(16, { turn: -22 });
+    b.run(30); // 平直卸貨場，兩翼是敲鑼區，中間留給隊友助跑
+    b.stop(192, '雙鑼開門');
+    b.gongGate(218, 15, 4.5);
     b.run(52, { rise: -4, wide: 15 }); // 尾流直線
     b.run(28, { wide: 13 });
     b.sign(286, -7, Mark.SLOW);

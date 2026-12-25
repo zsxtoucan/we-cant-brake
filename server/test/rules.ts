@@ -1283,6 +1283,50 @@ const CASES: Record<string, () => string | void> = {
         return `等 ${one.toFixed(1)}、${both.toFixed(1)}、${far.toFixed(1)} 秒`;
     },
 
+    雙鑼要打隊友才能開門() {
+        const { s, group } = TRIAL.gongs[0], stop = TRIAL.stops.findIndex((q) => q.name === '雙鑼開門');
+        const alone = onTrial([s - 10, -7], [s - 10, 7]);
+        alone.run(2, () => ({ y: 1 }));
+        check('自己開進兩邊都不算，門擋得住也不會撞碎', !alone.count(Fx.GONG) && alone.match.carts.slice(0, 2).every((c) => c.at < s && c.hasCart));
+        const edge = onTrial([s - 3.8, -1.9], [s - 2.3, 0.5]);
+        edge.step((i) => ({ punch: i === 0 ? 1 : 0 }));
+        edge.until('靠近門時，車輪碰線就算', () => edge.count(Fx.GONG), 1.2);
+        check('右鑼先響，當下車心還沒進入光帶', edge.match.gongs[0].lights.mask === 2 && edge.match.spots[1].d < TRIAL.gongs[0].side);
+        const g = onTrial([s - 8, -4], [s - 8, -1.3], [s - 8, 1.3], [s - 8, 4]), { match } = g;
+        const ram = (seat: number, dir: number) => g.step((i) => ({ punch: i === seat ? dir : 0 }));
+        ram(1, -1);
+        g.until('左側撞擊', () => g.count(Fx.RAM), 0.4);
+        const snap = new Float32Array(match.size), copy = new Match(TRIAL);
+        match.save(snap);
+        copy.load(snap);
+        for (let k = 0; k < 90; k++) copy.step(range(SEATS).map(() => IDLE));
+        g.run(1.5);
+        check('撞到左鑼只亮左邊，飛行中重連也一樣', match.gongs[0].lights.mask === 1 && copy.gongs[0].lights.mask === 1 && !match.course.live[group]);
+        ram(2, 1);
+        g.until('右鑼開門', () => match.course.live[group], 1);
+        check('兩側各算一次，紀錄出手者與被打者', g.log.filter((e) => e.type === Fx.GONG).map((e) => [e.a, e.b, e.p, e.q].join('/')).join(' ') === '1/0/-1/1 2/3/1/3');
+        match.begin([0, 1], stop);
+        check('從雙鑼存點開始能重玩', !match.gongs[0].lights.mask && !match.course.live[group]);
+        match.begin([0, 1], stop + 1);
+        check('從下一站開始，身後的門保持開啟', match.gongs[0].lights.mask === 3 && match.course.live[group]);
+    },
+
+    雙鑼單機先讓玩家出手() {
+        for (let n = 2; n <= SEATS; n++) {
+            const practice = new Practice();
+            practice.route = ROUTES.indexOf(TRIAL);
+            practice.start(n, TRIAL.stops.findIndex((q) => q.name === '雙鑼開門'));
+            const { match } = practice, game = match.gongs[0];
+            for (let k = 0; k < 840; k++) {
+                const punch = k >= 165 && k % 21 === 0 && !match.carts[0].cooldown ? game.lights.right ? -1 : 1 : 0;
+                practice.frame(0, DT, () => ({ ...IDLE, yaw: match.spots[0].yaw, y: +(k < 115), punch }));
+                if (k === 164) check(`${n} 人練習不會先把門打開`, !game.lights.mask);
+                if (match.course.live[game.gate.group]) break;
+            }
+            check(`${n} 人練習能用原本的撥人鍵過關`, match.course.live[game.gate.group]);
+        }
+    },
+
     試玩路線大家都走得完() {
         const said: string[] = [];
         for (const n of range(SEATS - 1).map((k) => k + 2)) {
@@ -1290,6 +1334,7 @@ const CASES: Record<string, () => string | void> = {
             const t = g.until(`${n} 個人走完`, () => match.shared === match.last, 400, (i) => g.think(i)), pairs = g.log.filter((e) => e.type === Fx.LEASH);
             check(`${n} 個人：每座彎橋都有人綁在一起`, [0, 1].every((k) => pairs.some((e) => e.q === k)));
             check(`${n} 個人：繩子都解開了`, !match.tie.lines.length);
+            check(`${n} 個人：左右各敲一鑼`, g.count(Fx.GONG) === 2 && match.gongs[0].lights.mask === 3);
             check(`${n} 個人：綁著 ${(team.roped / t * 100).toFixed(0)}%、合作 ${(team.joint / t * 100).toFixed(0)}%`, team.roped / t > 0.08 && team.roped / t < 0.35 && team.joint / t < 0.2);
             said.push(`${t.toFixed(0)} 秒（綁 ${(team.roped / t * 100).toFixed(0)}%）`);
         }

@@ -1,6 +1,6 @@
 import { _decorator, Component, Material, MeshRenderer, Node } from 'cc';
 import { Carpenter } from './Carpenter';
-import { door } from './Mason';
+import { door, gongFace } from './Mason';
 import { Stock } from './MeshKit';
 import { Actor, Nearby, Rig, stand, Step } from './Nearby';
 import { Role } from './sim/Cart';
@@ -76,6 +76,7 @@ export class HazardView extends Component {
             ...route.currents.filter((q) => q.kind === Flow.SPIN).map((q) => ({ s0: q.s0, s1: q.s1, make: (rig: Rig) => this.disc(rig, q) })),
             ...route.plates.map((q, k) => { const end = this.wired(k); return { s0: Math.min(q.s, end) - 2, s1: Math.max(q.s, end) + 2, make: (rig: Rig) => this.plate(rig, k) }; }),
             ...route.duos.map((q, k) => at(q.s, 3, (rig) => this.sensor(rig, k))),
+            ...route.gongs.map((q, k) => at(q.s, q.long, (rig) => this.gongs(rig, k))),
             ...route.giants.map((q, k) => ({ s0: q.s0, s1: q.s1, make: (rig: Rig) => this.giant(rig, k) })),
             ...route.blocks.filter((b) => b.look === Prop.FLAP || b.look === Prop.SHUTTER).map((b) => at(b.s, 2, (rig) => this.gate(rig, b))),
         ];
@@ -231,6 +232,51 @@ export class HazardView extends Component {
                 node.setScale(lit || ((this.clock * 16 - far) % 26 + 26) % 26 < 4 ? 0.34 : 0.15, 1, WIRE * 0.66);
             }
         };
+    }
+
+    /** 兩面鑼和發光箭頭。亮燈跟著快照，搖擺按命中時刻算，回到場內不用重播。 */
+    private *gongs(rig: Rig, k: number): Generator<void, Step> {
+        const { s, half, side, long } = this.match.gongs[k].gate;
+        stand(rig.node, this.match.course.path, s, 0);
+        const animate: Step[] = [];
+        for (const dir of [-1, 1]) {
+            const x = dir * (half + side) / 2, disk = rig.group(rig.node, x, 2.65, 0.72);
+            const work = new Carpenter(512);
+            gongFace(work);
+            yield* rig.build(work, disk);
+            const bulb = rig.add('Bulb', disk, 0, 0, 0.59);
+            bulb.setScale(1.8, 1.8, 1.8);
+            const bars: Node[] = [];
+            const bar = (d: number, z: number, w: number, length: number, turn = 0) => {
+                const node = rig.add('Bar', rig.node, d * dir, 0.055, z);
+                node.setScale(w, 1, length);
+                node.setRotationFromEuler(0, turn * dir, 0);
+                bars.push(node);
+            };
+            bar(side, long / 2, 0.18, long);
+            bar((side + half) / 2, long, half - side, 0.22);
+            for (const z of [4, 8, 12]) {
+                bar(side + 2.4, z - 0.6, 2.5, 0.48, -29);
+                bar(side + 2.4, z + 0.6, 2.5, 0.48, 29);
+            }
+            yield;
+            animate.push(() => {
+                const { lights, gate } = this.match.gongs[k], hit = dir < 0 ? lights.left : lights.right;
+                const age = hit > 0 ? Math.max(0, this.match.team.time - hit - this.late) : 10;
+                const slide = smooth(this.match.gangs[gate.group].stop / OPEN), shake = Math.exp(-age * 4);
+                disk.setPosition(x + dir * (half + 0.5) * 0.94 * slide, 2.65, 0.72 + 0.35 * shake);
+                disk.setRotationFromEuler(15 * shake * Math.sin(26 * age), 0, 22 * shake * Math.sin(34 * age));
+                const scale = 1 + 0.18 * shake;
+                disk.setScale(scale, scale, scale);
+                const mat = hit ? this.good : this.waiting;
+                this.paint(bulb, mat);
+                for (const bar of bars) {
+                    bar.active = slide < 1;
+                    this.paint(bar, mat);
+                }
+            });
+        }
+        return (dt) => { for (const step of animate) step(dt); };
     }
 
     /** 雙人感應帶：第一個人衝過去亮一半，第二個人也衝過去就全綠、前面的門打開。 */

@@ -282,7 +282,7 @@ const CASES: Record<string, () => Promise<string | void>> = {
         b.link.leave(); late.link.leave();
         await until('回到準備，還是試玩路線', () => a.info.phase === Phase.LOBBY && on(a, 1));
         a.link.start(0, 0);
-        await until('換回完整路線', () => on(a, 0) && a.info.start === 0 && rules(a).size === size && rules(a).carts[0].at < 12);
+        await until('換回完整路線', () => on(a, 0) && a.info.start === 0 && rules(a).size === size && rules(a).carts[0].here && rules(a).carts[0].at === ROUTE.stops[0].s);
         done(); late.close();
     },
 

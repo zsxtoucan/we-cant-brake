@@ -61,6 +61,8 @@ export interface Fall { s0: number; s1: number; delay: number; speed: number; ba
 
 /** 雙人動力門：兩個不同的人先後高速通過 s 的感應帶，第 group 組線路就一直通電，前面的門打開。 */
 export interface Duo { s: number; group: number }
+/** 雙鑼門。從門往回 long 公尺、左右超過 side 的兩條發光區各對應一面鑼。 */
+export interface GongGate { s: number; group: number; long: number; side: number; half: number }
 
 /** 失控的巨型礦車：有人開過 s0 之後 lead 公尺，它就從 s0 追上來，以 speed m/s 滾到 s1；屬於哪一組線路（踩著踏板時變慢）。 */
 export interface Giant { s0: number; s1: number; lead: number; speed: number; group: number }
@@ -99,6 +101,7 @@ export interface Route extends RoadData {
     currents: Current[];
     falls: Fall[];
     duos: Duo[];
+    gongs: GongGate[];
     giants: Giant[];
     /** 有幾座天秤橋 */
     scales: number;
@@ -144,6 +147,7 @@ export class Builder implements Route {
     readonly currents: Current[] = [];
     readonly falls: Fall[] = [];
     readonly duos: Duo[] = [];
+    readonly gongs: GongGate[] = [];
     readonly giants: Giant[] = [];
     readonly plates: Plate[] = [];
     readonly nets: Net[] = [];
@@ -401,6 +405,13 @@ export class Builder implements Route {
         const group = this.group(1e5);
         this.duos.push({ s: this.zero + at, group });
         this.block(Prop.SHUTTER, this.zero + at + far, 0, half, 3.4, 0.4, { power: group });
+    }
+
+    /** 兩側都被隊友打進去才開門。 */
+    gongGate(at: number, long: number, side: number) {
+        const s = this.zero + at, group = this.group(1e5), half = this.wide / 2;
+        this.gongs.push({ s, group, long, side, half });
+        this.block(Prop.SHUTTER, s, 0, half + 0.5, 4.5, 0.4, { power: group });
     }
 
     /** 之後的路不會崩了。 */

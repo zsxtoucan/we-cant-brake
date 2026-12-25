@@ -17,7 +17,7 @@ function dig(name: string, version: string, ...areas: ((b: Builder) => void)[]):
 /** 14.4 公里的八個礦區 */
 export const ROUTE = dig('八個礦區', 'eight-mines-1', oldMine, crystalCave, iceCave, waterway, factory, lavaPit, abyss, collapse);
 /** 1 公里試玩路線 */
-export const TRIAL = dig('試玩路線', 'trial-3', trial);
+export const TRIAL = dig('試玩路線', 'trial-4', trial);
 /** 房主可以選的路線；順序就是編號 */
 export const ROUTES: readonly Route[] = [ROUTE, TRIAL];
 /** 連線時核對：能選的路線兩邊都要一樣 */

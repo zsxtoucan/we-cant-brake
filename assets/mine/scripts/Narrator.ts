@@ -26,6 +26,7 @@ export function narrate(game: Audience, { type, a, b, p, q }: GameEvent) {
         case Fx.CRASH: case Fx.SWIPE: note(`${type === Fx.CRASH ? '追撞' : '側撞'}　靠近 ${kmh(p)} km/h　前車 ${kmh(q)} km/h`); break;
         case Fx.JOIN: note(p ? `迎頭合車　靠近 ${kmh(q)} km/h` : '合車'); break;
         case Fx.PART: note(p ? `鬆鉤　${name(p - 1)} 按的` : '自動鬆鉤'); break;
+        case Fx.GONG: note(`${name(a)} 把${name(b)}撞進${p < 0 ? '左' : '右'}鑼！`); break;
         case Fx.SNAP: note(`拉扯分離　${TUNE.tugTime} 秒`); break;
         case Fx.BONK: note(`撞上路障　${kmh(q)} km/h`); break;
         case Fx.WRECK: note(`車子解體　當時 ${kmh(q)} km/h`); break;

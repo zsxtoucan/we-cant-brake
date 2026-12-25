@@ -70,6 +70,8 @@ export enum Fx {
     NET,
     /** 雙人車平順分開，a 在左、b 在右：p 是哪一位按的，從 1 算起；時間到自己鬆開是 0 */
     PART,
+    /** a 把 b 撥進銅鑼區，p 為左右方向，q 為已亮的兩盞燈位元。 */
+    GONG,
 }
 
 export const RESET_ASKED = 0, RESET_PAIR = 1, RESET_FELL = 2, RESET_ALL = 3;

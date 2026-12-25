@@ -30,6 +30,8 @@ export class MineStage extends Component {
     cpu = 0;
     /** 其他要在車身更新之後、鏡頭之前跟著更新的外觀 */
     readonly extras: { present(dt: number): void }[] = [];
+    /** 候車時只換鏡頭與車隊的擺位，規則仍由連線同步。 */
+    lineup: { at: number; occupied(i: number): boolean; present(dt: number): void } | null = null;
 
     private readonly oldGravity = new Vec3();
     private oldStep = 0;
@@ -95,7 +97,8 @@ export class MineStage extends Component {
         for (const v of this.visuals) if (v.node.activeInHierarchy) v.present(dt);
         for (const e of this.extras) e.present(dt);
         for (const d of this.dust) d.present(dt);
-        for (const c of this.chases) if (c.node.active) c.present(dt);
+        if (this.lineup) this.lineup.present(dt);
+        else for (const c of this.chases) if (c.node.active) c.present(dt);
         for (const s of this.shadows) if (s.node.active) s.present();
     }
 }

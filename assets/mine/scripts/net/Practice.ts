@@ -92,7 +92,7 @@ export class Practice implements Session {
             this.match = new Match(route);
             this.view = new View(this.match);
         }
-        this.bots = HABITS.map(([lane, pace], i) => new Bot(i, lane, pace));
+        this.bots = HABITS.map(([lane, pace], i) => new Bot(i, lane, pace, false, this.botOn && route.gongs.length > 0));
         this.match.begin(HABITS.slice(0, players).map((_, i) => i), stop);
         this.match.events.length = this.shown.length = 0;
         this.rest = Rest.START;

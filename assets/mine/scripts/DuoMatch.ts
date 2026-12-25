@@ -130,6 +130,7 @@ export class DuoMatch extends Component {
     }
 
     onDestroy() {
+        this.gongAudio?.close().catch(() => {});
         setGround(null);
     }
 
@@ -139,11 +140,17 @@ export class DuoMatch extends Component {
     }
 
     onEnable() {
+        input.on(Input.EventType.KEY_DOWN, this.wakeGong, this);
+        input.on(Input.EventType.MOUSE_DOWN, this.wakeGong, this);
+        input.on(Input.EventType.TOUCH_END, this.wakeGong, this);
         input.on(Input.EventType.KEY_DOWN, this.down, this);
         input.on(Input.EventType.MOUSE_DOWN, this.click, this);
     }
 
     onDisable() {
+        input.off(Input.EventType.KEY_DOWN, this.wakeGong, this);
+        input.off(Input.EventType.MOUSE_DOWN, this.wakeGong, this);
+        input.off(Input.EventType.TOUCH_END, this.wakeGong, this);
         input.off(Input.EventType.KEY_DOWN, this.down, this);
         input.off(Input.EventType.MOUSE_DOWN, this.click, this);
     }
@@ -255,18 +262,20 @@ export class DuoMatch extends Component {
         session.frame(performance.now(), dt, this.hand);
         if (session.match !== this.bound) this.bind(); // 練習項目都在完整路線上，從試玩路線點進去就會換
         const { view, match } = session, panes = this.panes.filter((_, pane) => screens.mode === 0 || screens.mode === pane + 1), viewers = panes.map((i) => view.carts[i].at);
-        const main = view.carts[panes[0]];
+        const { lineup } = this.stage;
+        if (lineup) viewers[0] = lineup.at;
+        const main = lineup ? match.course.path.place(lineup.at, 0, 0) : view.carts[panes[0]];
         this.settle(main.x, main.z);
-        for (const { node, state } of this.carts) {
+        this.carts.forEach(({ node, state }, i) => {
             node.setWorldPosition(state.x - home.x, state.y, state.z - home.z);
-            node.active = state.here && viewers.some((s) => state.at < s + FRONT && state.at > s - REAR);
-        }
+            node.active = lineup ? lineup.occupied(i) : state.here && viewers.some((s) => state.at < s + FRONT && state.at > s - REAR);
+        });
         for (const s of session.take()) this.show(s);
         this.couple();
         this.rub(dt);
         this.poise();
         this.frame();
-        this.unblock(dt);
+        if (!lineup) this.unblock(dt);
         this.road.present(viewers, this.focus.set(main.x, main.y, main.z), view.late, dt);
         this.hazards.present(viewers, view.late, dt);
         this.scenery.present(viewers[0]);
@@ -284,9 +293,37 @@ export class DuoMatch extends Component {
 
     // ---------- 演出 ----------
 
+    /** Web 版在第一次輸入時啟用音效。左右鑼大小不同，金屬泛音分別衰減。 */
+    private gongAudio: AudioContext | null = null;
+    private wakeGong() {
+        if (!this.bound?.gongs.length || typeof AudioContext === 'undefined' || this.gongAudio?.state === 'running') return;
+        try {
+            const audio = this.gongAudio ??= new AudioContext();
+            if (audio.state === 'suspended') audio.resume().catch(() => {});
+        } catch { /* 瀏覽器不提供音效時，仍有鑼面和光帶提示。 */ }
+    }
+
+    private ring(dir: number) {
+        const audio = this.gongAudio;
+        if (!audio || audio.state !== 'running') return;
+        const t = audio.currentTime, base = dir < 0 ? 208 : 277;
+        for (const [ratio, gain, length] of [[1, 0.09, 1.2], [1.52, 0.06, 0.8], [2.36, 0.055, 0.56], [4.14, 0.04, 0.25], [7.73, 0.02, 0.09]]) {
+            const wave = audio.createOscillator(), level = audio.createGain();
+            wave.frequency.setValueAtTime(base * ratio * 1.08, t);
+            wave.frequency.exponentialRampToValueAtTime(base * ratio, t + 0.065);
+            level.gain.setValueAtTime(0, t);
+            level.gain.linearRampToValueAtTime(gain, t + 0.004);
+            level.gain.exponentialRampToValueAtTime(0.0001, t + length);
+            wave.connect(level).connect(audio.destination);
+            wave.start(t);
+            wave.stop(t + length);
+        }
+    }
+
     private show({ event, age, play, sure }: Shown) {
         if (age > STALE) return;
         if (play) this.perform(event, age);
+        if (sure && event.type === Fx.GONG) this.ring(event.p);
         if (sure) narrate(this, event);
     }
 
