@@ -16,7 +16,7 @@ export function dice(seed: number) {
 }
 
 /** 一段單向線路：固定延遲＋抖動；掉包時要等重傳，後面的封包也跟著排隊（和 TCP、WebSocket 一樣）。單位 ms。 */
-export interface Line { delay: number; jitter: number; loss: number; resend: number }
+export interface Line { delay: number; jitter: number; loss: number; resend: number; /** 伺服器收到訊息時時鐘沒有更新，看到的是上一次計時器的時間（Cloudflare 就是這樣） */ stale?: boolean }
 export interface Player { up: Line; down: Line; fps: number; clock: number; drift: number }
 
 interface Mail { at: number; run: () => void }
@@ -84,6 +84,7 @@ export class World {
     readonly played: Played[][];
     traffic = { up: 0, sent: 0, down: 0, packets: 0 };
     private wake = 0;
+    private woke = 0;
     private readonly mail: Mail[] = [];
     private readonly busy: number[][];
     private readonly nextFrame: number[];
@@ -137,8 +138,9 @@ export class World {
         this.traffic.up += data.length;
         this.traffic.sent++;
         this.post(i, 0, () => {
-            if (type === Wire.INPUT) this.server.input(i, data, this.now);
-            else if (type === Wire.PING) { const v = new DataView(data.buffer.slice(0)); v.setFloat64(8, this.now, true); const back = new Uint8Array(v.buffer); this.down(i, (p, local) => p.receive(Wire.PING, back, local)); }
+            const now = this.players[i].up.stale ? this.woke : this.now;
+            if (type === Wire.INPUT) this.server.input(i, data, now);
+            else if (type === Wire.PING) { const v = new DataView(data.buffer.slice(0)); v.setFloat64(8, now, true); const back = new Uint8Array(v.buffer); this.down(i, (p, local) => p.receive(Wire.PING, back, local)); }
         });
     }
 
@@ -153,7 +155,7 @@ export class World {
     run(ms: number, each?: () => void) {
         for (const end = this.now + ms; this.now < end; this.now += 0.5) {
             for (let k = 0; k < this.mail.length; k++) if (this.mail[k].at <= this.now) { const [m] = this.mail.splice(k--, 1); m.run(); }
-            if (this.now >= this.wake) { this.server.advance(this.now); this.wake = this.now + 15.6; } // Windows 的計時器約 15.6 毫秒才醒一次
+            if (this.now >= this.wake) { this.server.advance(this.now); this.woke = this.now; this.wake = this.now + 15.6; } // Windows 的計時器約 15.6 毫秒才醒一次
             this.clients.forEach((p, i) => {
                 if (this.now < this.nextFrame[i] || this.now < this.frozen[i]) return;
                 const dt = (this.now - this.lastFrame[i]) / 1000;
@@ -173,7 +175,8 @@ export const LINES: Record<string, Line> = {
     同一個網路: { delay: 2, jitter: 3, loss: 0, resend: 0 },
     台灣一般網路: { delay: 12, jitter: 6, loss: 0.001, resend: 60 },
     無線網路不穩: { delay: 20, jitter: 25, loss: 0.01, resend: 80 },
-    水豚大廳: { delay: 35, jitter: 8, loss: 0.15, resend: 28 }, // 2026-12-24 從台灣量到新加坡節點：來回中位 75、90% 101、95% 142 ms
+    水豚大廳: { delay: 35, jitter: 8, loss: 0.15, resend: 28, stale: true }, // 2026-12-24 從台灣量到新加坡節點：來回中位 75、90% 101、95% 142 ms
+    大廳順暢時: { delay: 32, jitter: 2, loss: 0, resend: 0, stale: true }, // 2026-12-25 下午量到的：來回一直是 64～70 ms，伺服器回報的時刻卻忽早忽晚 18 ms
     跨國連線: { delay: 75, jitter: 12, loss: 0.005, resend: 220 },
 };
 

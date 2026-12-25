@@ -1,19 +1,20 @@
 import { ServerClock } from '../../assets/mine/scripts/net/ServerClock';
-import { recover, report, tug } from './measure';
-import { Line, LINES } from './world';
+import { quantile, recover, report, tug } from './measure';
+import { dice, Line, LINES } from './world';
 
 // 每台電腦的畫面同步測試，全部在虛擬時間裡跑：node build/sync.mjs [每場秒數] [場數] [只跑名稱含這個字的] [亂數起點]
 const [seconds, games, only, seed] = [Number(process.argv[2] ?? 60), Number(process.argv[3] ?? 8), process.argv[4] ?? '', Number(process.argv[5] ?? 100)];
 let failed = 0;
 const run = (name: string, work: () => void) => { if (name.includes(only)) work(); }, all = (n: number, line: Line) => Array<Line>(n).fill(line);
 
-const judge = (r: ReturnType<typeof report>) => {
-    if (r.p95 > 5 || r.hit95 > 35 || r.alone > 0.01) { failed++; console.log('   ✗ 超過標準：95% 的時間位置差 5 cm 以內、撞擊時間差 35 ms 以內、只有一邊看到的事不超過 1%'); }
+const judge = (r: ReturnType<typeof report>, most = 5) => {
+    if (r.p95 > most || r.hit95 > 35 || r.alone > 0.01) { failed++; console.log(`   ✗ 超過標準：95% 的時間位置差 ${most} cm 以內、撞擊時間差 35 ms 以內、只有一邊看到的事不超過 1%`); }
 };
 
 for (const [name, line] of Object.entries(LINES)) run(name, () => {
     const r = report(name, all(4, line), seconds, games, seed);
     if (line.delay <= 12) judge(r);
+    if (name === '大廳順暢時') judge(r, 7);
 });
 run('兩人', () => judge(report('兩人，台灣一般網路', all(2, LINES.台灣一般網路), seconds, games, seed)));
 run('六人', () => judge(report('六人，台灣一般網路', all(6, LINES.台灣一般網路), seconds, games, seed)));
@@ -33,5 +34,9 @@ run('對時', () => { // 伺服器剛好卡住時會量出一次離譜的結果�
     const seen = [0, 0, 0, 0, 0, -760, 0, 0, 3000, 3000, 3000].map(ask), ok = seen.join() === '0,0,0,0,0,0,0,0,0,3000,3000';
     console.log(`對時：伺服器卡住 760 ms 時誤差 ${seen[5]} ms，這台電腦睡了 3 秒後第 ${seen.indexOf(3000) - 7} 次量就對回來`);
     if (!ok) { failed++; console.log(`   ✗ 每次量完的誤差 ${seen}`); }
+    const cloud = new ServerClock(), roll = dice(7), off: number[] = []; // 大廳的伺服器收到訊息時不會更新時鐘，回報的時刻會晚 0～17 ms
+    for (let n = 0; n < 200; n++) { cloud.add(n * 500, n * 500 + 33 + 5000 - roll() * 17, n * 500 + 66); cloud.settle(500); if (n > 24) off.push(Math.abs(cloud.at(0) - 5000)); }
+    console.log(`對時：伺服器的時鐘忽快忽慢 17 ms 時，推算的誤差 95% ${quantile(off, 0.95).toFixed(1)} ms、最大 ${Math.max(...off).toFixed(1)} ms`);
+    if (quantile(off, 0.95) > 3) { failed++; console.log('   ✗ 要在 3 ms 以內'); }
 });
 if (failed) process.exitCode = 1;
