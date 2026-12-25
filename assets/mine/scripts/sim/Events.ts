@@ -16,11 +16,11 @@ export enum Fx {
     HANG, GRAB, SLACK,
     /** a 拉起 b：q 剩幾秒／a 把沒有車的 b 撈上自己的車 */
     SAVED, FISHED,
-    /** a 的車掉下去摔壞／安全繩把手滑的 a 送上 b 的車／安全繩把徒步的 a 送上 b 的車 */
+    /** a 的車掉下去摔壞／安全繩把手滑的 a 送到 b 的頭上（-1 是送回崖上徒步）／徒步的、或原本那台車沒了的 a 換到 b 的頭上 */
     DROP, SLIP, ROPED,
     /** a 抓上 b 的車／a 讓 b 上車／a 跳車／a 幫 b 助推 */
     BOARD, SCOOP, JUMP, PUSH,
-    /** a 翻車解體：q 起煞速度／a 站穩落地／a 領到新車：p 是不是在存點圈 */
+    /** a 翻車解體：b 彈到誰的頭上（-1 是飛出去徒步）、q 起煞速度／a 站穩落地／徒步的 a 領到新車：p 是不是在存點圈 */
     WRECK, LAND, SPARE,
     /** a 離崖邊太遠，拉不到 */
     FAR,
@@ -58,6 +58,12 @@ export enum Fx {
     FIRST, OPENED,
     /** 串著共用安全繩，a 掉下去的衝力把 b 扯過去：p 扯多快 m/s、q 踩煞車之後剩幾成 */
     YANK,
+    /** a 敲了正下方 b 的頭：p 哪一隻手、q 腫到第幾階 */
+    KNOCK,
+    /** a 的空車追上來，扣在 b 後面（-1 是停在路邊）／a 跳進自己的車：b 接在誰後面（-1 是沒有接） */
+    CLASP, REJOIN,
+    /** a 把緊跟在後面的 b 甩出去：p 哪一邊／現在不能甩：p 為什麼（Refuse） */
+    FLUNG, NOFLING,
 }
 
 export const RESET_ASKED = 0, RESET_PAIR = 1, RESET_FELL = 2, RESET_ALL = 3;

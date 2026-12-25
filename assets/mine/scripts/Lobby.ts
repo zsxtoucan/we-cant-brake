@@ -63,7 +63,7 @@ const TITLES: { title: string; key: Exclude<keyof Score, 'name'>; least: number;
     { title: '翻車王', key: 'flips', least: 1, say: (n) => `翻了 ${n} 次` },
     { title: '空中飛人', key: 'thrown', least: 1, say: (n) => `被撞飛 ${n} 次` },
     { title: '最遠彈飛', key: 'far', least: 8, say: (n) => `飛了 ${Math.round(n)} 公尺` },
-    { title: '最會搭便車', key: 'rode', least: 3, say: (n) => `搭了 ${Math.round(n)} 秒` },
+    { title: '最愛坐頭上', key: 'rode', least: 3, say: (n) => `坐了 ${Math.round(n)} 秒` },
 ];
 
 function praise({ men }: Result) {
@@ -518,7 +518,7 @@ export class Lobby extends Component {
             this.expand.node.setPosition(t.width / 2 - 104, t.height / 2 - 42);
             this.outside.node.active = platform.hosted;
             this.outside.node.setPosition(104 - t.width / 2, t.height / 2 - 42);
-            setText(this.keys, platform.touch ? '左邊拖曳 開車　右邊滑動 轉鏡頭　右下角 煞車、超載、撥人與拉緊' : `WASD 駕駛　Shift 煞車　${platform.turboName} 超載　空白鍵 救人／搭車／拉緊　滑鼠左右鍵 撥人　滑鼠 轉鏡頭　Esc 放開滑鼠`);
+            setText(this.keys, platform.touch ? '左邊拖曳 開車　右邊滑動 轉鏡頭　右下角 煞車、超載、撥人、敲頭與拉緊' : `WASD 駕駛　Shift 煞車　${platform.turboName} 超載　空白鍵 救人／上車／拉緊　滑鼠左右鍵 撥人、敲頭　滑鼠 轉鏡頭　Esc 放開滑鼠`);
         }
         if (page === Page.MENU) {
             for (const label of this.drills) label.node.active = this.alone;

@@ -68,6 +68,8 @@ export class ChaseCamera extends Component {
     extraFov = 0;
     /** 救援時由外部抬高幾公尺，才看得到掛在崖邊下面的人 */
     extraRise = 0;
+    /** 頭上疊著人時由外部把注視點抬高幾公尺，整疊人才不會跑出畫面上緣 */
+    extraLook = 0;
     /** 長路線由外部指定：前方斷口有多近 0～1 */
     pit = 0;
     /** 長路線：鏡頭跟著路轉彎、上下坡，也不跑出路的兩側。沒有指定時路固定朝 -Z，靠場景的碰撞體擋住鏡頭 */
@@ -81,6 +83,7 @@ export class ChaseCamera extends Component {
     private boost = 0;
     private reach = 0;
     private rise = 0;
+    private gaze = 0;
     /** 道路方向（度）、坡度、斷口有多近、為了留在路上往旁邊移了幾公尺；都慢慢跟上 */
     private road = 0;
     private slope = 0;
@@ -261,11 +264,12 @@ export class ChaseCamera extends Component {
         this.reach += (this.distance + this.extraDistance - this.reach) * (1 - Math.exp(-4 * dt));
 
         this.rise += (this.extraRise - this.rise) * (1 - Math.exp(-4 * dt));
+        this.gaze += (this.extraLook - this.gaze) * (1 - Math.exp(-4 * dt));
 
         const yaw = this.yaw / DEG, tilt = this.tilt / DEG, fx = Math.sin(yaw), fz = -Math.cos(yaw), f = this.focus;
         this.nearPit += (this.pit - this.nearPit) * (1 - Math.exp(-5 * dt));
         const near = path ? this.nearPit : math.clamp01(1 - Math.abs(f.z - this.pitZ - 6) / 15), pit = near * near * (3 - 2 * near), lead = this.lead + pit * 2.6, back = this.reach * Math.cos(tilt), climb = this.slope * Math.cos((this.yaw - this.road) / DEG);
-        this.aim.set(f.x + fx * lead, f.y + this.lookHeight - pit * 0.5 - this.rise * 0.45 + climb * lead, f.z + fz * lead);
+        this.aim.set(f.x + fx * lead, f.y + this.lookHeight - pit * 0.5 - this.rise * 0.45 + this.gaze + climb * lead, f.z + fz * lead);
         this.eye.set(f.x - fx * back, f.y + 1.35 + this.reach * Math.sin(tilt) + pit * this.pitRise + this.rise - climb * back, f.z - fz * back);
         if (this.trail) this.stayInside(this.trail, cart.at, dt);
         else this.avoidWalls(dt);

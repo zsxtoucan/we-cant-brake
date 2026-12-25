@@ -4,7 +4,7 @@ import type { Cruise, Match } from '../sim/Match';
 import { RATE } from '../sim/Tuning';
 
 /** 封包格式或規則改了就加一；版本不同的電腦不能進同一間房。 */
-export const PROTOCOL = 4;
+export const PROTOCOL = 5;
 /** 一步幾毫秒 */
 export const STEP = 1000 / RATE;
 /** 這麼多步沒收到某位玩家的操作，就當他放開所有按鍵；伺服器與每台電腦用同一個數字 */

@@ -22,11 +22,12 @@ const STICK_SIDE = 0.45, TOP = 110;
 const SIZE = 0.056, SMALLEST = 33, BIGGEST = 46;
 /** 按鈕外面多出來也算按到的比例 */
 const SLACK = 1.2;
-const ACTS: Record<Option['kind'], string> = { rescue: '拉他', board: '上車', scoop: '載他', jump: '跳車', call: '追上', hook: '鉤住', unhook: '解開' };
+const ACTS: Record<Option['kind'], string> = { rescue: '拉他', board: '上車', scoop: '載他', jump: '下車', call: '追上', hook: '鉤住', unhook: '解開', hop: '跳一下', fling: '甩開' };
 const at = new Vec2();
 
 /**
  * 觸控操作：左邊拖曳是搖桿、右邊滑動轉鏡頭，右下角的速度表按住是煞車，正上方的大按鈕按住是超載（放手就停），旁邊是撥人與情境按鈕。
+ * 坐在隊友頭上時位置不變：速度表變成抱緊，撥人變成敲頭，沒有超載。
  * 只在用手指操作時出現；按下的動作和鍵盤走同一條路，規則與連線不必知道是哪一種。
  */
 @ccclass('TouchPad')
@@ -35,9 +36,9 @@ export class TouchPad extends Component {
     match: DuoMatch = null!;
     @property(Graphics)
     paint: Graphics = null!;
-    @property({ type: Label, tooltip: '往左撥' })
+    @property({ type: Label, tooltip: '往左撥；坐在頭上時是左手敲' })
     left: Label = null!;
-    @property({ type: Label, tooltip: '往右撥' })
+    @property({ type: Label, tooltip: '往右撥；坐在頭上時是右手敲' })
     right: Label = null!;
     @property({ type: Label, tooltip: '拉人、上車、載人、跳車，或按住拉緊繩子；做得到時才出現' })
     act: Label = null!;
@@ -157,7 +158,7 @@ export class TouchPad extends Component {
         this.pulse += dt;
         const { width: w, height: h } = this, size = screen.windowSize, unit = w * screen.devicePixelRatio / size.width; // 螢幕上 1 px 是幾個介面單位
         const r = clamp(h / unit * SIZE, SMALLEST, BIGGEST) * unit, x = w / 2 - DIAL_X, y = -h / 2 + DIAL_Y, away = DIAL_R + r + 14;
-        const i = match.who(0), { rules } = match, { work } = rules, cart = match.carts[i].state, ready = 1 - cart.cooldown / TUNE.punchCooldown, beat = 1 + Math.sin(this.pulse * 9) * 0.05;
+        const i = match.who(0), { rules } = match, { work } = rules, cart = match.carts[i].state, atop = cart.role === Role.RIDE, ready = 1 - cart.cooldown / (atop ? TUNE.knockRest : TUNE.punchCooldown), beat = 1 + Math.sin(this.pulse * 9) * 0.05;
 
         // 搖桿：沒人用時停在左下角當提示
         const steering = this.has(Job.STICK), bx = steering ? this.baseX : REST - w / 2, by = steering ? this.baseY : REST - h / 2, { pad } = match;
@@ -172,14 +173,17 @@ export class TouchPad extends Component {
             return s;
         };
         this.spots.push({ job: Job.BRAKE, x, y, r: DIAL_R * 0.86 }); // 外觀就是速度表，由 DuoHud 畫
-        if (cart.role === Role.DRIVE && !work.calm(cart)) { // 一起操作機關的地方不能撥人
-            const aim = ready >= 1 && !rules.pair(i) && rules.aim(i) >= 0;
+        if (atop || cart.role === Role.DRIVE && !work.calm(cart)) { // 一起操作機關的地方不能撥人；敲頭只是好玩，隨時可以
+            const aim = !atop && ready >= 1 && !rules.pair(i) && rules.aim(i) >= 0;
+            for (const label of [this.left, this.right]) setText(label, atop ? '敲' : '撥');
             for (const [job, label, angle, side] of [[Job.LEFT, this.left, 180, -1], [Job.RIGHT, this.right, 143, 1]] as const) {
                 const s = button(job, label, angle, aim ? beat : 1, aim ? ORANGE : PLUM);
                 paintArrow(g, s.x, s.y + s.r * 0.3, s.r * 0.36, side);
                 paintRing(g, s.x, s.y, s.r + 5, ready, ready >= 1 ? MINT : ORANGE);
                 label.node.setPosition(s.x, s.y - s.r * 0.36);
             }
+        }
+        if (cart.role === Role.DRIVE && !work.calm(cart)) {
             const { heat, surge, stall } = cart, over = surge > 0 || stall > 0, s = button(Job.TURBO, this.turbo, 101, surge > 0 ? 1.25 * beat : 1.25, over ? CORAL : this.has(Job.TURBO) ? ORANGE : PLUM);
             setText(this.turbo, surge > 0 ? '過熱！' : stall > 0 ? '熄火' : '超載');
             if (heat > 0.02) paintRing(g, s.x, s.y, s.r + 5, heat, heat > 0.7 ? CORAL : ORANGE);

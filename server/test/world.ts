@@ -1,6 +1,8 @@
 import { Bot } from '../../assets/mine/scripts/sim/Bot';
-import { Drive, IDLE } from '../../assets/mine/scripts/sim/Cart';
+import { Drive, IDLE, Role } from '../../assets/mine/scripts/sim/Cart';
 import { Fx, GameEvent } from '../../assets/mine/scripts/sim/Events';
+import type { Match } from '../../assets/mine/scripts/sim/Match';
+import { TUNE } from '../../assets/mine/scripts/sim/Tuning';
 import { ClockInfo, Wire } from '../../assets/mine/scripts/net/Protocol';
 import { Predictor } from '../../assets/mine/scripts/net/Predictor';
 import { Authority } from '../src/Authority';
@@ -72,6 +74,12 @@ export class Human {
 
 /** 某一刻每台車的位置、角色、換車次數與車頭方向；沒有人的座位是 null */
 export interface Sample { t: number; at: (number[] | null)[] }
+
+/** 疊在頭上的人，頭頂被晃到離正上方多遠：往右、往後 m；沒有坐在別人頭上是 0。 */
+function swung({ crew, tower, carts }: Match, i: number) {
+    const { host, seat } = crew.men[i], list = carts[i].role === Role.RIDE ? crew.riders(host).filter((j) => crew.men[j].seat <= seat) : [];
+    return (['roll', 'pitch'] as const).map((k) => list.reduce((sum, j) => sum + Math.sin(tower.sways[j][k] * Math.PI / 180) * TUNE.stackStep, 0));
+}
 export interface Played { t: number; event: GameEvent; tick: number; sure: boolean }
 
 /** 一台伺服器加上幾台電腦，全部跑在虛擬時間裡，每 0.5 毫秒推進一次。 */
@@ -162,7 +170,7 @@ export class World {
                 this.lastFrame[i] = this.now;
                 this.nextFrame[i] = Math.max(this.nextFrame[i] + 1000 / this.players[i].fps, this.now - 1000 / this.players[i].fps);
                 p.frame(this.local(i), dt, () => this.hands[i](p, this.now));
-                this.frames[i].push({ t: this.now, at: p.view.carts.map((c) => (c.here ? [c.x, c.y, c.z, c.role, c.respawns, c.heading] : null)) });
+                this.frames[i].push({ t: this.now, at: p.view.carts.map((c, i) => (c.here ? [c.x, c.y, c.z, c.role, c.respawns, c.heading, ...swung(p.match, i)] : null)) });
                 for (const s of p.take()) if (s.play) this.played[i].push({ t: this.now, event: s.event, tick: 0, sure: s.sure });
             });
             each?.();

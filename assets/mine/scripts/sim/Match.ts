@@ -7,6 +7,7 @@ import { Spot } from './Path';
 import { Rescue } from './Rescue';
 import { load, save, sizeOf, wipe } from './State';
 import { Tie } from './Tie';
+import { Tower } from './Tower';
 import { DT, TUNE } from './Tuning';
 import { Work } from './Work';
 
@@ -78,8 +79,9 @@ export class Team {
     saves = 0;
     falls = 0;
     resets = 0;
-    /** 大家都沒有車之後過了幾秒 */
+    /** 大家都沒有車之後過了幾秒；剛有人的空車出發，幾秒後才輪到下一台 */
     doom = 0;
+    gap = 0;
 }
 
 /** 礦坑裡會動的東西。 */
@@ -149,6 +151,7 @@ export class Match {
     readonly pairings: Pairing[];
     readonly hooks = new Hooks(this);
     readonly crew = new Rescue(this);
+    readonly tower = new Tower(this);
     readonly tie = new Tie(this);
     readonly work: Work;
     /** 這一步發生的事，下一步開始時清掉 */
@@ -162,7 +165,7 @@ export class Match {
     private readonly zones: Zone[] = [];
     /** 可以完全停下來的地方 */
     private readonly quiet: boolean[] = [];
-    private readonly road: Footing = { down: 0, boost: 1, wind: 0, ice: 0, safe: false, cruise: false, fx: 0, fz: -1 };
+    private readonly road: Footing = { down: 0, boost: 1, wind: 0, ice: 0, hold: 1, safe: false, cruise: false, towed: false, fx: 0, fz: -1 };
     private readonly parts: object[];
     readonly size: number;
 
@@ -175,7 +178,7 @@ export class Match {
         this.pairings = route.duos.map(() => new Pairing());
         this.chart();
         this.work = new Work(this);
-        this.parts = [...this.carts, ...this.crew.men, ...this.work.hands, ...this.bonds, ...this.hooks.ropes, ...this.tie.knots, ...this.gangs, ...this.slides, ...this.scales, ...this.runners, ...this.pairings, this.work.state, this.mine, this.team, this.pace];
+        this.parts = [...this.carts, ...this.crew.men, ...this.tower.sways, ...this.work.hands, ...this.bonds, ...this.hooks.ropes, ...this.tie.knots, ...this.gangs, ...this.slides, ...this.scales, ...this.runners, ...this.pairings, this.work.state, this.mine, this.team, this.pace];
         this.size = sizeOf(this.parts);
         this.begin([]);
     }
@@ -230,6 +233,8 @@ export class Match {
         road.boost = this.boost(i);
         road.wind = this.pace.wind;
         road.ice = this.under[i]?.ice ?? 0;
+        road.towed = this.hooks.front(i) >= 0;
+        road.hold = 1 - Math.max(...this.body(i).map((c) => c.loose)) * (1 - road.ice);
         road.safe = this.work.calm(this.carts[i]);
         road.cruise = this.rolls(i);
         road.fx = at.fx;
@@ -353,7 +358,7 @@ export class Match {
         this.work.reset();
     }
 
-    /** 中途加入：由安全繩送上隊友的車，到下一個存點圈就有自己的車。 */
+    /** 中途加入：由安全繩送到隊友的頭上，和復活一樣等一下就有自己的車。 */
     enter(i: number) {
         const c = this.carts[i], { shared } = this;
         if (c.here) return;
@@ -375,7 +380,7 @@ export class Match {
         if (!c.here) return;
         this.work.abort();
         if (bond) this.unlink(bond);
-        this.hooks.cut(i);
+        this.hooks.drop(i);
         wipe(this.hooks.ropes[i]);
         this.crew.forget(i);
         for (const q of this.carts) if (q.swing > 0 && q.swingAt === i) q.swing = 0;
@@ -396,6 +401,7 @@ export class Match {
     step(inputs: readonly Drive[], dt = DT) {
         const { carts, crew, course, work, team, mine } = this;
         this.events.length = 0;
+        this.tower.mark();
         team.time += dt;
         team.hot = Math.max(0, team.hot - dt);
         mine.clock += dt;
@@ -409,7 +415,9 @@ export class Match {
         }
         if (this.roster.length && votes > this.roster.length / 2) this.restart(); // 超過一半的人同意；兩個人時就是兩個都要
         const men = this.roster;
-        this.strike(men.filter((i) => carts[i].swing > 0 && (carts[i].swing -= dt) < 1e-6));
+        const thrown = men.filter((i) => carts[i].swing > 0 && (carts[i].swing -= dt) < 1e-6);
+        for (const i of thrown) if (carts[i].role === Role.RIDE) crew.knock(i);
+        this.strike(thrown.filter((i) => carts[i].role === Role.DRIVE));
         for (const i of men) {
             const c = carts[i];
             if (c.reach > 0 && (c.reach -= dt) < 1e-6) crew.grasp(i);
@@ -473,6 +481,7 @@ export class Match {
             } else if (c.role === Role.HANG) course.track(c);
         }
         crew.settleRiders();
+        this.tower.step(dt);
     }
 
     /** 腳下的地面往哪裡動（世界座標的速度）：輸送帶、水流、轉盤，還有左右漂的台子。 */
@@ -641,6 +650,7 @@ export class Match {
     /** dir：-1 左、1 右（以揮拳者的視角）。那一側有車並排就側撞，沒有才往前撥。 */
     private punch(i: number, dir: number) {
         const c = this.carts[i];
+        if (c.role === Role.RIDE) { this.crew.slap(i, dir); return; }
         if (c.role !== Role.DRIVE || c.flip > 0 || c.bounced > 0) return;
         if (this.pair(i)) { this.fx(Fx.COUPLED, i); return; }
         if (this.work.calm(c)) { this.fx(Fx.PEACE, i); return; }
@@ -732,7 +742,7 @@ export class Match {
         const u = a.vx * nx + a.vz * nz, v = b.vx * nx + b.vz * nz, closing = u - v;
         if (h > TOUCH + Math.max(0, closing) * dt) return;
         const headOn = u > 2.2 && v < -2.2, paired = !!(one || two);
-        if (a.immune > 0 || b.immune > 0 || work.calm(a) || work.calm(b) || paired && closing <= TUNE.crashSpeed) { // 剛互動完、在工作區，或輕輕碰到雙人車：補到剛好能分開的速度就停，不會越推越快
+        if (a.immune > 0 || b.immune > 0 || work.calm(a) || work.calm(b) || this.hooks.joined(i, j) || paired && closing <= TUNE.crashSpeed) { // 剛互動完、在工作區、用車鉤接在同一列，或輕輕碰到雙人車：補到剛好能分開的速度就停，不會越推越快
             const push = Math.max(0, closing + Math.min(5, Math.max(0, TOUCH - h) * 8)) / 2;
             a.vx -= nx * push; a.vz -= nz * push;
             b.vx += nx * push; b.vz += nz * push;
@@ -973,7 +983,7 @@ export class Match {
             for (const i of this.roster) {
                 const c = carts[i];
                 if (c.role !== Role.DRIVE || !c.grounded || c.speed < TUNE.duoSpeed || spots[i].s < s || spots[i].s > s + TUNE.duoLong || u.first === i + 1) continue;
-                const other = u.first ? u.first - 1 : this.crew.riders(i)[0] ?? -1; // 車上載著人就算兩個人
+                const other = u.first ? u.first - 1 : this.crew.riders(i).find((j) => carts[j].role === Role.RIDE) ?? -1; // 頭上坐著人就算兩個人
                 if (other < 0) {
                     this.fx(Fx.FIRST, i, -1, k);
                     u.first = i + 1;
@@ -1068,7 +1078,8 @@ export class Match {
                 if (!brief || t < SMASH) {
                     if (c.immune > 0) continue;
                     if (solid && c.role === Role.DRIVE && c.hasCart) this.crew.wreck(i, c.speed); // 被壓碎機壓到，車子就沒了
-                    this.toss(i, ds < 0 || brief ? -1 : 1, Math.sign(off || 1), TUNE.blastBack, TUNE.blastSide, TUNE.blastUp, Fx.BLAST, q.kind);
+                    if (c.role !== Role.DRIVE && c.role !== Role.FOOT) this.fx(Fx.BLAST, i, -1, q.kind, 0, c.x, c.y + 1.2, c.z, 0.8); // 已經彈到隊友頭上
+                    else this.toss(i, ds < 0 || brief ? -1 : 1, Math.sign(off || 1), TUNE.blastBack, TUNE.blastSide, TUNE.blastUp, Fx.BLAST, q.kind);
                 } else if (solid) this.shove(i, ds, off, deep, wide);
             }
             for (let k = 0; k < route.giants.length; k++) {

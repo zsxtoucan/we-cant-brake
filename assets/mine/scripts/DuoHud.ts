@@ -20,6 +20,8 @@ const SILENT = 1500;
 const GO_TIME = 0.8;
 /** 每個畫面最多幾張名牌：除了自己以外的每個人；名牌低於畫面高度的幾成時，車子已經在畫面外，不顯示才不會蓋住提示 */
 const TAGS = 5, LOWEST = 0.24;
+/** 頭上坐著人的，名牌往右移幾公尺 */
+const BESIDE = 1.25;
 /** 機關指示的語氣換成底色：平常、要動手、警告、做得好 */
 const TONES = [PANEL, ORANGE, CORAL, GREEN];
 /** 拉繩、配重的橫條半長 */
@@ -39,9 +41,9 @@ interface Note { text: string; color: Color; /** 比機關的指示還急 */ fir
 
 /** 操作說明。key 是超載鍵。 */
 const HELP = {
-    online: (key: string) => `WASD 或方向鍵 駕駛　Shift 煞車（點放比較短）　${key} 按住超載　空白鍵 救人／搭車／鉤住／拉緊　滑鼠左右鍵（或 Z X）撥人\n滑鼠／Q F 轉鏡頭　C 回正　R 提議回存點　H 隱藏　Esc 放開滑鼠`,
-    solo: (key: string) => `WASD 或方向鍵 駕駛　Shift 煞車（點放比較短）　${key} 按住超載　空白鍵 救人／搭車／鉤住／拉緊　滑鼠左右鍵（或 Z X）撥人\n滑鼠／Q F 轉鏡頭　C 回正　R 回存點　P 第二位玩家　H 隱藏　Esc 選單與練習`,
-    shared: (key: string) => `P1　WASD 駕駛　左 Shift 煞車　${key} 超載　空白鍵 救人／搭車／拉緊　滑鼠左右鍵（或 Z X）撥人　滑鼠／Q F 轉鏡頭　C 回正\nP2　方向鍵　右 Shift 煞車　／ 超載　Enter 救人／搭車／拉緊　N M 撥人　J L 轉鏡頭　O 回正　｜　0 1 2 切畫面　P 換成電腦　R 回存點`,
+    online: (key: string) => `WASD 或方向鍵 駕駛　Shift 煞車（點放比較短）　${key} 按住超載　空白鍵 救人／上車／鉤住／拉緊　滑鼠左右鍵（或 Z X）撥人、敲頭\n鉤著後車時 A D＋空白鍵 甩開　滑鼠／Q F 轉鏡頭　C 回正　R 提議回存點　H 隱藏　Esc 放開滑鼠`,
+    solo: (key: string) => `WASD 或方向鍵 駕駛　Shift 煞車（點放比較短）　${key} 按住超載　空白鍵 救人／上車／鉤住／拉緊　滑鼠左右鍵（或 Z X）撥人、敲頭\n鉤著後車時 A D＋空白鍵 甩開　滑鼠／Q F 轉鏡頭　C 回正　R 回存點　P 第二位玩家　H 隱藏　Esc 選單與練習`,
+    shared: (key: string) => `P1　WASD 駕駛　左 Shift 煞車　${key} 超載　空白鍵 救人／上車／拉緊　滑鼠左右鍵（或 Z X）撥人、敲頭　滑鼠／Q F 轉鏡頭　C 回正\nP2　方向鍵　右 Shift 煞車　／ 超載　Enter 救人／上車／拉緊　N M 撥人、敲頭　J L 轉鏡頭　O 回正　｜　0 1 2 切畫面　P 換成電腦　R 回存點`,
 };
 
 /** 遊戲中的介面：每個畫面一個速度表與提示、隊友名牌與求救標記；上方是全程進度、前後的隊友與機關的進度，中央顯示大字卡與互動訊息。H 可以全部隱藏。用手指操作時換一套排法，讓出兩個下角給搖桿與按鈕。 */
@@ -330,12 +332,12 @@ export class DuoHud extends Component {
         const ready = 1 - cart.cooldown / TUNE.punchCooldown;
         if (cart.hasCart && !touch) paintRing(g, cx, cy, 66, ready, ready >= 1 ? MINT : ORANGE);
         setSize(speed, touch ? 46 : 54);
-        setSize(mode, touch && driving ? 27 : 17);
+        setSize(mode, touch && (driving || cart.role === Role.RIDE) ? 27 : 17);
         speed.node.setPosition(cx, cy + (touch ? 22 : 14));
         speed.string = `${Math.round(cart.speed * 3.6)}`;
         speed.color = over > 0 ? CREAM : WHITE;
         mode.node.setPosition(cx, cy - 28);
-        mode.string = touch && driving && !hot ? '煞車' : `km/h\n${this.modeText(i, cart)}`;
+        mode.string = touch && driving && !hot ? '煞車' : touch && cart.role === Role.RIDE ? '抱緊' : `km/h\n${this.modeText(i, cart)}`;
 
         this.why[pane] = cart.flip > 0 ? WHY : Math.max(0, this.why[pane] - dt);
         const said = this.idle ? null : this.advice(pane, i, cart, gate, dt);
@@ -367,7 +369,7 @@ export class DuoHud extends Component {
         if (driving && (cart.risk > TUNE.flipWarn || cart.tip > 0)) return { text: '▲ 要翻了！放開煞車', color: CORAL };
         if (this.why[pane] > 0) return { text: '▲ 翻車！急轉彎時不能一直踩著煞車', color: CORAL };
         if (cart.surge > 0) return { text: '▲ 過熱暴衝！抓好方向', color: CORAL };
-        const crew = this.crewNote(pane, i, cart);
+        const crew = this.crewNote(pane, i, cart, dt);
         if (crew?.first) return crew;
         if (cart.stall > 0) return { text: '過熱熄火，等一下才有動力', color: PANEL };
         if (cart.turbo && cart.heat > 0.72) return { text: `▲ 快過熱了！放開 ${turbo}`, color: CORAL };
@@ -385,41 +387,51 @@ export class DuoHud extends Component {
         return driving ? this.lesson(pane, i, cart, turbo, dt) : null;
     }
 
+    /** 一課提示：總共顯示 seconds 秒，看夠了就不再出現。 */
+    private teach(name: string, seconds: number, dt: number, text: string, color = PANEL): Note | null {
+        const seen = this.taught[name] ?? 0;
+        if (seen >= seconds) return null;
+        this.taught[name] = seen + dt;
+        return { text, color };
+    }
+
+    /** 滑鼠還沒交給鏡頭時，左右手改用 Z、X。 */
+    private hands(pane: number) {
+        return pane ? ['N', 'M'] : this.match.stage.chases[0].mouseReady ? ['左鍵', '右鍵'] : ['Z', 'X'];
+    }
+
     /** 新手提示：用得到的時候才出現，看夠了或做過了就不再說。 */
     private lesson(pane: number, i: number, cart: Cart, turbo: string, dt: number): Note | null {
-        const { match, taught } = this, { rules } = match, { touch } = platform, key = touch ? '' : pane ? 'Enter　' : '空白鍵　', option = rules.crew.option(i), hooked = rules.hooks.of(i) === i;
-        const teach = (name: string, seconds: number, text: string, color = PANEL): Note | null => {
-            if ((taught[name] ?? 0) >= seconds) return null;
-            taught[name] = (taught[name] ?? 0) + dt;
-            return { text, color };
-        };
+        const { match, taught } = this, { rules } = match, { hooks } = rules, { touch } = platform, key = pane ? 'Enter' : '空白鍵', option = rules.crew.option(i), hooked = hooks.front(i) >= 0, pulling = hooks.rear(i) >= 0;
+        const teach = (name: string, seconds: number, text: string, color = PANEL) => this.teach(name, seconds, dt, text, color);
         if (cart.turbo) taught.turbo = Infinity;
         if (cart.punches > 4) taught.punch = Infinity;
         if (hooked) taught.hook = Infinity;
-        const [left, right] = pane ? ['N', 'M'] : match.stage.chases[0].mouseReady ? ['左鍵', '右鍵'] : ['Z', 'X'], free = cart.cooldown <= 0 && !rules.pair(i), side = free ? [-1, 1].find((dir) => rules.beside(i, dir) >= 0) : undefined;
+        const [left, right] = this.hands(pane), free = cart.cooldown <= 0 && !rules.pair(i), side = free ? [-1, 1].find((dir) => rules.beside(i, dir) >= 0) : undefined;
         let note: Note | null = null;
         if (side) note = teach('ram', 8, touch ? '並排了！按箭頭把他頂開' : `並排了！按${side < 0 ? left : right}把他頂開`, ORANGE);
         if (!note && free && rules.aim(i) >= 0) note = teach('punch', 20, touch ? '把前面那台車撥開！' : `${left} ↖　撥開　↗ ${right}`, ORANGE);
-        if (!note && option?.kind === 'hook') note = teach('hook', 10, `${key}${touch ? '按「鉤住」' : '鉤住'}${match.names[option.target]}，繃緊時放手會被甩出去`);
-        if (!note && hooked) note = teach('unhook', 8, `${key}放開拖繩`);
+        if (!note && option?.kind === 'hook') note = teach('hook', 10, `${touch ? '按「鉤住」鉤住' : `${key}　鉤住`}${match.names[option.target]}，繃緊時放手會被甩出去`);
+        if (!note && pulling) note = teach('fling', 10, touch ? '後面拖著一台車：搖桿推左右再按「甩開」，把他甩出去' : `後面拖著一台車：按住${pane ? '左右方向鍵' : ' A 或 D '}再按${key}，把他甩出去`);
+        if (!note && (hooked || pulling)) note = teach('unhook', 8, touch ? '按「解開」平順放開車鉤' : `${key}　平順解開車鉤`);
         if (!note && cart.draft > 0.6) note = teach('draft', 6, '尾流！跟在隊友正後方會越開越快');
         if (!note && rules.rolls(i) && !cart.stickX && !cart.stickY && cart.speed > 3) note = teach('cruise', 6, '不按前進也會自己往前滑；要停就往後拉或踩煞車');
         if (!note && cart.at > 320 && cart.speed > 11 && cart.heat === 0) note = teach('turbo', 8, touch ? '按住「超載」可以衝更快，兩秒會過熱' : `按住 ${turbo} 可以超載衝刺，兩秒會過熱`);
         return note;
     }
 
-    /** 救援與搭車的提示；沒有就回傳 null，讓位給其他提示。 */
-    private crewNote(pane: number, i: number, cart: Cart): Note | null {
-        const { crew } = this.match.rules, man = crew.men[i], { touch } = platform, key = touch ? '' : pane ? 'Enter　' : '空白鍵　', option = crew.option(i), wait = `新車 ${Math.max(0, Math.ceil(TUNE.newCartTime - man.cartless))} 秒`;
+    /** 救援與坐在頭上時的提示；沒有就回傳 null，讓位給其他提示。等復活時不倒數：看帽燈多亮、空車追到哪裡就知道。 */
+    private crewNote(pane: number, i: number, cart: Cart, dt: number): Note | null {
+        const { crew } = this.match.rules, man = crew.men[i], { touch } = platform, key = touch ? '' : pane ? 'Enter　' : '空白鍵　', option = crew.option(i), [left, right] = this.hands(pane);
         const { tie, work } = this.match.rules, held = crew.holding(i);
         if (held >= 0) return { text: work.tied ? this.towed(pane, i, cart, held) : '拉住！踩煞車頂住', color: this.match.crew.slipping[i] ? CORAL : ORANGE, first: true };
         if (cart.role === Role.HANG) return { text: tie.knots[i].loose ? '飛出去了！抓緊繩子' : man.puller >= 0 ? '抓緊，要上去了！' : man.hang <= 0 ? '手滑了……' : `抓緊！還能撐 ${Math.max(0, man.hang).toFixed(1)} 秒`, color: CORAL, first: true };
         if (option?.kind === 'rescue') return { text: `${key}拉${this.match.names[option.target]}上來！`, color: ORANGE, first: true };
-        if (option?.kind === 'board') return { text: `${key}抓上${this.match.names[option.target]}的車`, color: ORANGE };
+        if (option?.kind === 'board') return { text: `${key}坐到${this.match.names[option.target]}頭上`, color: ORANGE };
         if (option?.kind === 'scoop') return { text: `${key}載${this.match.names[option.target]}一程`, color: ORANGE };
-        if (cart.role === Role.RIDE) return { text: touch ? `搖桿往前推可以助推　${wait}` : `${pane ? '↑' : 'W'} 助推　${key.trim()} 跳車　${wait}`, color: PANEL };
-        if (cart.role === Role.FOOT && man.rope > 0 && crew.driver(i) >= 0) return { text: `快抓上隊友的車　安全繩 ${Math.ceil(man.rope)} 秒後來接`, color: PANEL };
-        if (cart.role === Role.FOOT) return { text: `跑去搭車或到存點圈　${wait}`, color: PANEL };
+        if (cart.role === Role.RIDE) return this.teach('stack', 14, dt, touch ? '按「敲」敲下面的頭　搖桿往前推 助推　左右推 壓重心' : `${left}${right.length > 1 ? '、' : ' '}${right} 敲下面的頭　${pane ? '↑' : 'W'} 助推　${pane ? '← →' : 'A D'} 壓重心`) ?? (man.guest ? { text: `${key}下車`, color: PANEL } : null);
+        if (cart.role === Role.FOOT && man.rope > 0 && crew.driver(i) >= 0) return { text: '快跑去隊友的車旁邊！等一下安全繩也會來接', color: PANEL };
+        if (cart.role === Role.FOOT) return { text: '跑去找隊友，或到存點圈領車', color: PANEL };
         return null;
     }
 
@@ -513,13 +525,14 @@ export class DuoHud extends Component {
         return true;
     }
 
-    /** 隊友頭上的名牌；掛在崖邊時換成求救倒數，看不到也會貼在畫面邊緣。疊在一起時，遠的往上讓。 */
+    /** 隊友頭上的名牌；頭上有人坐著的，名牌移到旁邊；掛在崖邊時換成求救倒數，看不到也會貼在畫面邊緣。疊在一起時，遠的往上讓。 */
     private tags(pane: number, i: number, x0: number, x1: number, h: number, dt: number) {
         const { match, panels: g } = this, { crew } = match.rules, camera = (match.screens.cameras[pane] as Camera).camera, list: { label: Label; slot: number; j: number; help: boolean; x: number; y: number; far: number }[] = [];
         match.carts.filter((_, j) => j !== i).forEach(({ node, state }, k) => {
-            const slot = pane * TAGS + k, label = this.marks[slot], j = k < i ? k : k + 1, { hang, seat } = crew.men[j], help = state.here && hang > 0;
+            const slot = pane * TAGS + k, label = this.marks[slot], j = k < i ? k : k + 1, { hang } = crew.men[j], help = state.here && hang > 0, me = match.stage.visuals[j], under = state.here && !help && (state.role === Role.RIDE ? !me.topmost : crew.riders(j).length > 0);
             if (!state.here || !node.active && !help) { setText(label, ''); return; }
-            const p = node.worldPosition, at = camera.worldToScreen(this.at, Vec3.set(this.at, p.x, p.y + (help ? 2.3 : state.role === Role.RIDE ? 3.2 + seat * 0.35 : 2.75), p.z)), behind = at.z > 1;
+            const onHead = under || state.role === Role.RIDE, p = onHead ? me.head.worldPosition : node.worldPosition, yaw = match.stage.chases[pane].yaw * Math.PI / 180, aside = under ? BESIDE : 0;
+            const at = camera.worldToScreen(this.at, Vec3.set(this.at, p.x + Math.cos(yaw) * aside, p.y + (help ? 2.3 : under ? 0.55 : onHead ? 1.35 : 2.75), p.z + Math.sin(yaw) * aside)), behind = at.z > 1;
             const u = behind ? 1 - at.x / camera.width : at.x / camera.width, v = behind ? 0 : at.y / camera.height, seen = !behind && u > 0.02 && u < 0.98 && v > LOWEST && v < 0.97;
             const x = x0 + u * (x1 - x0), y = -h / 2 + v * h, room = (Math.abs(x) < 250 ? this.head : h / 2 - 96) - 34;
             setSize(label, help ? 22 : 17);

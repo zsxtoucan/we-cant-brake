@@ -26,15 +26,20 @@ export class HitBurst extends Component {
         for (let i = 0; i < PUFFS; i++) this.puffs.push({ node: copy(this.puff), age: 1, life: 0, size: 1, v: new Vec3() });
     }
 
-    /** power 0～1，越大星星越大、雲越多。 */
-    play(x: number, y: number, z: number, power: number) {
+    /** 只有一顆星星彈一下，沒有雲。 */
+    pop(x: number, y: number, z: number, size: number) {
         const s = this.stars[this.nextStar];
         this.nextStar = (this.nextStar + 1) % STARS;
         s.age = 0;
-        s.size = 0.7 + power * 0.9;
+        s.size = size;
         s.spin = math.randomRange(-25, 25);
         s.node.setWorldPosition(x, y, z);
         s.node.active = true;
+    }
+
+    /** power 0～1，越大星星越大、雲越多。 */
+    play(x: number, y: number, z: number, power: number) {
+        this.pop(x, y, z, 0.7 + power * 0.9);
         const count = Math.round(5 + power * 7), first = Math.random() * Math.PI * 2;
         for (let i = 0; i < count; i++) {
             const p = this.puffs[this.nextPuff], a = first + i / count * Math.PI * 2, speed = math.randomRange(2.4, 4.2) * (0.7 + power * 0.6);

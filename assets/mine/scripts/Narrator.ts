@@ -1,5 +1,6 @@
 import { ARMS, HARMS, wiring } from './Lookout';
 import { Fx, GameEvent, RESET_ALL, RESET_ASKED, RESET_PAIR } from './sim/Events';
+import { Refuse } from './sim/Hook';
 import { Arm, Harm } from './sim/Layout';
 import type { Match } from './sim/Match';
 import { TUNE } from './sim/Tuning';
@@ -52,8 +53,10 @@ export function narrate(game: Audience, { type, a, b, p, q }: GameEvent) {
         case Fx.HOOK: if (either) say(mine ? `鉤住 ${name(b)} 了！繃緊時放手會被甩出去` : `${name(a)} 從後面鉤住你了！`, 1.4); break;
         case Fx.UNHOOK: if (either) say(mine && p > 2 ? '放手！甩出去！' : '拖繩解開了', 0.9); break;
         case Fx.SNAPPED: if (either) say('啪！拖繩繃斷了', 1.1); break;
+        case Fx.FLUNG: if (either) say(mine ? `把 ${name(b)} 甩出去！` : `${name(a)} 把你甩出去了！`, 1.1); break;
+        case Fx.NOFLING: if (mine) say(p === Refuse.TAIL ? '後面沒有車可以甩' : p === Refuse.SAFE ? `${name(b)} 剛回到車上，先別甩` : '剛甩過，等一下再甩', 1); break;
 
-        // ---------- 救援與搭車 ----------
+        // ---------- 救援與復活 ----------
         case Fx.HANG:
             note(`掛在崖邊　${name(a)}`);
             if (work.tied) { say(mine ? '飛出去了！抓緊繩子' : `${name(a)} 飛出去了！${rules.tie.holders(a).some(here) ? '踩住煞車！' : '先停下來！'}`, 1.4, 2); break; }
@@ -67,22 +70,24 @@ export function narrate(game: Audience, { type, a, b, p, q }: GameEvent) {
         case Fx.SLACK: if (either) say('繩子脫手了！再拉一次', 1, 2); break;
         case Fx.SAVED: case Fx.FISHED:
             note(`救援　${name(a)} ${type === Fx.SAVED ? '拉起' : '撈起'} ${name(b)}　剩 ${q.toFixed(1)} 秒`);
-            say(!either ? `${name(a)} 救回了 ${name(b)}！` : type === Fx.SAVED ? '拉上來了！' : '撈起來了！先搭隊友的車', 1.3, either ? 2 : 0);
+            say(!either ? `${name(a)} 救回了 ${name(b)}！` : type === Fx.SAVED ? '拉上來了！' : '撈起來了！先坐隊友頭上', 1.3, either ? 2 : 0);
             break;
-        case Fx.SLIP: note(`手滑　${name(a)} 搭 ${name(b)} 的車`); say(mine ? '手滑了！安全繩送上隊友的車' : `${name(a)} 手滑了，搭上${hit && alone ? '你' : ` ${name(b)} `}的車`, 1.3); break;
-        case Fx.ROPED: note(`安全繩　${name(a)} 搭 ${name(b)} 的車`); if (either) say(mine ? '安全繩把你送上隊友的車' : `${name(a)} 搭上你的車`, 1.3); break;
-        case Fx.BOARD: if (either) say(mine ? '搭便車！' : `${name(a)} 上車了！`, 1.3); break;
-        case Fx.SCOOP: if (either) say(mine ? `${name(b)} 上車了！` : '上車！', 1.3); break;
-        case Fx.JUMP: if (mine) say('跳車！', 0.7); break;
+        case Fx.SLIP: note(`手滑　${name(a)}${b < 0 ? '' : ` 到 ${name(b)} 頭上`}`); say(b < 0 ? `${mine ? '' : `${name(a)} `}手滑了，車掉下去了！` : mine ? `手滑了！彈到 ${name(b)} 頭上` : `${name(a)} 手滑了，彈到${hit && alone ? '你' : ` ${name(b)} `}頭上`, 1.3); break;
+        case Fx.ROPED: note(`換人載　${name(a)} 到 ${name(b)} 頭上`); if (either) say(mine ? `換到 ${name(b)} 頭上` : `${name(a)} 換到你頭上了`, 1.3); break;
+        case Fx.BOARD: if (either) say(mine ? `坐到 ${name(b)} 頭上了！` : `${name(a)} 坐到你頭上了！`, 1.3); break;
+        case Fx.SCOOP: if (either) say(mine ? `${name(b)} 坐到你頭上了！` : `坐到 ${name(a)} 頭上了！`, 1.3); break;
+        case Fx.JUMP: if (mine) say('下車！', 0.7); break;
+        case Fx.KNOCK: note(`敲頭　${name(a)} 敲 ${name(b)}　第 ${q} 下`); break; // 看腫包就知道，不用文字
+        case Fx.REJOIN: note(`復活　${name(a)}${b < 0 ? '' : ` 接在 ${name(b)} 後面`}`); say(mine ? '回到自己的車了！' : `${name(a)} 回來了${hit && alone ? '，掛在你後面' : ''}！`, 1.2, either ? 1 : 0); break;
         case Fx.PUSH: if (either) say('嘿咻！助推', 0.6, 0); break;
         case Fx.WRECK:
             note(`車子解體　當時 ${kmh(q)} km/h`);
-            say(alone && mine ? '你的車解體了！快搭隊友的車' : `${name(a)} 的車解體了！載他一程`, 1.6);
+            say(alone && mine ? b < 0 ? '你的車解體了！快跑' : `你的車解體了！彈到 ${name(b)} 頭上` : `${name(a)} 的車解體了${hit && alone ? '，掉到你頭上' : ''}！`, 1.6);
             break;
         case Fx.SPARE: note(p ? '存點圈領新車' : '自動補車'); say(`${name(a)}領到新車！`, 1.2, own); break;
         case Fx.FAR: if (mine) say('再靠近崖邊一點才拉得到', 0.8); break;
-        case Fx.STRANDED: say('大家都沒車了……', 1.4, 2); break;
-        case Fx.RESET: say(p === RESET_ASKED ? game.online ? '全隊重來，回共同存點' : '' : p === RESET_PAIR ? '整台雙人車掉下去了！' : p === RESET_ALL ? '全隊重生，回共同存點' : '掉下去了！回共同存點', 1.6, 2); break;
+        case Fx.STRANDED: note('全隊落難'); break; // 全滅不放字卡：看得到大家都掉下去了，直接切回存點接著玩
+        case Fx.RESET: say(p === RESET_ALL || p === RESET_ASKED && !game.online ? '' : p === RESET_ASKED ? '全隊重來，回共同存點' : p === RESET_PAIR ? '整台雙人車掉下去了！' : '掉下去了！回共同存點', 1.6, 2); break;
         case Fx.CALL: say(mine ? '安全繩送你追上隊伍！' : `${name(a)} 搭安全繩追上來了`, 1.3, own); break;
 
         // ---------- 路上的東西 ----------
@@ -121,7 +126,7 @@ export function narrate(game: Audience, { type, a, b, p, q }: GameEvent) {
         case Fx.TIED: say('全隊扣上安全繩了！一起走', 1.8, 2); break;
         case Fx.CRACK: say(`${name(a)}${mine ? '' : ' '}撞裂了牆！還要 ${q - p} 個人`, 1.4, 2); break;
         case Fx.BREAK: say('牆垮了！！衝！', 1.8, 2); break;
-        case Fx.ENTER: say(mine ? '你加入了！先搭隊友的車，到存點圈領車' : `${name(a)} 加入了！`, 2, 2); break;
+        case Fx.ENTER: say(mine ? '你加入了！先坐隊友頭上，自己的車馬上到' : `${name(a)} 加入了！`, 2, 2); break;
         case Fx.LEAVE: say(`${name(a)} 離開了`, 1.6); break;
     }
 }

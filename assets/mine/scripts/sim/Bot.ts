@@ -165,12 +165,17 @@ interface Line { far: number[]; d: number[]; curve: number[]; free: number[]; ce
  */
 export class Bot {
     private clock = 0;
-    /** 剛才撥我的人、還手的剩餘秒數 */
+    /** 剛才撥我的人、還手的剩餘秒數；坐在別人頭上時，過幾秒會手癢敲一下 */
     private rival = -1;
     private revenge = 0;
+    private itch = 2;
     /** 開不動多久了；倒車脫困的剩餘秒數 */
     private jam = 0;
     private back = 0;
+    /** 上次有往前進時的里程、之後過了幾秒；一直擠不進旁邊的車道就先照現在的車道直直開，還要幾秒 */
+    private gain = 0;
+    private idle = 0;
+    private hug = 0;
     /** 正在衝向要撞垮的牆，還要衝幾秒 */
     private charge = 0;
     private lastAt = 0;
@@ -185,7 +190,7 @@ export class Bot {
     constructor(private readonly me: number, private readonly lane = 0, private readonly pace = 12.4, private readonly rash = false) {}
 
     reset() {
-        this.revenge = this.jam = this.back = 0;
+        this.revenge = this.jam = this.back = this.idle = this.hug = 0;
     }
 
     /** 剛才發生的事：被撥會想撥回去。 */
@@ -205,6 +210,10 @@ export class Bot {
             const h = match.carts[crew.men[this.me].host];
             out.hold = work.busy(this.me);
             out.y = h.speed < 7.5 && h.speed > 1 && !h.wantBrake && !work.calm(h) ? 1 : 0;
+            if ((this.itch -= dt) < 0) { // 沒事就敲一下正下方的人，偶爾連敲好幾下
+                out.punch = Math.sin(this.clock * 9 + this.me) > 0 ? 1 : -1;
+                this.itch = Math.sin(this.clock * 3.7 + this.me * 2) > 0.4 ? 0.5 : 1.6 + this.me * 0.3;
+            }
             return out;
         }
         if (me.role === Role.HANG || me.role === Role.FLY) return out;
@@ -218,8 +227,12 @@ export class Bot {
         if (this.save(match, out)) return out;
         if (me.role === Role.FOOT) { this.walk(match, out); return out; }
         if (this.split(match, out)) return out;
-        if (task && at.s > task.from - 4 && !work.tied) this.gate(match, task, out);
-        else this.cruise(match, dt, out);
+        if (match.hooks.front(this.me) >= 0 && match.hooks.ropes[this.me].age > 2 + this.me * 0.25 && me.reach <= 0) out.act = true; // 復活後接在車尾，坐穩了就自己解開
+        if (task && at.s > task.from - 4 && !work.tied) {
+            this.gate(match, task, out);
+            this.jam = !work.busy(this.me) && me.speed < 0.3 && !out.brake && Math.hypot(out.x, out.y) > 0.3 ? this.jam + dt : 0; // 被停著的車擋住：倒退一下再繞過去
+            if (this.jam > 1.6) { this.jam = 0; this.back = 0.8; }
+        } else this.cruise(match, dt, out);
         this.punch(match, out);
         return out;
     }
@@ -318,6 +331,7 @@ export class Bot {
             if (this.goto(match, s - 10 - (this.me % 3) * 1.5, side * 2.4, 9, out) < 1.2) out.x = out.y = 0;
             return;
         }
+        if ((this.hug -= dt) > 0 && [3, 6, 9].every((far) => guide.clear[guide.cell(at.s + far, at.d)] > 0)) d = at.d;
         const steady = limit;
         if (work.tied) { [d, limit] = this.convoy(match, guide, d, limit); waiting ||= limit < 2; }
         if (!sprint) for (const j of roster) { // 前面有車就閃開或跟著，不要追撞；串著繩子時不超車，跟近一點
@@ -337,6 +351,8 @@ export class Bot {
         this.jam = !waiting && Math.abs(at.s - this.lastAt) < 0.004 ? this.jam + dt : 0;
         this.lastAt = at.s;
         if (this.jam > 1.6) { this.jam = 0; this.back = 0.8; }
+        if (waiting || at.s > this.gain + 1 || at.s < this.gain - 9) { this.gain = at.s; this.idle = 0; }
+        else if ((this.idle += dt) > 5) { this.idle = 0; this.hug = 5; } // 例如天秤橋：旁邊那一塊翹得比較高，怎麼擠都上不去
     }
 
     /**

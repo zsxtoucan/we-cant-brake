@@ -29,6 +29,12 @@ const STALE = 1;
 const FRONT = 165, REAR = 105;
 /** 隊友離「鏡頭到自己的車」這條線幾公尺以內算擋住、離自己的車多近就不算、幾秒縮起來 */
 const BLOCK = 1.5, BESIDE = 2.5, SHRINK = 0.15;
+/** 還差幾秒才能再敲的時候就按了，先記著 */
+const EAGER = 0.27;
+/** 頭上每多疊一個人：鏡頭多退幾公尺、多抬幾公尺、注視點抬高幾公尺；全隊落難時鏡頭多退幾公尺 */
+const TALL = 0.75, TALL_RISE = 0.28, TALL_LOOK = 0.62, DOOM = 1.5;
+/** 頭上有橫樑時鏡頭最多抬到樑的下面：平常的鏡頭離路面多高（含留給樑的空隙）、每多疊一個人因為退得更遠而高多少、要看車後幾公尺 */
+const EYE = 4.15, EYE_MORE = 0.22, TRAIL = 10;
 /** 前五項練習的快速鍵；和超載撞在一起時讓給超載 */
 const DRILL_KEYS = [KeyCode.KEY_G, KeyCode.KEY_T, KeyCode.KEY_B, KeyCode.KEY_Y, KeyCode.KEY_U];
 
@@ -126,7 +132,7 @@ export class DuoMatch extends Component {
     }
 
     start() {
-        this.stage.extras.push({ present: () => this.crew.present(this) }, ...this.gloves, ...this.couplers, this.burst, ...this.crew.debris);
+        this.stage.extras.push({ present: (dt) => this.crew.present(this, dt) }, ...this.gloves, ...this.couplers, this.burst, ...this.crew.debris);
         this.open(this.practice, -1);
     }
 
@@ -221,8 +227,9 @@ export class DuoMatch extends Component {
 
     /** 規則要推進新的一步時才會呼叫；按下的動作只交出去一次。 */
     private readonly hand = (i: number): Drive => {
-        const drive = this.carts[i].read(), { punch, act, retry } = this.pressed[i], { pad } = this;
+        const drive = this.carts[i].read(), { punch, act, retry } = this.pressed[i], { pad } = this, { role, cooldown } = this.rules.carts[i];
         Object.assign(this.pressed[i], IDLE);
+        if (role === Role.RIDE && cooldown > 0 && cooldown < EAGER) this.pressed[i].punch = punch; // 左右連敲按得太快：手一收回來就接著敲，不會白按
         if (i === this.who(0)) {
             if (pad.x || pad.y) { drive.x = pad.x; drive.y = pad.y; }
             drive.brake ||= pad.brake;
@@ -273,12 +280,18 @@ export class DuoMatch extends Component {
     }
 
     private perform({ type, a, b, p, q, x, y, z, power }: GameEvent, age: number) {
-        const { visuals } = this.stage, cart = this.carts[a];
+        const { visuals } = this.stage, cart = this.carts[a], struck = this.carts[b];
         if (cart?.node.active) {
             const { vx, vy, vz, at } = cart.state;
             if (type === Fx.SWING) this.gloves[a].punch({ dir: p, fx: Math.sin(q), fz: -Math.cos(q), origin: visuals[a].node, target: b < 0 ? null : visuals[b].node, wind: this.rules.pace.wind }, age);
             else if (type === Fx.WRECK) this.crew.debris[a].play(visuals[a].node, new Vec3(vx, vy, vz), 4.2, at);
             else if (type === Fx.DROP) this.crew.debris[a].play(visuals[a].node, Vec3.ZERO, 1.6, at);
+            else if (type === Fx.REJOIN) visuals[a].settle();
+        }
+        if (type === Fx.KNOCK && struck.node.active) { // 敲頭：越敲越腫，星星一次比一次大
+            const head = visuals[b].head.worldPosition;
+            visuals[b].knocked(p, q);
+            this.burst.pop(head.x, head.y + 0.75, head.z, 0.2 + q * 0.05);
         }
         if (type === Fx.WRONG) this.gates.crush(p, x, z);
         if (type === Fx.YANK) this.crew.twang(this, a, b, p);
@@ -314,13 +327,15 @@ export class DuoMatch extends Component {
             const i = this.who(pane), { state, node } = carts[i], { role } = state, p = node.worldPosition;
             this.ahead[pane] = this.behind[pane] = null;
             if (!c.node.active || !state.here) return;
-            const near = crew.men.some((m, j) => m.hang > 0 && (j === i || Vec3.distance(carts[j].node.worldPosition, p) < 13)), riding = role === Role.RIDE || crew.riders(i).length > 0, gate = work.carrying || work.busy(i) ? 2 : work.calm(state) ? 1 : 0;
+            const near = crew.men.some((m, j) => m.hang > 0 && (j === i || Vec3.distance(carts[j].node.worldPosition, p) < 13)), gate = work.carrying || work.busy(i) ? 2 : work.calm(state) ? 1 : 0;
+            const tall = crew.riders(role === Role.RIDE ? crew.men[i].host : i).length, doomed = rules.team.doom > 0 && !platform.steady;
             const ahead = this.ahead[pane] = lookAhead(rules, i);
             this.behind[pane] = chaser(rules, i);
             c.pit = ahead?.gap ? clamp(1 - (ahead.far - 4) / 16, 0, 1) : 0;
-            c.extraDistance = (split ? 0.9 : 0) + (gate ? gate * 1.7 : rules.pair(i) ? 1.1 : role === Role.FOOT ? -1.4 : role === Role.RIDE ? 0.7 : 0);
+            c.extraDistance = (split ? 0.9 : 0) + (gate ? gate * 1.7 : rules.pair(i) ? 1.1 : role === Role.FOOT ? -1.4 : 0) + tall * TALL + (doomed ? DOOM : 0);
             c.extraFov = split ? 7 : 0;
-            c.extraRise = near ? 2.4 : gate ? gate * 1.3 : riding ? 1.3 : 0; // 看得到崖下的隊友、看得到乘客前面的駕駛、看得到大家的工作位
+            c.extraRise = Math.max(near ? 2.4 : gate * 1.3, tall && clamp(this.road.plan.headroom(state.at - TRAIL, TRAIL + 3 + state.speed * 0.35) - EYE - tall * EYE_MORE, 0, 0.7 + tall * TALL_RISE)); // 看得到崖下的隊友、看得到大家的工作位、從整疊人的上面看得到路
+            c.extraLook = tall * TALL_LOOK;
         });
     }
 
@@ -356,7 +371,7 @@ export class DuoMatch extends Component {
             touch ? '撥人練習：按箭頭把前車撥開' : '撥人練習：左鍵 ↖　撥開前車　↗ 右鍵',
             '追撞練習：前車停住了，直接撞上去',
             '合車練習：往右慢慢靠過去',
-            `搭便車練習：跑到車旁按${hold('上車')}`,
+            touch ? '復活練習：車沒了，先坐在隊友頭上。按「敲」敲他的頭，8 秒後自己的車會追上來' : '復活練習：車沒了，先坐在隊友頭上。左右鍵敲他的頭，8 秒後自己的車會追上來',
             touch ? '救援練習：開到崖邊按「拉他」' : '救援練習：開到崖邊按空白鍵拉人',
             `開橋練習：每個人開進自己的光圈，一起按住${hold('拉緊')}`,
             '渡台練習：全員開上台子，左邊的人拉繩，右邊的人推配重',
@@ -365,7 +380,7 @@ export class DuoMatch extends Component {
             '安全繩練習：停上台子扣好再過橋。隊友被撞下去時，踩住煞車頂住',
             '撞牆練習：幾秒內一起全速撞上去',
             '崩落橋練習：全員在門前集合，倒數完一起衝過去',
-        ][n], 3, 3);
+        ][n], n === 3 ? 5 : 3, 3);
     }
 
     /** 第二台車換成電腦開，或給第二位玩家。 */

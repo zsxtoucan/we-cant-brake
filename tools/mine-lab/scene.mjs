@@ -68,6 +68,8 @@ glow('Hit', 0xffffff, 0xffb648, 0.55, { ...VC, ...INST });
 material('Clay', STANDARD, INST, { mainColor: col(0xb4b0aa), roughness: 0.85, metallic: 0, specularIntensity: 0.3 });
 material('ContactShadow', UNLIT, { ...VC, USE_TEXTURE: true }, { mainTexture: tex('ContactShadow') }, { tech: 1, passes: 3 });
 material('Shaft', UNLIT, { USE_TEXTURE: true }, { mainTexture: tex('LightShaft'), mainColor: col(0xfff0cc, 62) }, { tech: 2, passes: 3 });
+material('Halo', UNLIT, VC, { mainColor: col(0xffc861) }, { tech: 2, passes: 3 }); // 帽燈的光暈：加亮，邊緣全黑所以看不到邊
+for (const [n, c] of [['SlapLight', 0xff8a78], ['SlapDeep', 0xe2362e]]) material(n, STANDARD, { ...VC, ...INST }, { mainColor: col(c), roughness: 0.7, metallic: 0, specularIntensity: 0.3 });
 
 const SLICK = metaFile('materials/Slick.pmtl', '1.0.1', 'physics-material', ['.json']);
 writeFileSync(A('materials/Slick.pmtl'), JSON.stringify({ __type__: 'cc.PhysicMaterial', _name: 'Slick', _objFlags: 0, _native: '', _friction: 0, _rollingFriction: 0, _spinningFriction: 0, _restitution: 0 }, null, 2));
@@ -99,7 +101,7 @@ for (const n of ['CartController', 'CartVisual', 'ChaseCamera', 'ContactShadow',
 TYPE.Pipeline = compress('de1c2107-70c8-4021-8459-6399f24d01c6', 5);
 const MESH = {};
 const stats = JSON.parse(readFileSync(join(ROOT, 'tools/mine-lab/model-stats.json'), 'utf8'));
-for (const f of ['Track', 'Props', 'MineCart', 'Hamster', 'Duck', 'Duo', 'Crew', 'Works', 'Areas']) {
+for (const f of ['Track', 'Props', 'MineCart', 'Hamster', 'Duck', 'Duo', 'Crew', 'Works', 'Areas', 'Stack']) {
     const m = JSON.parse(readFileSync(A(`models/${f}.glb.meta`), 'utf8'));
     for (const s of Object.values(m.subMetas)) if (s.importer === 'gltf-mesh') { const name = s.name.replace(/\.mesh$/, ''); MESH[name] = { uuid: s.uuid, materials: stats.find((q) => q.mesh === name)?.materials }; }
 }
@@ -228,7 +230,7 @@ if (DUO) {
     for (const n of ['CheckRing', 'DepotRing', 'WeightFrame', 'PostRing', 'PostArrow', 'Crystal']) model(n, n, still);
     for (const n of ['CrystalPink', 'CrystalGold']) model(n, 'Crystal', { ...still, swap: { Crystal: n } });
     model('Crate', 'Crate1m');
-    model('Shaft', 'Shaft', { cast: false, receive: false });
+    for (const n of ['Shaft', 'Halo']) model(n, n, bare);
     const sweeper = model('Sweeper');
     for (const [n, x] of [['DrillL', -1.9], ['DrillR', 1.9]]) part(n, sweeper, 'SweeperDrill', { at: [x, 0.98, 0] });
     part('Lamp', sweeper, 'SweeperLamp', still);
@@ -269,15 +271,18 @@ if (DUO) {
 // ---------- 礦車 ----------
 // 起點避開支架橫樑的影子（影子落在支架後方約 4.5 m），離地比較時才看得到車子自己的投影
 const START = [0, 0, -4.5];
-/** 頭離座位多高、眼睛與帽子在頭上的位置、哪一種腳；圍巾尾巴只有鴨子有 */
+/** 頭離座位多高、眼睛與帽子在頭上的位置、哪一種腳；圍巾尾巴只有鴨子有。
+ *  肩膀在身體的哪裡（右邊）；被敲的手印、腫包貼在頭皮的哪裡（右後方） */
 const RIDERS = {
-    Hamster: { neck: 0.56, eyes: 0.40, hat: { at: [-0.09, 0.70, 0.02], rot: [4, 0, 13] }, foot: 'HamsterFoot' },
-    Duck: { neck: 0.64, eyes: 0.40, hat: { at: [0.05, 0.66, 0.02], rot: [3, 0, -9] }, foot: 'DuckFoot', scarf: { at: [0.12, 0.66, 0.36] } },
-    Chicken: { neck: 0.64, eyes: 0.40, hat: { at: [0, 0.67, 0.02], rot: [2, 0, 5] }, foot: 'DuckFoot' },
-    Frog: { neck: 0.56, eyes: 0.69, hat: { at: [0, 0.62, 0.20], rot: [16, 0, 0] }, foot: 'FrogFoot' },
-    Penguin: { neck: 0.64, eyes: 0.40, hat: { at: [0, 0.67, 0.02], rot: [0, 0, -4] }, foot: 'DuckFoot' },
-    Capybara: { neck: 0.56, eyes: 0.46, hat: { at: [0, 0.73, 0.08], rot: [3, 0, 0] }, foot: 'CapybaraFoot' },
+    Hamster: { neck: 0.56, eyes: 0.40, hat: { at: [-0.09, 0.70, 0.02], rot: [4, 0, 13] }, foot: 'HamsterFoot', arm: [0.46, 0.46, -0.04], slap: [0.358, 0.459, 0.413], lump: [0.296, 0.566, 0.395] },
+    Duck: { neck: 0.64, eyes: 0.40, hat: { at: [0.05, 0.66, 0.02], rot: [3, 0, -9] }, foot: 'DuckFoot', scarf: { at: [0.12, 0.66, 0.36] }, arm: [0.45, 0.48, 0], slap: [0.289, 0.419, 0.345], lump: [0.235, 0.531, 0.335] },
+    Chicken: { neck: 0.64, eyes: 0.40, hat: { at: [0, 0.67, 0.02], rot: [2, 0, 5] }, foot: 'DuckFoot', arm: [0.45, 0.48, 0], slap: [0.286, 0.446, 0.323], lump: [0.223, 0.546, 0.323] },
+    Frog: { neck: 0.56, eyes: 0.69, hat: { at: [0, 0.62, 0.20], rot: [16, 0, 0] }, foot: 'FrogFoot', arm: [0.46, 0.46, -0.04], slap: [0.359, 0.434, 0.399], lump: [0.274, 0.528, 0.378] },
+    Penguin: { neck: 0.64, eyes: 0.40, hat: { at: [0, 0.67, 0.02], rot: [0, 0, -4] }, foot: 'DuckFoot', arm: [0.46, 0.50, 0], slap: [0.302, 0.436, 0.336], lump: [0.245, 0.526, 0.337] },
+    Capybara: { neck: 0.56, eyes: 0.46, hat: { at: [0, 0.73, 0.08], rot: [3, 0, 0] }, foot: 'CapybaraFoot', arm: [0.46, 0.46, -0.04], slap: [0.305, 0.428, 0.399], lump: [0.276, 0.564, 0.367] },
 };
+/** 坐在頭上時陷進帽子幾公尺；帽子上的雞冠、橘子不算，超過這麼高的部分直接插進上面那個人的肚子 */
+const SINK = 0.05, DOME = 0.43;
 function cart(name, rider, paint, opt) {
     const root = node(name, 1, opt), visual = node('VisualRoot', root), tumble = node('Tumble', visual, { at: [0, 0.8, 0] }), parts = node('Parts', tumble, { at: [0, -0.8, 0] });
     const shell = DUO ? node('Shell', parts) : parts; // 下車後整組隱藏
@@ -294,17 +299,23 @@ function cart(name, rider, paint, opt) {
         });
     } else { part('Glove_L', parts, 'Glove_L', { at: [-0.90, 1.0, -0.30] }); part('Glove_R', parts, 'Glove_R', { at: [0.90, 1.0, -0.30] }); }
     node('CamTarget', parts, { at: [0, 1.75, 0] });
-    const { neck, eyes: eyeY, hat: wear, foot, scarf: tail } = RIDERS[rider], seat = node('Seat', parts, { at: [0, 0.80, 0.05] });
-    part(rider + 'Body', seat, rider + 'Body');
+    const { neck, eyes: eyeY, hat: wear, foot, scarf: tail, arm, slap: sore, lump: bump } = RIDERS[rider], seat = node('Seat', parts, { at: [0, 0.80, 0.05] });
+    part(rider + 'Body', seat, rider + (DUO ? 'Torso' : 'Body')); // 遊戲場景的手臂會自己動，身體用沒有手的
+    const arms = DUO ? [-1, 1].map((x) => part(x < 0 ? 'Arm_L' : 'Arm_R', seat, rider + 'Arm', { at: [x * arm[0], arm[1], arm[2]], rot: [0, 22 * x, -81.4 * x] })) : [];
     const head = node('Head', seat, { at: [0, neck, -0.04] });
     part(rider + 'Head', head, rider + 'Head');
     const eyes = part('Eyes', head, rider + 'Eyes', { at: [0, eyeY, 0], cast: false });
     const hat = part('Hat', head, rider + 'Hat', wear);
     const scarf = tail ? part('ScarfTail', seat, rider + 'ScarfTail', tail) : null;
+    const quiet = { active: false, cast: false }, extras = DUO ? { // 平常都不顯示
+        slap: part('SlapMark', head, 'SlapMark', { ...quiet, at: sore, swap: { Paint: 'SlapLight' } }), lump: part('Lump', head, 'Lump', { ...quiet, at: bump }),
+        halo: part('Halo', hat, 'Halo', { ...quiet, receive: false, at: [0, 0.16, -0.46] }), stars: [0, 1, 2].map((i) => part('Star' + (i + 1), head, 'HitStar', { ...quiet, scale: 0.17 })),
+        crown: neck + wear.at[1] + Math.min(DOME, stats.find((q) => q.mesh === rider + 'Hat').size[1] - 0.05) - SINK,
+    } : {};
     const feet = DUO ? [-1, 1].map((x) => part(x < 0 ? 'Foot_L' : 'Foot_R', parts, foot, { at: [x * 0.23, 0.66, -0.06], active: false })) : [];
-    return { root, visual, tumble, parts, shell, feet, gloves, wheels, seat, head, eyes, hat, scarf, lampR };
+    return { root, visual, tumble, parts, shell, feet, gloves, wheels, seat, head, eyes, hat, scarf, lampR, arms, ...extras };
 }
-const visualComp = (c, controller, look) => comp(TYPE.CartVisual, c.visual, { cart: controller === null ? null : ref(controller), tumble: ref(c.tumble), wheels: c.wheels.map(ref), seat: ref(c.seat), head: ref(c.head), hat: ref(c.hat), eyes: ref(c.eyes), scarf: c.scarf === null ? null : ref(c.scarf), ...(DUO ? { shell: ref(c.shell), feet: c.feet.map(ref) } : {}), lookAt: ref(look), brakeLamp: ref(c.lampR), lampOff: asset(MAT.BrakeOff, 'cc.Material'), lampOn: asset(MAT.BrakeOn, 'cc.Material') });
+const visualComp = (c, controller, look) => comp(TYPE.CartVisual, c.visual, { cart: controller === null ? null : ref(controller), tumble: ref(c.tumble), wheels: c.wheels.map(ref), seat: ref(c.seat), head: ref(c.head), hat: ref(c.hat), eyes: ref(c.eyes), scarf: c.scarf === null ? null : ref(c.scarf), ...(DUO ? { shell: ref(c.shell), feet: c.feet.map(ref), arms: c.arms.map(ref), slap: ref(c.slap), lump: ref(c.lump), inks: ['SlapLight', 'SlapDeep'].map((n) => asset(MAT[n], 'cc.Material')), halo: ref(c.halo), stars: c.stars.map(ref), crown: c.crown } : {}), lookAt: ref(look), brakeLamp: ref(c.lampR), lampOff: asset(MAT.BrakeOff, 'cc.Material'), lampOn: asset(MAT.BrakeOn, 'cc.Material') });
 // 車身用球形：底部是圓的，低速衝進斷口時才不會平掛在對面甲板邊緣
 const hull = (n, slick) => comp('cc.SphereCollider', n, { _material: slick, _isTrigger: false, _center: v3(0, 1.5, 0), _radius: 1.1 });
 const slick = asset(SLICK, 'cc.PhysicsMaterial');

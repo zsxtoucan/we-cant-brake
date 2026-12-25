@@ -3,17 +3,23 @@ import type { DuoMatch } from './DuoMatch';
 import { home } from './Home';
 import { RopeLine } from './RopeLine';
 import { Role } from './sim/Cart';
-import { KINDS, SEATS_AT } from './sim/Rescue';
+import { KINDS, Man, OWN, SEAT } from './sim/Rescue';
 import { TUNE } from './sim/Tuning';
+import { TowerVisual } from './TowerVisual';
 import { WreckDebris } from './WreckDebris';
 const { ccclass, property } = _decorator;
 
-/** 安全繩把人吊回隊友車上時，繩子往上畫幾公尺；飛超過幾秒才是被繩子吊著，比較短的只是跳上車 */
-const ABOVE = 9, HOIST = 0.8;
+/** 安全繩把人吊回隊友車上時，繩子往上畫幾公尺；飛超過幾秒、或弧線這麼高，才是被繩子吊著，其他的是自己彈上去、跳過去 */
+const ABOVE = 9, HOIST = 0.8, HIGH = 8;
+/** 全隊落難幾秒後，最後一頂帽子才掉下去 */
+const HAT = 0.55;
 /** 共用安全繩剛扯到人的時候多抖幾秒；照現在的速度幾秒內會被拖出橋外就變紅，變紅之後至少維持幾秒，顏色才不會閃 */
 const TWANG = 0.5, SOON = 1.1, HOLD = 0.3;
 
-/** 救援與搭便車的外觀：把乘客擺到駕駛的車上、畫安全繩、拉人的繩子與兩車之間的拖繩。判定在 sim/Rescue。 */
+/** 是不是由安全繩吊著飛。 */
+const hoisted = (m: Man) => m.flight !== OWN && (m.flight === SEAT ? m.arc >= HIGH || m.arc === 0 : m.span > HOIST);
+
+/** 救援的外觀：安全繩、拉人的繩子與兩車之間的拖繩；疊在頭上的人與追上來的空車交給 TowerVisual。判定在 sim/Rescue。 */
 @ccclass('RescueVisual')
 export class RescueVisual extends Component {
     @property({ type: [RopeLine], tooltip: '每位玩家一條：崖邊到掛著的人' })
@@ -36,29 +42,26 @@ export class RescueVisual extends Component {
     private readonly edge = new Vec3();
     /** 每一段共用安全繩：剛被扯了多大力、還要抖幾秒、紅色還要維持幾秒 */
     private readonly strands = Array.from({ length: 6 }, () => ({ jolt: 0, twang: 0, red: 0 }));
+    private readonly tower = new TowerVisual();
     private clock = 0;
 
     /** 在車身更新之後、鏡頭之前呼叫。 */
-    present(match: DuoMatch) {
+    present(match: DuoMatch, dt: number) {
         const { carts, stage, rules } = match, { crew } = rules;
+        this.tower.present(match, dt);
+        const { doom } = rules.team, last = doom > HAT ? rules.roster.reduce((a, b) => (crew.men[b].cartless < crew.men[a].cartless ? b : a)) : -1; // 全隊都掉下去：最後出事的那一位，帽子慢半拍才掉
+        stage.visuals.forEach((v, i) => v.dropHat(i === last));
         carts.forEach(({ state, node }, i) => {
             const m = crew.men[i], me = stage.visuals[i], shadow = stage.shadows[i];
-            shadow.size = state.hasCart ? 1 : 0.5;
-            shadow.near = state.at;
-            shadow.node.active = node.active && (state.role === Role.DRIVE || state.role === Role.FOOT);
+            shadow.size = state.hasCart || me.away ? 1 : 0.5;
+            shadow.near = me.away ? me.rolled : state.at;
+            shadow.target = me.away ? me.shell! : me.node; // 空車自己在路上跑的時候，影子跟著車
+            shadow.node.active = node.active && (state.role === Role.DRIVE || state.role === Role.FOOT || me.away);
             if (!node.active) { this.safety[i].hide(); return; }
-            if (state.role === Role.RIDE && m.host >= 0) {
-                const host = stage.visuals[m.host];
-                node.setWorldPosition(carts[m.host].node.worldPosition);
-                me.heading = host.heading;
-                me.node.setWorldPosition(Vec3.transformMat4(this.a, this.a.set(...SEATS_AT[m.seat]), host.tumble.children[0].worldMatrix)); // 跟著駕駛的車身翻滾
-                me.node.setWorldRotation(host.tumble.worldRotation);
-                me.sit();
-            }
             if (m.hang > 0 && !(rules.work.tied && rules.tie.holders(i).length)) { // 有人在共用安全繩上拉著，繩子就從隊友那邊畫過來
                 const hook = this.a.set(m.edgeX - m.outX * 0.45 - home.x, m.edgeY + 0.16, m.edgeZ - m.outZ * 0.45 - home.z), low = m.hang < 1.4 && m.puller < 0;
                 this.safety[i].stretch(hook, this.grip(match, i), 0.02, low ? 0.09 : 0.02);
-            } else if (state.role === Role.FLY && m.span > HOIST) {
+            } else if (state.role === Role.FLY && hoisted(m)) {
                 const { x, y, z } = node.worldPosition;
                 this.safety[i].stretch(this.a.set(x, y + ABOVE, z), this.grip(match, i), 0);
             } else this.safety[i].hide();
@@ -82,16 +85,23 @@ export class RescueVisual extends Component {
         return Vec3.transformMat4(at, at, match.stage.visuals[i].node.worldMatrix);
     }
 
+    /** 車鉤的位置；自己的空車先追上來時，鉤在空車上。 */
+    private coupler(match: DuoMatch, i: number, rear: boolean, out: Vec3) {
+        const { away, shell } = match.stage.visuals[i];
+        return away ? Vec3.transformMat4(out, out.set(0, 0.5, rear ? 1.05 : -1.1), shell!.worldMatrix) : this.grip(match, i, rear, out);
+    }
+
     /** 後車鉤住前車的拖繩：越鬆垂得越低，快繃斷時抖動。全隊串著的時候改畫共用安全繩。 */
     private tie(match: DuoMatch) {
         const { carts, rules } = match, { work, hooks, roster } = rules, now = performance.now() / 1000, dt = Math.min(0.1, now - this.clock);
         this.clock = now;
         for (const s of this.strands) { s.twang = Math.max(0, s.twang - dt); s.red = Math.max(0, s.red - dt); }
         if (work.tied) { this.chain(match); return; }
-        const pairs = roster.filter((i) => hooks.ropes[i].on && carts[i].node.active && carts[hooks.ropes[i].to].node.active);
+        const front = (i: number) => (hooks.ropes[i].on ? hooks.ropes[i].to : this.tower.clasped(match, i) ? rules.crew.men[i].base : -1);
+        const pairs = roster.filter((i) => front(i) >= 0 && carts[i].node.active && carts[front(i)].node.active);
         this.links.forEach((rope, k) => {
             if (k >= pairs.length) { rope.hide(); return; }
-            const { to, strain } = hooks.ropes[pairs[k]], a = this.grip(match, to, true, this.a), b = this.grip(match, pairs[k]);
+            const i = pairs[k], strain = hooks.ropes[i].on ? hooks.ropes[i].strain : 0, a = this.coupler(match, front(i), true, this.a), b = this.coupler(match, i, false, this.b);
             rope.dye(null);
             rope.stretch(a, b, sag(TUNE.hookLength - Vec3.distance(a, b)), strain > 0.55 ? (strain - 0.55) * 0.16 : 0);
         });

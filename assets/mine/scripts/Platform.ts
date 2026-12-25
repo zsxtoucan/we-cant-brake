@@ -64,6 +64,11 @@ export const platform = {
         return !!(root.requestFullscreen || root.webkitRequestFullscreen);
     },
 
+    /** 玩家在系統裡設定了「減少動態效果」：鏡頭不做額外的推拉。 */
+    get steady() {
+        return sys.isBrowser && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    },
+
     get filled() {
         return sys.isBrowser && !!(document.fullscreenElement || (document as OldDocument).webkitFullscreenElement);
     },

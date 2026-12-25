@@ -4,14 +4,14 @@ import { Fx } from '../sim/Events';
 import { Job } from '../sim/Layout';
 import { Cruise, Match } from '../sim/Match';
 import { ROUTE } from '../sim/Route';
-import { DT } from '../sim/Tuning';
+import { DT, TUNE } from '../sim/Tuning';
 import type { Session, Shown } from './Session';
 import { View } from './View';
 
 /** 每位電腦隊友喜歡靠哪邊開、平常開多快 */
 const HABITS = [[0, 12], [-0.55, 12.4], [0.55, 12], [-0.25, 11.6], [0.3, 11.8], [0.85, 11.4]];
 /** 練習時，玩家做到了這些事，電腦隊友就不必再停著等 */
-const DONE = new Set([Fx.HIT, Fx.CRASH, Fx.SWIPE, Fx.JOIN, Fx.SAVED, Fx.FISHED, Fx.BOARD, Fx.SCOOP, Fx.SLIP, Fx.ROPED, Fx.RESET]);
+const DONE = new Set([Fx.HIT, Fx.CRASH, Fx.SWIPE, Fx.JOIN, Fx.SAVED, Fx.FISHED, Fx.SLIP, Fx.ROPED, Fx.RESET]);
 /** 玩家開到所有隊友前面這麼遠，也不用再等 m */
 const PAST = 8;
 /** 練習的場面擺在哪裡：平直沒有障礙的一段、左半邊斷掉的地方；機關前面幾公尺 */
@@ -19,7 +19,7 @@ const FLAT = 582, GAP = 720, BEFORE = 12;
 /** 安全繩練習：隊友在橋上被往旁邊撞多快 m/s、離玩家幾公尺以內才撞、沒掉下去的話隔幾秒再撞；路兩邊多遠都是空的才算吊橋；玩家要離門幾公尺，門樑才不會擋住鏡頭；前後幾公尺內沒有別的車才算淨空 */
 const SHOVE = 11, CLOSE = 8, AGAIN = 3, NARROW = 4.6, PASSED = 13, CLEAR = 3.8;
 /** 練習項目：前五項兩個人就能練；接著六項是全員合作的機關，最後一項是崩落橋 */
-export const DRILLS = ['撥人', '追撞', '合車', '搭便車', '救援', '開橋', '渡台', '接力', '報路', '安全繩', '撞牆', '崩落橋'];
+export const DRILLS = ['撥人', '追撞', '合車', '復活', '救援', '開橋', '渡台', '接力', '報路', '安全繩', '撞牆', '崩落橋'];
 const JOBS = [Job.WINCH, Job.FERRY, Job.RELAY, Job.SCOUT, Job.ROPE, Job.RAM];
 
 /** 電腦隊友在等什麼：沒有、等玩家先動一下、停在原地給玩家練習 */
@@ -64,10 +64,15 @@ export class Practice implements Session {
                 if (this.rest === Rest.DRILL && DONE.has(event.type)) this.rest = Rest.NONE;
                 if (event.type === Fx.YANK && event.b === 0) this.mishap = -1;
                 for (const b of this.bots) b.hear(event);
-                this.shown.push({ event, age: 0, play: true, sure: true });
             }
+            this.show();
         }
         this.view.draw(this.left / DT, dt);
+    }
+
+    /** 剛發生的事交給畫面演出。 */
+    private show() {
+        for (const event of this.match.events) this.shown.push({ event, age: 0, play: true, sure: true });
     }
 
     private passed() {
@@ -94,10 +99,11 @@ export class Practice implements Session {
         if (n === 0) this.drill([at(FLAT), at(FLAT + 3.8)], FLAT - 12);
         else if (n === 1) this.drill([at(FLAT), at(FLAT + 11.4)], FLAT - 12);
         else if (n === 2) this.drill([at(FLAT, -1.3), at(FLAT, 1.3)], FLAT - 12);
-        else if (n === 3) this.drill([at(FLAT), at(FLAT + 5.2)], FLAT - 12, ({ carts, crew }) => { // 你沒有車，隊友停在前面等：跑過去抓上車
-            Object.assign(carts[0], { hasCart: false, role: Role.FOOT });
-            crew.reset();
-        });
+        else if (n === 3) { // 你的車解體，彈到隊友頭上；他繼續開，8 秒後你的空車會追上來
+            this.drill([at(FLAT), at(FLAT + 5.2)], FLAT - 66, ({ crew }) => crew.wreck(0, TUNE.wreckSpeed)); // 其他人排遠一點，才一定彈到前面那位頭上
+            this.show();
+            this.rest = Rest.NONE;
+        }
         else if (n === 4) this.drill([at(GAP - 10, -3), at(GAP + 1.5, -3)], GAP - 22, ({ crew, course }) => { // 隊友衝出斷口掛在崖邊：開過去拉他
             const p = course.path.place(GAP - 1, -3, 0);
             Object.assign(crew.men[1], { safeX: p.x, safeY: p.y, safeZ: p.z });

@@ -1,5 +1,6 @@
 import { Drive, IDLE, Role } from '../../assets/mine/scripts/sim/Cart';
 import { Fx, idOf } from '../../assets/mine/scripts/sim/Events';
+import { Bot } from '../../assets/mine/scripts/sim/Bot';
 import { ROUTE } from '../../assets/mine/scripts/sim/Route';
 import { dice, fxName, Line, Player, World } from './world';
 
@@ -8,7 +9,7 @@ import { dice, fxName, Line, Player, World } from './world';
 export const quantile = (list: number[], q: number) => { const s = [...list].sort((a, b) => a - b); return s.length ? s[Math.min(s.length - 1, Math.floor(s.length * q))] : 0; };
 /** 撞擊、合車、拉人、上下車大家應該同時看到；揮拳的起手是按下就播，別人最快也要等消息送到，所以分開看 */
 const IMPACT = new Set([Fx.HIT, Fx.CRASH, Fx.SWIPE, Fx.JOIN, Fx.SNAP, Fx.WRECK, Fx.HANG, Fx.SAVED, Fx.RESET, Fx.GRAB, Fx.BOARD, Fx.SCOOP, Fx.JUMP, Fx.CALL, Fx.SWEPT, Fx.BRIDGE, Fx.SAIL, Fx.SHIFT, Fx.SLIDE, Fx.DOCK,
-    Fx.RAM, Fx.HOOK, Fx.UNHOOK, Fx.SNAPPED, Fx.BLAST, Fx.RELAY, Fx.CROSSED, Fx.SHUT, Fx.WRONG, Fx.TIED, Fx.CRUMBLE, Fx.CRACK, Fx.BREAK, Fx.GIANT, Fx.ROLLED, Fx.READY, Fx.SUNK, Fx.OPENED]), DIRECT = new Set([Fx.SWING]);
+    Fx.RAM, Fx.HOOK, Fx.UNHOOK, Fx.SNAPPED, Fx.BLAST, Fx.RELAY, Fx.CROSSED, Fx.SHUT, Fx.WRONG, Fx.TIED, Fx.CRUMBLE, Fx.CRACK, Fx.BREAK, Fx.GIANT, Fx.ROLLED, Fx.READY, Fx.SUNK, Fx.OPENED, Fx.SLIP, Fx.ROPED, Fx.KNOCK, Fx.CLASP, Fx.REJOIN, Fx.FLUNG]), DIRECT = new Set([Fx.SWING]);
 /** 各場輪流從這幾段的開頭出發，八個礦區、每一種路況與機關都會測到；每種線路從不同的地方輪起 */
 const STARTS = [1, 18, 9, 27, 40, 4, 34, 46, 13, 28, 37, 11, 20, 32, 17, 23].map((k) => ROUTE.stops.findIndex((s) => s.name === (k > 1 ? `第 ${k - 1} 段` : '起點')));
 
@@ -21,9 +22,9 @@ export function setup(lines: Line[], seed: number, fps: number[] = [], stop = 0)
     return w;
 }
 
-/** 以第一台的每一幀為準，取其他台前後兩幀補間到同一時刻，回傳每台車的位置差 m 與車頭方向差（度）。 */
+/** 以第一台的每一幀為準，取其他台前後兩幀補間到同一時刻，回傳每台車的位置差 m、車頭方向差（度），坐在頭上的人晃動差多少 m（沒有是 -1）。 */
 export function compare(w: World, from: number, to = Infinity) {
-    const out: { t: number; d: number; turn: number }[] = [], [one, ...others] = w.frames;
+    const out: { t: number; d: number; turn: number; swing: number }[] = [], [one, ...others] = w.frames;
     for (const two of others) {
         let k = 0;
         for (const f of one) {
@@ -36,7 +37,8 @@ export function compare(w: World, from: number, to = Infinity) {
                 const a = p.at[i], b = q.at[i];
                 if (!c || !a || !b || a[4] !== b[4] || c[4] !== a[4]) return; // 正好回存點的那一瞬間
                 const turn = c[5] - (u < 0.5 ? a : b)[5];
-                out.push({ t: f.t, d: Math.hypot(...[0, 1, 2].map((n) => c[n] - (a[n] + (b[n] - a[n]) * u))), turn: Math.abs(Math.atan2(Math.sin(turn), Math.cos(turn))) * 180 / Math.PI });
+                const gap = (...list: number[]) => Math.hypot(...list.map((n) => c[n] - (a[n] + (b[n] - a[n]) * u)));
+                out.push({ t: f.t, d: gap(0, 1, 2), swing: c[3] === Role.RIDE && a[3] === Role.RIDE ? gap(6, 7) : -1, turn: Math.abs(Math.atan2(Math.sin(turn), Math.cos(turn))) * 180 / Math.PI });
             });
         }
     }
@@ -107,6 +109,42 @@ export function tug(name: string, line: Line, games: number, seed: number) {
     }
     console.log(`生命繩的拉扯，${name}（4 人）：比對 ${all} 次，力道不一樣或只有一邊看到 ${off} 次（${(off / Math.max(1, all) * 100).toFixed(1)}%），時間差 95% ${quantile(apart, 0.95).toFixed(0)} ms`);
     return all ? off / all : 1;
+}
+
+/** 復活：伺服器把兩個人的車弄壞，他們坐在隊友頭上互敲、原地跳，8 秒後跳回自己的車，隊友再把他們甩開或解開。比對大家看到的位置與每一件事。 */
+export function revive(name: string, line: Line, games: number, seed: number) {
+    const diffs: number[] = [], swings: number[] = [], times: number[] = [], alone: string[] = [], seen = new Map<Fx, number>(), list = [Fx.KNOCK, Fx.CLASP, Fx.REJOIN, Fx.FLUNG, Fx.UNHOOK];
+    for (let g = 0; g < games; g++) {
+        const w = setup(Array<Line>(4).fill(line), seed + g * 17, [], STARTS[(g * 3 + 1) % STARTS.length]), rnd = dice(seed + g), { crew } = w.server.match;
+        w.hands = w.hands.map((hand, i) => {
+            const bot = new Bot(i, [0, -0.5, 0.5, 0.2][i], 11.5);
+            let next = 0;
+            return (p, now) => {
+                const { match } = p, road = { ...bot.think(match, 1 / 60), punch: 0 }, ready = now > next, press = (after: number) => { next = now + after; return true; };
+                if (match.carts[i].role === Role.RIDE) return ready && press(250 + rnd() * 900) ? { ...road, punch: rnd() < 0.5 ? -1 : 1, act: rnd() < 0.3 } : { ...road, act: false };
+                if (match.hooks.rear(i) >= 0 && ready && press(900 + rnd() * 1500)) return { ...road, x: rnd() < 0.7 ? (rnd() < 0.5 ? -1 : 1) : 0, act: true };
+                return hand(p, now) && road;
+            };
+        });
+        w.run(1500);
+        for (const i of [g % 4, (g + 1 + g % 3) % 4]) if (w.server.match.carts[i].role === Role.DRIVE) crew.wreck(i, 20);
+        w.run(1200); // 壞掉的那一下是伺服器突然決定的，每台電腦都要等消息；之後的才拿來比
+        const from = w.now;
+        w.run(13000);
+        for (const c of compare(w, from)) { diffs.push(c.d * 100); if (c.swing >= 0) swings.push(c.swing * 100); }
+        for (const played of w.played.slice(1)) {
+            const rest = [...played];
+            for (const e of w.played[0]) {
+                if (list.indexOf(e.event.type) < 0 || e.t < from || e.t > w.now - 1500) continue;
+                const j = rest.findIndex((o) => idOf(o.event) === idOf(e.event) && Math.abs(o.t - e.t) < 500);
+                seen.set(e.event.type, (seen.get(e.event.type) ?? 0) + 1);
+                if (j < 0) alone.push(fxName(e.event.type)); else { times.push(Math.abs(rest[j].t - e.t)); rest.splice(j, 1); }
+            }
+        }
+    }
+    const all = times.length + alone.length, row = { p95: quantile(diffs, 0.95), swing95: quantile(swings, 0.95), hit95: quantile(times, 0.95), alone: alone.length / Math.max(1, all), kinds: seen.size };
+    console.log(`復活，${name}（4 人）：位置差 95% ${row.p95.toFixed(1)} cm、99% ${quantile(diffs, 0.99).toFixed(1)} cm；頭上的人晃動差 95% ${row.swing95.toFixed(1)} cm、99% ${quantile(swings, 0.99).toFixed(1)} cm；比對 ${all} 件（${Array.from(seen, ([k, n]) => `${fxName(k)} ${n}`).join('、')}），時間差 95% ${row.hit95.toFixed(0)} ms，只有一邊看到 ${alone.length} 件${alone.length ? `（${Array.from(new Set(alone)).join('、')}）` : ''}`);
+    return row;
 }
 
 /** 斷訊、切分頁或睡眠一陣子再回來：多久之後大家又重合，回傳最久的一次 ms。 */

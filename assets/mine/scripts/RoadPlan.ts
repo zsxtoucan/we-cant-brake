@@ -64,6 +64,8 @@ export class RoadPlan {
     private readonly slabs: Slab[];
     private readonly cells: Slab[][] = [];
     private readonly arches: number[] = [];
+    /** 橫在頭頂上的東西：在哪裡、底下有多高 */
+    private readonly bars: { s: number; h: number }[] = [];
     private readonly centers: { x: number; z: number; half: number }[] = [];
     private readonly spot = new Spot();
 
@@ -81,6 +83,18 @@ export class RoadPlan {
             const here = this.near(s).filter((b) => b.s0 < s + 3 && b.s1 > s - 3);
             if (here.length && here.every((b) => b.look === Look.DECK && b.s0 < s - 1 && b.s1 > s + 1 && b.fall < 0) && !busy.some(([a, b]) => s > a && s < b) && !route.depots.some((d) => Math.abs(d.s - s) < 5)) this.arches.push(s);
         }
+        for (const s of this.arches) {
+            const { frame } = this.theme(s), [l, r] = this.outer(s);
+            if (frame !== Frame.POST) this.bars.push({ s, h: frame === Frame.VAULT ? 4 + Math.min(6.2, (r - l + 1.8) * 0.275) : 7 });
+        }
+        for (const { s, d } of route.signs) if (Math.abs(d) <= 3) this.bars.push({ s, h: 4.7 });
+        for (const { s, kind } of route.blasts) if (kind === Harm.CRUSHER || kind === Harm.ICICLE) this.bars.push({ s, h: 5.4 });
+        for (const { job, start, end, rows } of route.tasks) for (const s of job === Job.RELAY ? [start, end] : job === Job.ROPE ? [start] : job === Job.SCOUT ? rows : []) this.bars.push({ s, h: job === Job.ROPE ? 5.8 : job === Job.RELAY ? 5.4 : 5 });
+    }
+
+    /** 從里程 s 往前 ahead 公尺，頭頂上最低有多高；什麼都沒有是 Infinity。 */
+    headroom(s: number, ahead: number) {
+        return this.bars.reduce((low, b) => (b.s > s - 1.2 && b.s < s + ahead ? Math.min(low, b.h) : low), Infinity);
     }
 
     /** 里程 s 附近的路面。 */

@@ -5,7 +5,7 @@ export enum Role { DRIVE, FOOT, RIDE, HANG, FLY }
 
 /** 這一刻的行車狀態，介面用 MODE_TEXT 顯示。 */
 export enum Mode { IDLE, GAS, COAST, BRAKE, AIR, FLIP, BUMPED, THROWN, RUN, STAND, RIDE, HELP, FLY, HOVER, WORK }
-export const MODE_TEXT = ['待發', '加速', '滑行', '煞車', '騰空', '翻車！', '撞飛！', '飛出去！', '跑步', '徒步', '搭便車', '求救', '飛起來了', '定格', '就位'];
+export const MODE_TEXT = ['待發', '加速', '滑行', '煞車', '騰空', '翻車！', '撞飛！', '飛出去！', '跑步', '徒步', '坐頭上', '求救', '飛起來了', '定格', '就位'];
 
 /** 一位玩家在一步裡的操作。連線時傳的就是這個，不傳位置，伺服器才能自己判定。 */
 export interface Drive {
@@ -27,9 +27,9 @@ export interface Drive {
     turbo: boolean;
 }
 
-/** 這一步腳下的路與外在條件，由裁判填：往前進方向每公尺下降多少、落後時的追趕加成（1 是沒有）、翻車前的預告至少幾秒、多滑（0～1）、在不會翻車的地方、要不要自動滑行、道路的方向。 */
-export interface Footing { down: number; boost: number; wind: number; ice: number; safe: boolean; cruise: boolean; fx: number; fz: number }
-const FLAT: Footing = { down: 0, boost: 1, wind: 0, ice: 0, safe: false, cruise: false, fx: 0, fz: -1 };
+/** 這一步腳下的路與外在條件，由裁判填：往前進方向每公尺下降多少、落後時的追趕加成（1 是沒有）、翻車前的預告至少幾秒、多滑（0～1）、側向抓地剩幾成（頭上載著人）、在不會翻車的地方、要不要自動滑行、是不是被前車拖著、道路的方向。 */
+export interface Footing { down: number; boost: number; wind: number; ice: number; hold: number; safe: boolean; cruise: boolean; towed: boolean; fx: number; fz: number }
+const FLAT: Footing = { down: 0, boost: 1, wind: 0, ice: 0, hold: 1, safe: false, cruise: false, towed: false, fx: 0, fz: -1 };
 
 /** 什麼都沒按。 */
 export const IDLE: Readonly<Drive> = { x: 0, y: 0, yaw: 0, brake: false, punch: 0, act: false, retry: false, hold: false, turbo: false };
@@ -86,6 +86,8 @@ export class Cart {
     private jam = 0;
     /** 正拉著掛在崖邊的隊友：繩子穩住車身，踩煞車不會翻 */
     braced = false;
+    /** 頭上載著人，側向抓地少了幾成 0～1 */
+    loose = 0;
     /** 吸到前車的尾流 0～1 */
     draft = 0;
     /** 超載：按著鍵、正在超載、熱度 0～1、滿熱後暴衝與沒有動力各剩幾秒 */
@@ -107,17 +109,19 @@ export class Cart {
     cooldown = 0;
     immune = 0;
     shield = 0;
-    /** 揮出去的拳：還有幾秒打到、方向、目標、揮拳時的朝向；ram 是並排時用車身側撞 */
+    /** 揮出去的拳：還有幾秒打到、方向、目標、揮拳時的朝向；ram 是並排時用車身側撞。坐在別人頭上時是敲正下方的人 */
     swing = 0;
     swingDir = 0;
     swingAt = -1;
     swingYaw = 0;
     ram = false;
-    /** 情境互動的預備動作：還有幾秒做到、要做哪一種（Rescue 的 KINDS）、跳車往哪個方向 */
+    /** 情境互動的預備動作：還有幾秒做到、要做哪一種（Rescue 的 KINDS）、對誰做、按下時按著哪一邊、跳車往哪個方向 */
     reach = 0;
     reachFor = 0;
+    reachAt = 0;
+    reachSide = 0;
     reachYaw = 0;
-    /** 搭車時蹬腿助推：還有幾秒推到 */
+    /** 坐在別人頭上時蹬腿助推：還有幾秒推到 */
     heave = 0;
 
     /** 想重來：剩餘的同意秒數 */
@@ -275,7 +279,7 @@ export class Cart {
     }
 
     private roll(dt: number, road: Footing) {
-        const { down, boost, ice } = road, { speed } = this, thrust = Math.hypot(this.wishX, this.wishZ), less = (k: number) => 1 + (k - 1) * ice;
+        const { down, boost, ice, hold } = road, { speed } = this, thrust = Math.hypot(this.wishX, this.wishZ), less = (k: number) => 1 + (k - 1) * ice;
         if (this.flip > 0) {
             this.flip = Math.max(0, this.flip - dt);
             this.slow(TUNE.flipDeceleration, dt);
@@ -301,6 +305,7 @@ export class Cart {
         const most = grip * dt * TUNE.cornering * less(TUNE.iceGrip) * (this.turbo || this.surge > 0 ? TUNE.turboTurn : 1);
         let coast = down <= 0 ? TUNE.coastDeceleration : Math.max(0.4, TUNE.coastDeceleration - down * TUNE.slopeRoll) + Math.max(0, speed - TUNE.maxSpeed) * TUNE.airDrag; // 下坡放開也會越滑越快
         if (rolling) coast = Math.min(coast, TUNE.cruiseEase);
+        if (road.towed) coast = Math.min(coast, TUNE.hookRoll);
         if (this.braking || thrust < 0.05 || dead) {
             const least = rolling ? this.braking ? TUNE.cruiseLeast : TUNE.cruiseSpeed : 0;
             const loss = this.braking ? (this.hold > TUNE.tapTime ? TUNE.slideBrake : TUNE.tapBrake) * less(TUNE.iceBrake) : coast * less(TUNE.iceCoast) * (dead ? 0.6 : 1); // 熄火：沒有動力，只能滑行
@@ -312,7 +317,7 @@ export class Cart {
         }
         const nx = this.wishX / thrust, nz = this.wishZ / thrust, along = this.vx * nx + this.vz * nz;
         const gas = 1 + (TUNE.lastGas - 1) * clamp((along / top - TUNE.quick) / (1 - TUNE.quick), 0, 1); // 看的是往想去的方向有多快，所以高速時轉向還是一樣有力
-        const push = grip * dt * (along < 0 ? TUNE.reverseAcceleration : TUNE.acceleration * gas) * thrust * boost * less(TUNE.iceGas), slip = 1 - Math.exp(-grip * dt * TUNE.sideGrip);
+        const push = grip * dt * (along < 0 ? TUNE.reverseAcceleration : TUNE.acceleration * gas) * thrust * boost * less(TUNE.iceGas), slip = 1 - Math.exp(-grip * dt * TUNE.sideGrip * hold);
         let x = nx * push - (this.vx - along * nx) * slip, z = nz * push - (this.vz - along * nz) * slip, turn = 0;
         if (speed > 0.5) { // 換成車子自己的前後與左右：側向力與急停的力道都有上限，越快越有慣性
             const fx = this.vx / speed, fz = this.vz / speed, on = Math.max(x * fx + z * fz, -most);

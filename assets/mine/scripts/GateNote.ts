@@ -43,7 +43,7 @@ export function gateNote(match: Match, i: number, names: readonly string[], word
     return { title: task.name, ...ADVICE[task.job]({ match, i, task, words, list }) };
 }
 
-/** 走到自己的光圈：騎在別人車上時由駕駛開過去。 */
+/** 走到自己的光圈：坐在別人頭上時由駕駛開過去。 */
 function toPost({ match, i }: Ask, where: string) {
     return match.carts[i].role === Role.RIDE ? '等駕駛開進他的光圈' : `開進${where}光圈（綠色箭頭）`;
 }

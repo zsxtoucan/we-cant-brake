@@ -10,6 +10,18 @@ const PIVOT = 0.8, ROLL = 0.22, ROLL_MOST = 2.6, LIFT = 21;
 /** 身體底部離地高度：坐在車裡或車尾、沒有車而被繩子吊著 */
 export const SEAT_Y = 0.8, HANG_Y = 0.45;
 
+/** 手往哪裡伸（x 是往外側）、拉成幾倍長、跟上的快慢 */
+interface Reach { x: number; y: number; z: number; long: number; rate: number }
+/** 搭在車緣、抱住自己的帽子、扶著下面的頭、整個人抱緊、嚇到舉手、舉起來要敲、敲下去 */
+const RIM: Reach = { x: 0.92, y: 0.15, z: -0.37, long: 1, rate: 10 }, HAT: Reach = { x: 0.16, y: 1, z: 0.06, long: 1.7, rate: 12 }, REST: Reach = { x: 0.62, y: -0.5, z: -0.55, long: 1.05, rate: 10 };
+const HUG: Reach = { x: 0.42, y: -0.82, z: -0.4, long: 1.35, rate: 14 }, PANIC: Reach = { x: 0.62, y: 0.8, z: 0, long: 1.2, rate: 9 }, RAISE: Reach = { x: 0.4, y: 0.92, z: 0.1, long: 1.5, rate: 45 }, SLAP: Reach = { x: 0.2, y: -0.97, z: 0.12, long: 2, rate: 80 };
+/** 敲下去之後手停多久 */
+const BLOW = 0.13;
+/** 小腫包、大腫包、誇張腫包的大小；大腫包以上會把帽子頂歪幾度 */
+const LUMPS = [0.68, 1.15, 1.75], CROOKED = 24;
+/** 腫到第幾階就是大腫包；帽燈的光暈最大多少 m；繞著頭轉的星星多大、離頭多遠 m */
+const BIG = 4, HALO = 1.7, STAR = 0.17, ORBIT = 0.74;
+
 /** 有阻尼的彈簧；阻尼小就會多晃幾下。 */
 class Spring {
     x = 0;
@@ -59,11 +71,43 @@ export class CartVisual extends Component {
     lampOff: Material = null!;
     @property(Material)
     lampOn: Material = null!;
+    @property({ type: [Node], tooltip: '左手、右手（往 +Y 伸）；沒有就是手和身體做在一起' })
+    arms: Node[] = [];
+    @property({ type: Node, tooltip: '頭上的手印，擺在右後方；敲左邊時由程式換邊' })
+    slap: Node | null = null;
+    @property({ type: Node, tooltip: '頭上的腫包，擺在右後方' })
+    lump: Node | null = null;
+    @property({ type: [Material], tooltip: '淡紅印、深紅印' })
+    inks: Material[] = [];
+    @property({ type: Node, tooltip: '帽燈的光暈，等復活時越來越亮' })
+    halo: Node | null = null;
+    @property({ type: [Node], tooltip: '被敲到第五下時繞著頭轉的星星' })
+    stars: Node[] = [];
+    @property({ tooltip: '頭頂可以坐人的地方離座位多高 m' })
+    crown = 1.6;
 
     /** 四個輪子最低點離正下方地面的距離；沒有地面時是 Infinity。光影測試場驗收用。 */
     readonly wheelGap = [0, 0, 0, 0];
     /** 車頭朝向（弧度，0 = -Z，順時針為正）；搭別人車時跟著對方 */
     heading = 0;
+    /** 往前加速多少、往右加速多少 m/s²；被撞得轉圈時車身多轉了幾度 */
+    along = 0;
+    side = 0;
+    spin = 0;
+    /** 以下由 TowerVisual 寫入：疊在第幾層（-1 是沒有）、上面還有沒有人、晃得多厲害 0～1；被敲到第幾階、還沒消掉的比例；帽燈亮到幾成 */
+    layer = -1;
+    topmost = false;
+    sway = 0;
+    hurt = 0;
+    healing = 0;
+    glow = 0;
+    /** 離鏡頭太遠、會被霧蓋住時，光暈跟著收掉 0～1 */
+    clear = 1;
+    /** 車殼正自己從後面追上來，還沒回到人身上，現在在幾公尺的里程；準備跳進去，先蹲下；頭上坐著人，被壓扁幾成 */
+    away = false;
+    rolled = 0;
+    crouch = false;
+    weight = 0;
 
     private readonly seatPitch = new Spring(130, 13);
     private readonly seatRoll = new Spring(130, 13);
@@ -89,7 +133,7 @@ export class CartVisual extends Component {
     private rise = 0;
     /** 往左歪幾度；最後一次轉彎時往哪一側翻 */
     private tilt = 0;
-    private outward = 1;
+    outward = 1;
     private rolling = false;
     private wheelTurn = 0;
     private clock = 0;
@@ -97,6 +141,28 @@ export class CartVisual extends Component {
     private lit = false;
     /** 拉著隊友、被往旁邊拖：車身歪過去幾度 */
     private drag = 0;
+    /** 避震器：跳進車裡、輪子落地時壓一下 */
+    private readonly squash = new Spring(380, 15);
+    /** 兩隻手現在的姿勢；敲下去的手還要停多久 */
+    private readonly hands = [{ ...RIM }, { ...RIM }];
+    private blow = 0;
+    /** 手印在哪一邊、腫包在哪一邊、各有多大；帽子歪了幾度；眼冒金星還有幾秒 */
+    private ink: Material | null = null;
+    private slapSide = 1;
+    private lumpSide = 1;
+    private red = 0;
+    private readonly swell = new Spring(300, 15);
+    private crook = 0;
+    dizzy = 0;
+    private readonly slapHome = new Vec3();
+    private readonly lumpHome = new Vec3();
+    private readonly aim = new Vec3();
+    /** 帽子掉下去多久了；-1 是還戴著 */
+    private lost = -1;
+    /** 剛回到路上：帽燈閃一下 */
+    private flash = 0;
+    /** 現在被壓扁幾成 */
+    flat = 0;
 
     start() {
         this.hatHome.set(this.hat.position);
@@ -105,6 +171,8 @@ export class CartVisual extends Component {
         if (!this.cart) this.heading = -this.node.eulerAngles.y / DEG;
         this.wheels.forEach((w) => this.homes.push(w.position.clone()));
         this.feet.forEach((f) => this.footHomes.push(f.position.clone()));
+        if (this.slap) this.slapHome.set(this.slap.position);
+        if (this.lump) this.lumpHome.set(this.lump.position);
     }
 
     /** 由 MineStage 在物理步進之後、繪製之前呼叫。 */
@@ -114,19 +182,74 @@ export class CartVisual extends Component {
         const cart = this.cart?.state;
         if (cart) {
             if (!this.cart!.managed) cart.steer(dt); // 沒有裁判的場景，車頭由這裡轉
-            if (this.seenRespawn !== cart.respawns) { this.seenRespawn = cart.respawns; this.pitch = this.bank = this.rise = this.tilt = 0; this.lastVelocity.set(Vec3.ZERO); }
+            if (this.seenRespawn !== cart.respawns) {
+                this.seenRespawn = cart.respawns;
+                this.pitch = this.bank = this.rise = this.tilt = 0;
+                this.lastVelocity.set(Vec3.ZERO);
+                this.lost = -1;
+                this.settle();
+            }
             if (this.shell) {
-                this.shell.active = cart.hasCart;
+                this.shell.active = cart.hasCart || this.away;
                 for (const f of this.feet) f.active = !cart.hasCart;
             }
-            if (cart.role !== Role.RIDE) this.heading = cart.heading; // 搭車時的位置與朝向由 RescueVisual 擺
+            if (cart.role !== Role.RIDE) this.heading = cart.heading; // 疊在別人頭上時的位置與朝向由 TowerVisual 擺
             if (cart.role === Role.DRIVE) { this.align(cart, dt); this.spinWheels(cart, dt); }
             else if (cart.role === Role.FOOT) this.run(cart, dt);
             else if (cart.role !== Role.RIDE) this.dangle(cart, dt);
             this.setLamp(cart.role === Role.DRIVE && (cart.braking || cart.flip > 0));
         }
+        const press = this.squash.step(0, dt);
+        this.tumble.children[0].setScale(1 + press * 0.4, 1 - press, 1 + press * 0.4);
         this.rider(dt);
+        this.sore(dt);
+        this.gesture(dt);
         if (!this.cart?.managed) this.measure();
+    }
+
+    /** 輪子落地、人跳進車裡：避震器壓下去再彈起來，帽燈閃一下。 */
+    settle() {
+        this.squash.v += 4.2;
+        this.seatDrop.v -= 1.6;
+        this.flash = 1;
+    }
+
+    /** 有人落在頭上、自己落在別人頭上：身體壓一下，帽子跳起來。hard 是落下的速度。 */
+    thud(hard: number) {
+        this.seatDrop.v -= hard * 0.5;
+        this.hatLift.v += hard * 0.35;
+        this.hatPitch.v += hard * 20;
+    }
+
+    /** 被坐在頭上的人敲了一下；dir 是左手或右手，stage 是現在腫到第幾階。 */
+    knocked(dir: number, stage: number) {
+        if (this.red < 0.2) this.slapSide = dir;
+        if (this.swell.x < 0.1) this.lumpSide = dir;
+        this.headRoll.v += dir * 150;
+        this.headPitch.v -= 90;
+        this.seatDrop.v -= 1.4;
+        this.hatLift.v += 1.5;
+        this.hatRoll.v -= dir * 130;
+        if (stage >= LUMPS.length + 2) this.dizzy = 1.5;
+    }
+
+    /** 全隊都掉下去時，最後一個人的帽子慢半拍才掉；false 是好好戴著。 */
+    dropHat(on: boolean) {
+        this.lost = on ? Math.max(0, this.lost) : -1;
+    }
+
+    /** 車殼自己在路上跑：擺到世界座標 at、朝向 yaw、上坡幾度，這一幀往前跑了 far 公尺。at 是 null 就回到人身上。 */
+    roam(at: Readonly<Vec3> | null, yaw = 0, climb = 0, far = 0) {
+        const { shell } = this;
+        if (!shell || !at && !this.away) return;
+        this.away = !!at;
+        if (!at) { shell.setPosition(0, 0, 0); shell.setRotation(Quat.IDENTITY); return; }
+        shell.active = true;
+        shell.setWorldPosition(at);
+        shell.setWorldRotation(Quat.fromEuler(this.rotation, climb, -yaw * DEG, 0));
+        this.wheelTurn -= far / WHEEL_RADIUS;
+        for (const w of this.wheels) w.setRotationFromEuler(this.wheelTurn * DEG, 0, 0);
+        this.setLamp(false);
     }
 
     /** 量四輪下方地面，算出車身的高度、俯仰與側傾。 */
@@ -172,6 +295,7 @@ export class CartVisual extends Component {
             nose = front * 16 * wave;
             spin = cart.bouncePower >= 0.7 ? -360 * (1 - (1 - t) ** 2) : -side * 32 * wave;
         }
+        this.spin = spin;
         this.drag += ((cart.braced ? math.clamp(cart.vx * c + cart.vz * s, -3, 3) * -4 : 0) - this.drag) * (1 - Math.exp(-14 * dt));
         lean += this.drag;
         this.tumble.setPosition(x, PIVOT + up + 1.78 * Math.sin(Math.PI * u) + Math.abs(lean) * 0.008, 0);
@@ -206,17 +330,85 @@ export class CartVisual extends Component {
         this.kickFeet(1);
     }
 
-    /** 坐在別人車上：身體在座位高度，兩腳在車尾晃。 */
-    sit() {
-        this.pitch = this.bank = this.rise = 0;
-        this.roll(0, 0, SEAT_Y);
-        this.kickFeet(0.35 + Math.min(0.5, (this.cart?.state.speed ?? 0) * 0.04));
+    /** 騎在別人頭上：兩腳跨在帽子兩邊晃；over 是整個人往旁邊滾了幾度（駕駛翻車時跟著翻）。 */
+    sit(over = 0) {
+        const a = over / DEG;
+        this.pitch = this.bank = this.rise = this.spin = 0;
+        this.tumble.setPosition(WAIST * Math.sin(a), SEAT_Y + WAIST * (1 - Math.cos(a)), 0);
+        this.tumble.setRotationFromEuler(0, 0, over);
+        this.kickFeet(0.25 + this.sway * 0.9, 0.2);
     }
 
-    private kickFeet(k: number) {
+    /** 飛在空中往前翻幾度。 */
+    somersault(deg: number) {
+        this.roll(deg, 0, HANG_Y);
+    }
+
+    /** 飛在空中轉身幾度。 */
+    twist(deg: number) {
+        this.node.rotate(Quat.fromEuler(this.rotation, 0, deg, 0));
+    }
+
+    /** 踢腳；wide 是兩腳往外張開幾公尺，跨得越開垂得越低。 */
+    private kickFeet(k: number, wide = 0) {
         this.feet.forEach((f, i) => {
             const h = this.footHomes[i], a = this.clock * 13 + i * Math.PI;
-            f.setPosition(h.x, h.y + Math.cos(a) * 0.05 * k, h.z + Math.sin(a) * 0.2 * k);
+            f.setPosition(h.x + Math.sign(h.x) * wide, h.y - wide * 0.5 + Math.cos(a) * 0.05 * k, h.z + Math.sin(a) * 0.2 * k);
+        });
+    }
+
+    /** 頭上的手印與腫包：越敲越大，時間到了慢慢消掉；腫得太大會把帽子頂歪。 */
+    private sore(dt: number) {
+        const { hurt, healing, slap, lump } = this, k = 1 - Math.exp(-16 * dt);
+        this.red += ((hurt ? healing : 0) - this.red) * k;
+        const size = this.swell.step(hurt > 2 ? LUMPS[Math.min(LUMPS.length, hurt - 2) - 1] * healing : 0, dt);
+        this.crook += ((hurt >= BIG ? this.lumpSide * CROOKED * healing : 0) - this.crook) * (1 - Math.exp(-7 * dt));
+        this.dizzy = Math.max(0, this.dizzy - dt);
+        this.flash = Math.max(0, this.flash - dt * 2.2);
+        if (slap && (slap.active = this.red > 0.03)) {
+            this.stick(slap, this.slapHome, this.slapSide, this.red);
+            const ink = this.inks[hurt > 1 ? 1 : 0];
+            if (ink !== this.ink) slap.getComponent(MeshRenderer)!.setSharedMaterial(this.ink = ink, 0);
+        }
+        if (lump && (lump.active = size > 0.03)) this.stick(lump, this.lumpHome, this.lumpSide, size);
+        if (this.halo) {
+            const glow = Math.max(this.glow, this.flash * 0.7) * HALO * this.clear;
+            this.halo.active = glow > 0.03;
+            this.halo.setScale(glow, glow, glow);
+        }
+        this.stars.forEach((s, i) => {
+            s.active = this.dizzy > 0;
+            const a = this.clock * 5 + i * Math.PI * 2 / this.stars.length, k = STAR * Math.min(1, this.dizzy * 4);
+            s.setPosition(Math.sin(a) * ORBIT, this.hatHome.y + 0.12, Math.cos(a) * ORBIT);
+            s.setScale(k, k, k);
+        });
+    }
+
+    /** 貼在頭皮上：side 是左邊或右邊，朝外的那一面順著頭的弧度。 */
+    private stick(node: Node, home: Readonly<Vec3>, side: number, size: number) {
+        node.setPosition(home.x * side, home.y, home.z);
+        node.setRotation(Quat.rotationTo(this.rotation, Vec3.UP, this.aim.set(home.x * side, home.y - 0.3, home.z).normalize()));
+        node.setScale(size, size, size);
+    }
+
+    /** 兩隻手：開車時搭在車緣；在別人頭上時抱帽子、亂揮、抱緊或敲頭。 */
+    private gesture(dt: number) {
+        const { arms, hands, clock } = this, cart = this.cart?.state;
+        if (!arms.length) return;
+        const role = cart?.role ?? Role.DRIVE, ride = role === Role.RIDE, wild = ride && this.topmost && this.sway > 0.2;
+        this.blow = ride && cart!.swing > 0 ? BLOW : Math.max(0, this.blow - dt);
+        let pose = RIM;
+        if (ride) pose = cart!.wantBrake ? HUG : wild ? PANIC : this.layer > 0 || this.topmost ? HAT : REST;
+        else if (role === Role.FLY || role === Role.HANG && !cart!.hasCart || cart && (cart.flip > 0 || cart.bounced > 0 && cart.bouncePower >= 0.7)) pose = PANIC;
+        else if (role === Role.FOOT) pose = REST;
+        hands.forEach((h, i) => {
+            const side = i ? 1 : -1, busy = this.blow > 0 && cart!.swingDir === side, to = !busy ? pose : cart!.swing > 0 ? RAISE : SLAP, k = 1 - Math.exp(-to.rate * dt), beat = to === PANIC ? (0.3 + this.sway * 0.5) : 0;
+            h.x += (to.x + Math.sin(clock * 15 + i * 2.1) * beat * 0.6 - h.x) * k;
+            h.y += (to.y + Math.cos(clock * 17 + i * 1.7) * beat * 0.6 - h.y) * k;
+            h.z += (to.z + Math.sin(clock * 13 + i * 2.6) * beat + (role === Role.FOOT ? Math.sin(this.stride + i * Math.PI) * 0.5 : 0) - h.z) * k;
+            h.long += (to.long - h.long) * k;
+            arms[i].setRotation(Quat.rotationTo(this.rotation, Vec3.UP, this.aim.set(h.x * side, h.y, h.z).normalize()));
+            arms[i].setScale(1, h.long, 1);
         });
     }
 
@@ -246,23 +438,26 @@ export class CartVisual extends Component {
             const ax = (cart.vx - this.lastVelocity.x) / dt, az = (cart.vz - this.lastVelocity.z) / dt, jolt = cart.vy - this.lastVelocity.y;
             this.lastVelocity.set(cart.vx, cart.vy, cart.vz);
             const s = Math.sin(this.heading), c = Math.cos(this.heading);
-            along = math.clamp(ax * s - az * c, -22, 22);
-            side = math.clamp(ax * c + az * s, -22, 22);
+            along = this.along = math.clamp(ax * s - az * c, -22, 22);
+            side = this.side = math.clamp(ax * c + az * s, -22, 22);
             if (Math.abs(jolt) > 0.8) { this.seatDrop.v -= jolt * 0.35; this.hatLift.v += Math.abs(jolt) * 0.42; this.hatRoll.v += jolt * 38; this.hatPitch.v -= jolt * 26; }
             panic = cart.flip > 0 || cart.bounced > 0 || cart.role === Role.HANG || cart.role === Role.FLY || !cart.grounded && cart.mode !== Mode.HOVER;
-            ready = cart.reach > 0 || cart.heave > 0 ? 1 : 0; // 準備跳車、上車、拉人、助推：先蹲低往前傾
+            ready = cart.reach > 0 || cart.heave > 0 || this.crouch ? 1 : 0; // 準備跳車、上車、拉人、助推：先蹲低往前傾
         }
-        const breathe = Math.sin(this.clock * 2.6) * 0.006;
+        const breathe = Math.sin(this.clock * 2.6) * 0.006, own = cart?.role === Role.RIDE ? 0.3 : 1; // 疊在頭上時整個人怎麼歪由 TowerVisual 決定，身體自己只多晃一點
         const seatY = math.clamp(this.seatDrop.step(ready * -0.2, dt), -0.12, 0.12);
         this.seat.setPosition(this.seatHome.x, this.seatHome.y + breathe + seatY, this.seatHome.z);
-        this.seat.setRotationFromEuler(this.seatPitch.step(along * 0.75 - ready * 26, dt), 0, this.seatRoll.step(side * 0.8, dt));
+        this.flat += (this.weight - this.flat) * (1 - Math.exp(-14 * dt));
+        this.seat.setScale(1 + this.flat * 0.45, 1 - this.flat, 1 + this.flat * 0.45);
+        this.seat.setRotationFromEuler(this.seatPitch.step(along * 0.75 * own - ready * 26, dt), 0, this.seatRoll.step(side * 0.8 * own, dt));
 
         const look = this.lookYaw();
         this.headYaw += (look - this.headYaw) * (1 - Math.exp(-9 * dt));
         this.head.setRotationFromEuler(this.headPitch.step(along * 0.55, dt), this.headYaw, this.headRoll.step(side * 0.6, dt) + Math.sin(this.clock * 1.7) * 1.2);
         const lift = Math.max(0, this.hatLift.step(0, dt)) + (panic ? 0.05 : 0);
-        this.hat.setPosition(this.hatHome.x, this.hatHome.y + lift, this.hatHome.z);
-        this.hat.setRotationFromEuler(this.hatTilt.x + this.hatPitch.step(along * 0.45, dt), this.hatTilt.y, this.hatTilt.z + this.hatRoll.step(side * 0.6, dt));
+        const off = this.crook / CROOKED, fall = this.lost < 0 ? 0 : (this.lost += dt);
+        this.hat.setPosition(this.hatHome.x - off * 0.1, this.hatHome.y + lift + Math.abs(off) * 0.05 - fall * fall * 9, this.hatHome.z + fall * 0.5);
+        this.hat.setRotationFromEuler(this.hatTilt.x + this.hatPitch.step(along * 0.45, dt) + fall * 260, this.hatTilt.y, this.hatTilt.z + this.hatRoll.step(side * 0.6, dt) + this.crook + fall * 140);
         const blink = this.clock % 3.4 > 3.27;
         this.eyes.setScale(1, panic ? 1.35 : blink ? 0.12 : 1, panic ? 1.2 : 1);
         if (this.scarf) this.scarf.setRotationFromEuler(Math.sin(this.clock * 3.1) * 5, Math.sin(this.clock * 2.3) * 9, 0);

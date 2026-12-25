@@ -7,6 +7,7 @@ import { dirname, join } from 'node:path';
 import { areas } from './areas.mjs';
 import { crew } from './crew.mjs';
 import { add, beam, BEAM, bolt, boulder, CORAL, cross, DARK, dot, field, GAP, glb, helmet, hex, ID, lerp3, lift, Mesh, mul, norm, ORANGE, PURPLE, range, reseed, RIM, rnd, smooth, STEEL, sub, tint, wood, Xf } from './mesh.mjs';
+import { arm, stack, torso, wing } from './stack.mjs';
 import { works } from './works.mjs';
 
 const stats = [];
@@ -191,8 +192,10 @@ const WHEEL = { x: 0.88, z: 0.74, r: 0.38 };
     const E = (at, r, col, rot) => ({ at, r, col, rot });
 
     // ---- 倉鼠 ----
-    const body = new Mesh('HamsterBody'); // 原點在座位
-    body.blob('Fur', [E([0, 0.32, 0], [0.54, 0.46, 0.48], HONEY), E([0, 0.24, -0.20], [0.36, 0.36, 0.32], CREAM), E([-0.36, 0.46, -0.02], [0.22, 0.18, 0.22], HONEY), E([0.36, 0.46, -0.02], [0.22, 0.18, 0.22], HONEY)], { k: 0.12 });
+    const build = (name) => { const m = new Mesh(name); m.blob('Fur', [E([0, 0.32, 0], [0.54, 0.46, 0.48], HONEY), E([0, 0.24, -0.20], [0.36, 0.36, 0.32], CREAM), E([-0.36, 0.46, -0.02], [0.22, 0.18, 0.22], HONEY), E([0.36, 0.46, -0.02], [0.22, 0.18, 0.22], HONEY)], { k: 0.12 }); return m; };
+    const body = build('HamsterBody'); // 原點在座位
+    torso(build('HamsterTorso'));
+    arm('HamsterArm', HONEY, lerp3(HONEY, CREAM, 0.25), 1.03);
     for (const s of [-1, 1]) { body.limb('Fur', [[s * 0.46, 0.46, -0.04], [s * 0.64, 0.54, -0.12], [s * 0.78, 0.54, -0.18]], [0.15, 0.135, 0.12], { col: HONEY }); body.ball('Fur', [0.135, 0.12, 0.145], { at: [s * 0.83, 0.52, -0.19], col: lerp3(HONEY, CREAM, 0.25), seg: 18 }); }
     const head = new Mesh('HamsterHead'); // 原點在脖子
     const hp = [E([0, 0.34, 0], [0.60, 0.48, 0.54], HONEY), E([-0.34, 0.20, -0.16], [0.33, 0.27, 0.36], CREAM), E([0.34, 0.20, -0.16], [0.33, 0.27, 0.36], CREAM), E([0, 0.24, -0.46], [0.20, 0.15, 0.14], CREAM),
@@ -215,10 +218,13 @@ const WHEEL = { x: 0.88, z: 0.74, r: 0.38 };
 
     // ---- 鴨子 ----
     const YOLK = hex(0xffd53a), LIGHT = hex(0xffe680), ORG = hex(0xff8f24), RED = hex(0xe5332e);
-    const db = new Mesh('DuckBody');
-    db.blob('Fur', [E([0, 0.32, 0.02], [0.52, 0.44, 0.50], YOLK), E([0, 0.26, -0.22], [0.36, 0.34, 0.30], LIGHT), E([0, 0.58, 0.50], [0.15, 0.09, 0.20], YOLK, [-42, 0, 0]), E([0, 0.56, 0], [0.32, 0.26, 0.32], YOLK)], { k: 0.12 });
+    const chest = (name) => { const m = new Mesh(name); m.blob('Fur', [E([0, 0.32, 0.02], [0.52, 0.44, 0.50], YOLK), E([0, 0.26, -0.22], [0.36, 0.34, 0.30], LIGHT), E([0, 0.58, 0.50], [0.15, 0.09, 0.20], YOLK, [-42, 0, 0]), E([0, 0.56, 0], [0.32, 0.26, 0.32], YOLK)], { k: 0.12 }); return m; }, wrap = (m) => m.ring('Cloth', 0.33, 0.115, { at: [0, 0.66, -0.01], rot: [7, 0, 0], scale: [1.05, 0.92, 1.05], col: RED, seg: 36 });
+    const db = chest('DuckBody'), bare = chest('DuckTorso');
     for (const s of [-1, 1]) db.blob('Fur', [E([s * 0.56, 0.50, 0], [0.14, 0.22, 0.24], YOLK, [0, 0, s * 38]), E([s * 0.74, 0.62, -0.10], [0.13, 0.075, 0.08], YOLK, [0, 0, s * 34]), E([s * 0.78, 0.56, 0.03], [0.15, 0.075, 0.08], YOLK, [0, 0, s * 18]), E([s * 0.74, 0.50, 0.15], [0.13, 0.07, 0.08], YOLK, [0, 0, s * 6])], { k: 0.06, seg: 40 });
-    db.ring('Cloth', 0.33, 0.115, { at: [0, 0.66, -0.01], rot: [7, 0, 0], scale: [1.05, 0.92, 1.05], col: RED, seg: 36 });
+    wrap(db);
+    wrap(bare);
+    torso(bare);
+    wing('DuckArm', YOLK, LIGHT);
     const dh = new Mesh('DuckHead');
     const dp = [E([0, 0.34, 0], [0.47, 0.43, 0.45], YOLK), E([-0.22, 0.24, -0.20], [0.24, 0.20, 0.22], YOLK), E([0.22, 0.24, -0.20], [0.24, 0.20, 0.22], YOLK)], df = field(dp, 0.09);
     dh.blob('Fur', dp, { k: 0.09, seg: 72, paint: (p, c) => (p[2] < -0.1 ? lerp3(c, hex(0xffa45a), smooth(0.11, 0.06, Math.hypot(Math.abs(p[0]) - 0.32, p[1] - 0.21)) * 0.7) : c) });
@@ -270,6 +276,6 @@ const WHEEL = { x: 0.88, z: 0.74, r: 0.38 };
     list.push(...LOW);
     stats.push(...glb('Duo', list));
 }
-stats.push(...crew(), ...works(), ...areas());
+stats.push(...crew(), ...works(), ...areas(), ...stack());
 console.table(stats.map((s) => ({ mesh: s.mesh, tris: s.triangles, materials: s.materials.join(' '), size: s.size.join(' x '), min: s.min.join(' ') })));
 writeFileSync(join(dirname(fileURLToPath(import.meta.url)), 'model-stats.json'), JSON.stringify(stats, null, 1));

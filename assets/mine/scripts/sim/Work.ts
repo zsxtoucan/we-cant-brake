@@ -109,9 +109,14 @@ export class Work {
         return this.carrying || !!task && c.at > task.from && c.at < task.to + 1;
     }
 
-    /** 正在操作機關，空白鍵不拿來救人、上下車。 */
+    /** 正在操作機關，空白鍵不拿來上下車、跳、解車鉤；旁邊有人掛著時還是先救人。 */
     busy(i: number) {
         return this.carrying || this.hands[i].post;
+    }
+
+    /** 按住機關的按鍵。正在拉人時不算：一次只做一件事。 */
+    private grips(i: number) {
+        return this.match.carts[i].grip && this.match.crew.pulling(i) < 0;
     }
 
     /** 第 i 位在哪一組（左 -1、右 1）、是組裡的第幾個。照座位順序左右輪流，3 人是 2／1、5 人是 3／2。 */
@@ -247,7 +252,7 @@ export class Work {
         for (const i of roster) {
             const h = hands[i], c = carts[i];
             if (c.role === Role.RIDE) h.post = hands[match.crew.men[i].host].post; // 搭便車的人在隊友的車上一起操作
-            this.pullRope(h, h.post && (c.grip || dropping), dt);
+            this.pullRope(h, h.post && (this.grips(i) || dropping), dt);
             if (!this.tight(i)) slack = i;
         }
         if (dropping) {
@@ -297,8 +302,8 @@ export class Work {
         for (const i of roster) {
             const h = hands[i], c = carts[i];
             if (c.role === Role.RIDE) h.post = hands[match.crew.men[i].host].post;
-            this.pullRope(h, h.post && (c.grip || scout), dt);
-            h.drift = scout && h.post && c.grip && (Math.abs(c.stickX) > 0.4 || c.stickY > 0.4) ? 1 : 0;
+            this.pullRope(h, h.post && (this.grips(i) || scout), dt);
+            h.drift = scout && h.post && this.grips(i) && (Math.abs(c.stickX) > 0.4 || c.stickY > 0.4) ? 1 : 0;
             h.weight = h.drift && Math.abs(c.stickX) > 0.4 ? Math.sign(c.stickX) : 0;
             if (this.holds(i) && !this.tight(i)) slack = i;
         }

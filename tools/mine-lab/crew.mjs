@@ -1,6 +1,7 @@
 // 第三到第六位礦工：雞、青蛙、企鵝、水豚。比例與關節位置照倉鼠、鴨子，場景才能用同一套動作。
 // 遊戲裡大多從背後看隊友，所以每一隻從後面看的輪廓都要不同。
 import { DARK, field, glb, helmet, hex, lerp3, lift, Mesh, mul, reseed, smooth, Xf } from './mesh.mjs';
+import { arm, flipper, torso, wing } from './stack.mjs';
 
 const E = (at, r, col, rot) => ({ at, r, col, rot }), WHITE = [1, 1, 1], BLACK = hex(0x2a1c22), PINK = hex(0xf49a8e);
 /** 眼睛：黑色橢圓加兩點反光。x 是離中間多遠，z 是臉的表面。 */
@@ -23,10 +24,16 @@ const wings = (m, col, tip) => {
 };
 
 function chicken() { // 白身體、紅雞冠立在帽子上、翹起來的尾羽
-    const SNOW = hex(0xfdf6ea), CREAM = hex(0xffe9c4), RED = hex(0xe83a34), BEAK = hex(0xffb02e), body = new Mesh('ChickenBody'), head = new Mesh('ChickenHead'), eye = new Mesh('ChickenEyes');
-    body.blob('Fur', [E([0, 0.32, 0.02], [0.52, 0.45, 0.50], SNOW), E([0, 0.30, -0.22], [0.36, 0.34, 0.30], CREAM), E([0, 0.56, 0], [0.31, 0.26, 0.31], SNOW)], { k: 0.12, seg: 44 });
-    for (const [x, lean, h] of [[0, 0, 0.34], [-0.13, 17, 0.28], [0.13, -17, 0.28]]) body.blob('Fur', [E([0, 0, 0], [0.09, h, 0.13], SNOW), E([0, h * 0.7, 0.04], [0.085, 0.13, 0.12], CREAM)], { at: [x, 0.62, 0.50], rot: [32, 0, lean], k: 0.06, seg: 22 });
+    const SNOW = hex(0xfdf6ea), CREAM = hex(0xffe9c4), RED = hex(0xe83a34), BEAK = hex(0xffb02e), head = new Mesh('ChickenHead'), eye = new Mesh('ChickenEyes');
+    const build = (name) => {
+        const m = new Mesh(name);
+        m.blob('Fur', [E([0, 0.32, 0.02], [0.52, 0.45, 0.50], SNOW), E([0, 0.30, -0.22], [0.36, 0.34, 0.30], CREAM), E([0, 0.56, 0], [0.31, 0.26, 0.31], SNOW)], { k: 0.12, seg: 44 });
+        for (const [x, lean, h] of [[0, 0, 0.34], [-0.13, 17, 0.28], [0.13, -17, 0.28]]) m.blob('Fur', [E([0, 0, 0], [0.09, h, 0.13], SNOW), E([0, h * 0.7, 0.04], [0.085, 0.13, 0.12], CREAM)], { at: [x, 0.62, 0.50], rot: [32, 0, lean], k: 0.06, seg: 22 });
+        return m;
+    }, body = build('ChickenBody');
     wings(body, SNOW, CREAM);
+    torso(build('ChickenTorso'));
+    wing('ChickenArm', SNOW, CREAM);
     const parts = [E([0, 0.34, 0], [0.45, 0.44, 0.44], SNOW), E([-0.2, 0.24, -0.18], [0.23, 0.20, 0.22], SNOW), E([0.2, 0.24, -0.18], [0.23, 0.20, 0.22], SNOW)], f = field(parts, 0.09), z = f.front(0, 0.27);
     head.blob('Fur', parts, { k: 0.09, seg: 52, paint: (p, c) => (p[2] < -0.1 ? lerp3(c, PINK, smooth(0.11, 0.06, Math.hypot(Math.abs(p[0]) - 0.30, p[1] - 0.21)) * 0.6) : c) });
     head.blob('Paint', [E([0, 0.29, z - 0.08], [0.10, 0.075, 0.17], BEAK, [14, 0, 0]), E([0, 0.27, z + 0.02], [0.13, 0.09, 0.08], BEAK)], { k: 0.05, seg: 24 });
@@ -38,10 +45,16 @@ function chicken() { // 白身體、紅雞冠立在帽子上、翹起來的尾�
 }
 
 function frog() { // 綠色、頭又寬又扁，兩顆眼睛凸在頭頂
-    const LEAF = hex(0x67bf4b), BELLY = hex(0xe9f3b8), SHADE = hex(0x3f8f36), body = new Mesh('FrogBody'), head = new Mesh('FrogHead'), eye = new Mesh('FrogEyes');
-    body.blob('Fur', [E([0, 0.31, 0], [0.55, 0.44, 0.48], LEAF), E([0, 0.25, -0.21], [0.37, 0.35, 0.31], BELLY), E([-0.36, 0.44, -0.02], [0.22, 0.17, 0.21], LEAF), E([0.36, 0.44, -0.02], [0.22, 0.17, 0.21], LEAF)], { k: 0.12, seg: 44 });
-    for (const [x, y, z] of [[-0.18, 0.52, 0.36], [0.16, 0.40, 0.44], [0.02, 0.62, 0.30]]) body.ball('Fur', [0.075, 0.06, 0.04], { at: [x, y, z], rot: [-35, 0, 0], col: SHADE, seg: 12 });
-    arms(body, LEAF, lerp3(LEAF, BELLY, 0.35), 0.86);
+    const LEAF = hex(0x67bf4b), BELLY = hex(0xe9f3b8), SHADE = hex(0x3f8f36), head = new Mesh('FrogHead'), eye = new Mesh('FrogEyes'), PALM = lerp3(LEAF, BELLY, 0.35);
+    const build = (name) => {
+        const m = new Mesh(name);
+        m.blob('Fur', [E([0, 0.31, 0], [0.55, 0.44, 0.48], LEAF), E([0, 0.25, -0.21], [0.37, 0.35, 0.31], BELLY), E([-0.36, 0.44, -0.02], [0.22, 0.17, 0.21], LEAF), E([0.36, 0.44, -0.02], [0.22, 0.17, 0.21], LEAF)], { k: 0.12, seg: 44 });
+        for (const [x, y, z] of [[-0.18, 0.52, 0.36], [0.16, 0.40, 0.44], [0.02, 0.62, 0.30]]) m.ball('Fur', [0.075, 0.06, 0.04], { at: [x, y, z], rot: [-35, 0, 0], col: SHADE, seg: 12 });
+        return m;
+    }, body = build('FrogBody');
+    arms(body, LEAF, PALM, 0.86);
+    torso(build('FrogTorso'));
+    arm('FrogArm', LEAF, PALM, 0.86);
     const parts = [E([0, 0.32, 0], [0.63, 0.39, 0.52], LEAF), E([0, 0.20, -0.20], [0.50, 0.24, 0.36], BELLY), E([-0.31, 0.66, -0.06], [0.21, 0.21, 0.20], LEAF), E([0.31, 0.66, -0.06], [0.21, 0.21, 0.20], LEAF)], f = field(parts, 0.09);
     const lip = (x) => 0.25 + 0.55 * x * x;
     head.blob('Fur', parts, { k: 0.09, seg: 60, paint: (p) => { // 嘴線以下是淺色的下巴
@@ -60,8 +73,14 @@ function frog() { // 綠色、頭又寬又扁，兩顆眼睛凸在頭頂
 }
 
 function penguin() { // 深藍背、白肚皮，帽子上戴著藍色護目鏡
-    const NAVY = hex(0x33457a), SNOW = hex(0xfdf8ee), BEAK = hex(0xff9d2e), GLASS = hex(0x39b7f0), body = new Mesh('PenguinBody'), head = new Mesh('PenguinHead'), eye = new Mesh('PenguinEyes');
-    body.blob('Fur', [E([0, 0.33, 0.02], [0.53, 0.47, 0.48], NAVY), E([0, 0.56, 0], [0.33, 0.26, 0.32], NAVY), E([0, 0.20, 0.50], [0.11, 0.07, 0.15], NAVY, [-24, 0, 0])], { k: 0.12, seg: 48, paint: (p, c) => lerp3(c, SNOW, smooth(-0.10, -0.17, p[2] + Math.max(0, Math.abs(p[0]) - 0.22) * 0.75)) });
+    const NAVY = hex(0x33457a), SNOW = hex(0xfdf8ee), BEAK = hex(0xff9d2e), GLASS = hex(0x39b7f0), head = new Mesh('PenguinHead'), eye = new Mesh('PenguinEyes');
+    const build = (name) => {
+        const m = new Mesh(name);
+        m.blob('Fur', [E([0, 0.33, 0.02], [0.53, 0.47, 0.48], NAVY), E([0, 0.56, 0], [0.33, 0.26, 0.32], NAVY), E([0, 0.20, 0.50], [0.11, 0.07, 0.15], NAVY, [-24, 0, 0])], { k: 0.12, seg: 48, paint: (p, c) => lerp3(c, SNOW, smooth(-0.10, -0.17, p[2] + Math.max(0, Math.abs(p[0]) - 0.22) * 0.75)) });
+        return m;
+    }, body = build('PenguinBody');
+    torso(build('PenguinTorso'));
+    flipper('PenguinArm', NAVY);
     for (const s of [-1, 1]) body.blob('Fur', [E([s * 0.52, 0.52, 0], [0.13, 0.15, 0.17], NAVY), E([s * 0.68, 0.58, 0], [0.22, 0.065, 0.13], NAVY, [0, 0, s * 26]), E([s * 0.82, 0.66, 0], [0.12, 0.05, 0.10], NAVY, [0, 0, s * 32])], { k: 0.07, seg: 28 });
     const parts = [E([0, 0.34, 0], [0.48, 0.44, 0.45], NAVY), E([-0.21, 0.23, -0.19], [0.23, 0.20, 0.22], SNOW), E([0.21, 0.23, -0.19], [0.23, 0.20, 0.22], SNOW)], f = field(parts, 0.09), z = f.front(0, 0.26);
     head.blob('Fur', parts, { k: 0.09, seg: 60, paint: (p) => { // 臉的白色是兩個圓連起來，額頭中間留一撮深藍
@@ -81,9 +100,15 @@ function penguin() { // 深藍背、白肚皮，帽子上戴著藍色護目鏡
 }
 
 function capybara() { // 棕色、方方的長鼻子、眼睛半閉，帽子上放一顆橘子
-    const BROWN = hex(0xa8764c), LIGHT = hex(0xc9986a), NOSE = hex(0x5d4038), body = new Mesh('CapybaraBody'), head = new Mesh('CapybaraHead'), eye = new Mesh('CapybaraEyes');
-    body.blob('Fur', [E([0, 0.32, 0.02], [0.57, 0.46, 0.50], BROWN), E([0, 0.24, -0.21], [0.37, 0.35, 0.31], LIGHT), E([-0.36, 0.46, -0.02], [0.22, 0.18, 0.22], BROWN), E([0.36, 0.46, -0.02], [0.22, 0.18, 0.22], BROWN)], { k: 0.12, seg: 44 });
+    const BROWN = hex(0xa8764c), LIGHT = hex(0xc9986a), NOSE = hex(0x5d4038), head = new Mesh('CapybaraHead'), eye = new Mesh('CapybaraEyes');
+    const build = (name) => {
+        const m = new Mesh(name);
+        m.blob('Fur', [E([0, 0.32, 0.02], [0.57, 0.46, 0.50], BROWN), E([0, 0.24, -0.21], [0.37, 0.35, 0.31], LIGHT), E([-0.36, 0.46, -0.02], [0.22, 0.18, 0.22], BROWN), E([0.36, 0.46, -0.02], [0.22, 0.18, 0.22], BROWN)], { k: 0.12, seg: 44 });
+        return m;
+    }, body = build('CapybaraBody');
     arms(body, BROWN, mul(BROWN, 0.8));
+    torso(build('CapybaraTorso'));
+    arm('CapybaraArm', BROWN, mul(BROWN, 0.8));
     const parts = [E([0, 0.38, 0.06], [0.47, 0.42, 0.45], BROWN), E([0, 0.27, -0.26], [0.34, 0.28, 0.34], LIGHT), E([-0.17, 0.24, -0.42], [0.19, 0.20, 0.17], LIGHT), E([0.17, 0.24, -0.42], [0.19, 0.20, 0.17], LIGHT)], f = field(parts, 0.1);
     head.blob('Fur', parts, { k: 0.1, seg: 60, paint: (p, c) => lerp3(c, NOSE, smooth(0.30, 0.38, p[1] + (Math.abs(p[0]) > 0.16 ? -(Math.abs(p[0]) - 0.16) * 1.2 : 0)) * smooth(-0.40, -0.47, p[2])) });
     for (const s of [-1, 1]) {
