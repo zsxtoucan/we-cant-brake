@@ -336,7 +336,7 @@ if (DUO) {
         const pieces = [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([x, z]) => part('Wheel', n, 'Wheel', { at: [x * 0.88, 0.38, z * 0.74] })).concat([[-0.8, -0.4, 90], [-0.8, 0.45, 90], [0.8, -0.4, -90], [0.8, 0.45, -90], [0, -0.95, 0], [0, 0.95, 180]].map(([x, z, r]) => part('Chunk', n, 'CartChunk', { at: [x, 0.9, z], rot: [0, r, 0], swap })));
         return comp(TYPE.WreckDebris, n, { pieces: refs(pieces) });
     };
-    const rescue = comp(TYPE.RescueVisual, labNode, { safety: refs(crew.map((_, i) => ropeLine(`P${i + 1}Safety`, true))), tows: refs([1, 2, 3].map((k) => ropeLine('TowRope' + k, false))), links: refs([1, 2, 3, 4, 5].map((k) => ropeLine('LinkRope' + k, false))), debris: refs(crew.map((c, i) => wreck(`P${i + 1}Debris`, c.paint))) });
+    const rescue = comp(TYPE.RescueVisual, labNode, { safety: refs(crew.map((_, i) => ropeLine(`P${i + 1}Safety`, true))), tows: refs([1, 2, 3].map((k) => ropeLine('TowRope' + k, false))), links: refs([1, 2, 3, 4, 5].map((k) => ropeLine('LinkRope' + k, false))), taut: asset(MAT.AmberGlow, 'cc.Material'), danger: asset(MAT.Warn, 'cc.Material'), debris: refs(crew.map((c, i) => wreck(`P${i + 1}Debris`, c.paint))) });
     match = comp(TYPE.DuoMatch, labNode, { stage: ref(lab), carts: refs(crew.map((c) => c.controller)), gloves: refs(crew.map((c) => c.gloves)), bodies: refs(crew.map((c) => c.parts)), couplers: refs(couplers), burst: ref(burst), crew: ref(rescue), road: ref(road), hazards: ref(hazards), gates: ref(gates), scenery: ref(scenery) });
     comp(TYPE.AutoQuality, labNode, { cameras: refs([camera1, camera2]), sun: ref(sun), lamps: refs(pool) });
 } else {

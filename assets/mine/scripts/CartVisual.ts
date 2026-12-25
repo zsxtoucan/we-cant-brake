@@ -95,6 +95,8 @@ export class CartVisual extends Component {
     private clock = 0;
     private seenRespawn = 0;
     private lit = false;
+    /** 拉著隊友、被往旁邊拖：車身歪過去幾度 */
+    private drag = 0;
 
     start() {
         this.hatHome.set(this.hat.position);
@@ -170,6 +172,8 @@ export class CartVisual extends Component {
             nose = front * 16 * wave;
             spin = cart.bouncePower >= 0.7 ? -360 * (1 - (1 - t) ** 2) : -side * 32 * wave;
         }
+        this.drag += ((cart.braced ? math.clamp(cart.vx * c + cart.vz * s, -3, 3) * -4 : 0) - this.drag) * (1 - Math.exp(-14 * dt));
+        lean += this.drag;
         this.tumble.setPosition(x, PIVOT + up + 1.78 * Math.sin(Math.PI * u) + Math.abs(lean) * 0.008, 0);
         this.tumble.setRotationFromEuler(nose, spin, lean + this.tilt + this.outward * (360 - LIFT) * u + Math.sin(this.clock * 47) * 0.8 * shake);
     }

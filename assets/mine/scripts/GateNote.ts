@@ -115,9 +115,9 @@ function rope({ match, i, task, list }: Ask): Advice {
     }
     const hung = roster.filter((j) => carts[j].role === Role.HANG), left = roster.filter((j) => !over(j)), last = Math.min(...roster.map((j) => spots[j].s));
     const duties = roster.map((j) => (carts[j].role === Role.HANG ? Duty.SLIP : over(j) ? Duty.WORKING : Duty.READY)), progress = Math.max(0, Math.min(1, (last - task.start) / (task.end - task.start)));
-    if (hung.length && hung.indexOf(i) < 0) return { duties, progress, tone: Tone.WARN, text: `${list(hung)} 掉下去了！停下來穩住，繩子會把他拉上來` };
+    if (hung.length && hung.indexOf(i) < 0) return { duties, progress, tone: Tone.WARN, text: `${list(hung)} 掉下去了！${match.crew.holding(i) >= 0 ? '踩住煞車，別被一起拖下去' : '先停下來，別再往前拉'}` };
     if (over(i)) return { duties, progress, tone: Tone.GOOD, text: left.length ? `到對岸了！等 ${list(left)}` : '全員通過！' };
-    return { duties, progress, tone: Tone.CALM, text: '大家串在同一條繩子上，前後別拉太開', soft: true };
+    return { duties, progress, tone: Tone.CALM, text: '前後別拉太開；有人掉下去，馬上踩住煞車', soft: true };
 }
 
 function ram({ match, i, task }: Ask): Advice {

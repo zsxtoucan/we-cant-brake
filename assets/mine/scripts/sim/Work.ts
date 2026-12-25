@@ -65,7 +65,7 @@ const smooth = (t: number) => t * t * (3 - 2 * t);
  * 渡台：全員開上去，一組按住空白鍵拉繩，一組用左右鍵把配重推進亮框；亮框中途換邊兩次，失衡三秒退回去。
  * 接力：左組在這一岸按住，通道才開；右組過去按住之後，換左組過去。中途放手，還在通道裡的人會被送回來。
  * 報路：左組停在觀察台，看得到每一排壓碎機哪一條車道安全，用方向鍵打信號；右組照著走，再交換。
- * 安全繩：全員在台子上扣好才出發，前後相鄰的車隔太遠會互相拉扯，掉下去的人有隊友自動拉住。
+ * 安全繩：全員在台子上扣好才出發；繩子怎麼拉扯在 Tie。
  * 撞牆：好幾個人在幾秒內各撞一下，牆才會垮；同一個人重撞只算一次，搭便車的人跟著算。
  */
 export class Work {
@@ -184,6 +184,7 @@ export class Work {
     reset() {
         Object.assign(this.state, new Gate());
         for (const h of this.hands) Object.assign(h, new Hand());
+        this.match.tie.loosen();
     }
 
     /** 人數變了：渡台開到一半就回起點，再重新分組。 */
@@ -376,23 +377,11 @@ export class Work {
             if (!roster.every((i) => this.aboard(i, task))) state.t = 0;
             if (state.t < TUNE.boardTime) return;
             this.go(Phase.DROP);
+            match.tie.fasten();
             match.fx(Fx.TIED, -1, -1, index);
         } else if (roster.every((i) => spots[i].s > task.end + 1 && carts[i].role !== Role.HANG && carts[i].role !== Role.FLY)) {
             this.finish();
             match.fx(Fx.CROSSED, -1, -1, index);
-        }
-    }
-
-    /** 串著的繩子：照前後順序，相鄰兩台隔太遠就互相拉。誰在前誰在後每一步重算，超車也不會打結。 */
-    tether(dt: number) {
-        if (!this.tied) return;
-        const { carts, spots, roster } = this.match, line = roster.filter((i) => carts[i].role === Role.DRIVE || carts[i].role === Role.FOOT).sort((a, b) => spots[b].s - spots[a].s || a - b);
-        for (let k = 1; k < line.length; k++) {
-            const a = carts[line[k - 1]], b = carts[line[k]], dx = a.x - b.x, dy = a.y - b.y, dz = a.z - b.z, d = Math.hypot(dx, dy, dz), over = d - TUNE.tieLength;
-            if (over <= 0) continue;
-            const x = dx / d, z = dz / d, apart = (a.vx - b.vx) * x + (a.vz - b.vz) * z, pull = Math.min(TUNE.tieMost, over * TUNE.tiePull + Math.max(0, apart) * 2) * dt;
-            a.vx -= x * pull; a.vz -= z * pull;
-            b.vx += x * pull; b.vz += z * pull;
         }
     }
 

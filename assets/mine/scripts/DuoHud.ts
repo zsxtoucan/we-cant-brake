@@ -411,8 +411,9 @@ export class DuoHud extends Component {
     /** 救援與搭車的提示；沒有就回傳 null，讓位給其他提示。 */
     private crewNote(pane: number, i: number, cart: Cart): Note | null {
         const { crew } = this.match.rules, man = crew.men[i], { touch } = platform, key = touch ? '' : pane ? 'Enter　' : '空白鍵　', option = crew.option(i), wait = `新車 ${Math.max(0, Math.ceil(TUNE.newCartTime - man.cartless))} 秒`;
-        if (crew.pulling(i) >= 0) return { text: '拉住！踩煞車頂住', color: ORANGE, first: true };
-        if (cart.role === Role.HANG) return { text: man.puller >= 0 ? '抓緊，要上去了！' : man.hang <= 0 ? '手滑了……' : `抓緊！還能撐 ${Math.max(0, man.hang).toFixed(1)} 秒`, color: CORAL, first: true };
+        const { tie, work } = this.match.rules, held = crew.holding(i);
+        if (held >= 0) return { text: work.tied ? this.towed(pane, i, cart, held) : '拉住！踩煞車頂住', color: this.match.crew.slipping[i] ? CORAL : ORANGE, first: true };
+        if (cart.role === Role.HANG) return { text: tie.knots[i].loose ? '飛出去了！抓緊繩子' : man.puller >= 0 ? '抓緊，要上去了！' : man.hang <= 0 ? '手滑了……' : `抓緊！還能撐 ${Math.max(0, man.hang).toFixed(1)} 秒`, color: CORAL, first: true };
         if (option?.kind === 'rescue') return { text: `${key}拉${this.match.names[option.target]}上來！`, color: ORANGE, first: true };
         if (option?.kind === 'board') return { text: `${key}抓上${this.match.names[option.target]}的車`, color: ORANGE };
         if (option?.kind === 'scoop') return { text: `${key}載${this.match.names[option.target]}一程`, color: ORANGE };
@@ -422,9 +423,19 @@ export class DuoHud extends Component {
         return null;
     }
 
+    /** 串著共用安全繩，隊友掛在外面：照這個畫面看到的方向，說我正被往哪邊拖、要按哪個鍵。 */
+    private towed(pane: number, i: number, cart: Cart, held: number) {
+        const { rules, stage, names } = this.match, key = platform.touch ? '按住「煞車」' : pane ? '按住右 Shift 煞車' : '按住 Shift 煞車';
+        if (rules.tie.slack(held, i)) return `${names[held]}飛出去了！${key}`; // 繩子還沒拉直，現在踩還來得及
+        if (cart.wantBrake) return `頂住了！正在把${names[held]}拉上來`;
+        const yaw = stage.chases[pane].yaw * Math.PI / 180, dx = rules.carts[held].x - cart.x, dz = rules.carts[held].z - cart.z, side = dx * Math.cos(yaw) + dz * Math.sin(yaw), ahead = dx * Math.sin(yaw) - dz * Math.cos(yaw);
+        if (Math.abs(side) < Math.abs(ahead) * 0.5) return `被往${ahead > 0 ? '前' : '後'}拖！${key}`;
+        return side < 0 ? `◀ 被往左拖！${key}` : `被往右拖！${key} ▶`;
+    }
+
     /** 手上正在做的事：拉扯與拉人的進度、鋼索繃得多緊、配重在哪裡、報路的燈號圖。 */
     private labour(i: number, cart: Cart, x: number, y: number, x0: number) {
-        const { panels: g } = this, { rules } = this.match, { crew, work } = rules, bond = rules.pair(i), held = crew.pulling(i), hand = work.hands[i], rope = rules.hooks.ropes[i];
+        const { panels: g } = this, { rules } = this.match, { crew, work } = rules, bond = rules.pair(i), held = crew.holding(i), hand = work.hands[i], rope = rules.hooks.ropes[i];
         const back = () => { g.fillColor = PANEL; g.roundRect(x - BAR - 10, y - 18, BAR * 2 + 20, 36, 18); g.fill(); };
         if (work.task?.job === Job.SCOUT && this.scout(i, x, y, x0)) return;
         if (work.carrying && !work.pulls(i)) { // 配重：把亮點推進亮框；快換邊時另一邊的框先閃

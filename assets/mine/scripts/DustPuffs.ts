@@ -10,7 +10,7 @@ const FALL = 14;
 
 interface Bit { node: Node; age: number; life: number; size: number; v: Vec3 }
 
-/** 後輪揚塵：一團團奶油色小雲，先膨脹再縮掉；輪子鎖死拖滑時最濃。超載、過熱暴衝與剛吸滿尾流時噴火花。只有外觀，數量固定、不透明，所以很便宜。 */
+/** 後輪揚塵：一團團奶油色小雲，先膨脹再縮掉；輪子鎖死拖滑、拉著隊友被往外拖時最濃。超載、過熱暴衝與剛吸滿尾流時噴火花。只有外觀，數量固定、不透明，所以很便宜。 */
 @ccclass('DustPuffs')
 export class DustPuffs extends Component {
     @property(CartController)
@@ -50,7 +50,7 @@ export class DustPuffs extends Component {
         dt = math.clamp(dt, 0.001, 0.05);
         const cart = this.cart.state;
         if (cart.role !== Role.DRIVE || !this.cart.node.active) this.debt = 0;
-        else if (cart.grounded && cart.speed > 2.5) this.debt += dt * (cart.hold > TUNE.tapTime || cart.flip > 0 ? 40 : cart.braking || cart.turbo || cart.surge > 0 ? 22 : 5 + cart.speed * 0.8);
+        else if (cart.grounded && cart.speed > (cart.braced ? 0.4 : 2.5)) this.debt += dt * (cart.braced || cart.hold > TUNE.tapTime || cart.flip > 0 ? 40 : cart.braking || cart.turbo || cart.surge > 0 ? 22 : 5 + cart.speed * 0.8);
         if (cart.role === Role.DRIVE && cart.grounded && !this.wasGrounded && cart.speed > 1) this.debt += 8;
         this.wasGrounded = cart.grounded;
         for (; this.debt >= 1; this.debt--) this.emit();

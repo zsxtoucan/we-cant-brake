@@ -35238,6 +35238,14 @@
         "__id__": 823
       }
     ],
+    "taut": {
+      "__uuid__": "0e00e17b-aa8c-4978-a61a-677a2fb5d619",
+      "__expectedType__": "cc.Material"
+    },
+    "danger": {
+      "__uuid__": "cceb0130-1b73-4c92-a64b-4caf88857b76",
+      "__expectedType__": "cc.Material"
+    },
     "debris": [
       {
         "__id__": 845

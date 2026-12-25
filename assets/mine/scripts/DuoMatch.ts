@@ -281,6 +281,7 @@ export class DuoMatch extends Component {
             else if (type === Fx.DROP) this.crew.debris[a].play(visuals[a].node, Vec3.ZERO, 1.6, at);
         }
         if (type === Fx.WRONG) this.gates.crush(p, x, z);
+        if (type === Fx.YANK) this.crew.twang(this, a, b, p);
         if (power >= 0) this.burst.play(x - home.x, y, z - home.z, power);
     }
 
@@ -361,7 +362,7 @@ export class DuoMatch extends Component {
             '渡台練習：全員開上台子，左邊的人拉繩，右邊的人推配重',
             `接力練習：一組按住${hold('按住')}開門，另一組先過，再換手`,
             '報路練習：一組看燈號圖，另一組照著報的車道走',
-            '安全繩練習：全員停上台子扣好，再一起走吊橋',
+            '安全繩練習：停上台子扣好再過橋。隊友被撞下去時，踩住煞車頂住',
             '撞牆練習：幾秒內一起全速撞上去',
             '崩落橋練習：全員在門前集合，倒數完一起衝過去',
         ][n], 3, 3);

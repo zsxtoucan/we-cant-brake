@@ -56,6 +56,8 @@ export enum Fx {
     READY, SUNK,
     /** 雙人動力門：a 先通過感應帶，等第二個人／a 跟上了，門打開：b 是先通過的人、p 第幾座 */
     FIRST, OPENED,
+    /** 串著共用安全繩，a 掉下去的衝力把 b 扯過去：p 扯多快 m/s、q 踩煞車之後剩幾成 */
+    YANK,
 }
 
 export const RESET_ASKED = 0, RESET_PAIR = 1, RESET_FELL = 2, RESET_ALL = 3;

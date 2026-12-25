@@ -243,4 +243,13 @@ export const TUNE = {
     tieLength: 8.5,
     tiePull: 9,
     tieMost: 26,
+    /** 隊友飛出去、繩子拉直的那一刻：他遠離的速度有幾成會變成我被扯過去的速度、最多多少 m/s。兩邊都有人時各分一半 */
+    tieJolt: 0.35,
+    tieJoltMost: 5,
+    /** 接著被往橋邊拖的加速度 m/s²、速度上限 m/s；人越拉上來就越輕。拉上來要幾秒 */
+    tieDrag: 6,
+    tieSpeed: 3.5,
+    tieTime: 1.2,
+    /** 踩著煞車能抵消幾成 */
+    tieBrake: 0.75,
 };

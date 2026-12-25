@@ -56,9 +56,14 @@ export function narrate(game: Audience, { type, a, b, p, q }: GameEvent) {
         // ---------- 救援與搭車 ----------
         case Fx.HANG:
             note(`掛在崖邊　${name(a)}`);
+            if (work.tied) { say(mine ? '飛出去了！抓緊繩子' : `${name(a)} 飛出去了！${rules.tie.holders(a).some(here) ? '踩住煞車！' : '先停下來！'}`, 1.4, 2); break; }
             say(alone && mine ? '你掛在崖邊！抓緊等隊友來拉' : `${name(a)} 掛在崖邊！快去拉`, 1.4, 2);
             break;
-        case Fx.GRAB: if (either) say(mine ? '拉住了！踩煞車頂住' : `${name(a)} 拉住你了！`, 0.9, 2); break;
+        case Fx.YANK:
+            if (hit) note(`繩子一扯　${p.toFixed(1)} m/s`);
+            if (hit && p > q) say(q < 1 ? '頂住了！' : '被扯過去了！踩住煞車！', 0.9, 2);
+            break;
+        case Fx.GRAB: if (work.tied ? hit : either) say(mine ? '拉住了！踩煞車頂住' : `${name(a)} 拉住你了！`, 0.9, 2); break;
         case Fx.SLACK: if (either) say('繩子脫手了！再拉一次', 1, 2); break;
         case Fx.SAVED: case Fx.FISHED:
             note(`救援　${name(a)} ${type === Fx.SAVED ? '拉起' : '撈起'} ${name(b)}　剩 ${q.toFixed(1)} 秒`);

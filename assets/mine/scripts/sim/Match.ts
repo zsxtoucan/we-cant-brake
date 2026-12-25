@@ -6,6 +6,7 @@ import { Blast, Current, Flow, Harm, Plate, Route } from './Layout';
 import { Spot } from './Path';
 import { Rescue } from './Rescue';
 import { load, save, sizeOf, wipe } from './State';
+import { Tie } from './Tie';
 import { DT, TUNE } from './Tuning';
 import { Work } from './Work';
 
@@ -148,6 +149,7 @@ export class Match {
     readonly pairings: Pairing[];
     readonly hooks = new Hooks(this);
     readonly crew = new Rescue(this);
+    readonly tie = new Tie(this);
     readonly work: Work;
     /** 這一步發生的事，下一步開始時清掉 */
     readonly events: GameEvent[] = [];
@@ -173,7 +175,7 @@ export class Match {
         this.pairings = route.duos.map(() => new Pairing());
         this.chart();
         this.work = new Work(this);
-        this.parts = [...this.carts, ...this.crew.men, ...this.work.hands, ...this.bonds, ...this.hooks.ropes, ...this.gangs, ...this.slides, ...this.scales, ...this.runners, ...this.pairings, this.work.state, this.mine, this.team, this.pace];
+        this.parts = [...this.carts, ...this.crew.men, ...this.work.hands, ...this.bonds, ...this.hooks.ropes, ...this.tie.knots, ...this.gangs, ...this.slides, ...this.scales, ...this.runners, ...this.pairings, this.work.state, this.mine, this.team, this.pace];
         this.size = sizeOf(this.parts);
         this.begin([]);
     }
@@ -442,7 +444,7 @@ export class Match {
             for (const i of men) if (free(carts[i]) && !this.pair(i)) this.drive(i, dt);
             this.contact(dt);
             this.hooks.step(dt);
-            work.tether(dt);
+            this.tie.step(dt);
             this.hazards();
         }
         work.step(dt);

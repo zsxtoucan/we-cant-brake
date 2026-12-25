@@ -19,6 +19,8 @@ export class Man {
     edgeX = 0; edgeY = 0; edgeZ = 0;
     outX = 0; outZ = 0;
     safeX = 0; safeY = 0; safeZ = 0;
+    /** 卡在路邊的夾角裡，踩不到地多久了 */
+    stuck = 0;
     /** 掛著時，誰正在拉我（沒有是 -1）、拉上來多少 0～1 */
     puller = -1;
     pull = 0;
@@ -85,6 +87,7 @@ export class Rescue {
         m.host = m.puller = -1;
         m.flight = NONE;
         m.flips = c.flips;
+        this.match.tie.clear(i);
         this.stood(m, c);
         c.face(null);
         this.release(i);
@@ -95,12 +98,19 @@ export class Rescue {
         m.safeX = c.x;
         m.safeY = c.y;
         m.safeZ = c.z;
+        m.stuck = 0;
     }
 
     /** 第 i 位正在拉誰；沒有是 -1。 */
     pulling(i: number) {
         for (const j of this.match.roster) if (this.men[j].puller === i) return j;
         return -1;
+    }
+
+    /** 第 i 位正在拉誰，包含共用安全繩上幫忙撐住的；沒有是 -1。 */
+    holding(i: number) {
+        const { roster, carts, tie } = this.match, own = this.pulling(i);
+        return own >= 0 ? own : roster.find((j) => carts[j].role === Role.HANG && tie.holders(j).indexOf(i) >= 0) ?? -1;
     }
 
     /** 第 i 位放開手上的繩子。 */
@@ -275,7 +285,7 @@ export class Rescue {
     /** 駕駛與碰撞之後：翻車輕重、墜落、掛繩、拉人、飛行、補車、全隊重生。 */
     step(dt: number) {
         const { match, men } = this, { carts, roster } = match;
-        for (const i of roster) carts[i].braced = false;
+        for (const i of roster) carts[i].braced = match.work.tied && this.holding(i) >= 0; // 串在共用安全繩上的，兩邊的人都算在拉
         if (match.work.carrying) { // 渡台上的人和車都固定在台面上
             for (const i of roster) if (carts[i].role === Role.RIDE) this.follow(i, 0);
             return;
@@ -288,7 +298,7 @@ export class Rescue {
             else if (c.role === Role.HANG) { this.belay(i); this.dangle(i, dt); }
             else if (c.role === Role.RIDE) this.follow(i, dt);
             else if (c.grounded) this.stood(m, c);
-            else if (!paired && this.falling(i)) this.tumble(i);
+            else if (!paired && (this.falling(i) || this.wedged(i, dt))) this.tumble(i);
             if (c.role === Role.FOOT) this.recall(i, dt);
             if (!c.hasCart && (c.role === Role.FOOT || c.role === Role.RIDE)) this.resupply(i, dt);
         }
@@ -348,6 +358,13 @@ export class Rescue {
         return c.vy <= 0 && c.y < Math.min(this.men[i].safeY, course.floor(c.at)) - 1.1 && course.ground(c.x, c.y + 0.5, c.z, 12, c.at) === null;
     }
 
+    /** 半個車身掉出路邊，卡在橋和下一塊路面的夾角裡：開不動也掉不下去。卡一下子就算掉出去，換人來拉。 */
+    private wedged(i: number, dt: number) {
+        const { course, carts } = this.match, c = carts[i], m = this.men[i];
+        m.stuck = c.speed < 1.2 && Math.abs(c.vy) < 1.2 && course.ground(c.x, c.y + 0.5, c.z, 12, c.at) === null ? m.stuck + dt : 0;
+        return m.stuck > 0.8;
+    }
+
     /** 掉出去了：跟著崩落的路掉下去就回到橋頭重來，其他地方掛在崖邊等人拉。 */
     private tumble(i: number) {
         const { match } = this, k = match.sunk(match.carts[i].at);
@@ -362,7 +379,7 @@ export class Rescue {
 
     /** 掛到最近的崖邊。 */
     private hang(i: number) {
-        const { match } = this, { course } = match, c = match.carts[i], m = this.men[i];
+        const { match } = this, { course } = match, c = match.carts[i], m = this.men[i], { vx, vy, vz } = c;
         const low = course.floor(c.at), top = Math.max(m.safeY, low) + 1.6, deep = top - Math.min(m.safeY, low) + 1.8, floor = (x: number, z: number) => course.ground(x, top, z, deep, c.at), turn = Math.PI / 8;
         let found = false;
         for (let r = 0.25; r < 6 && !found; r += 0.25) for (let k = 0; k < 16 && !found; k++) {
@@ -378,7 +395,7 @@ export class Rescue {
         m.outX = ox / l;
         m.outZ = oz / l;
         m.hang = match.route.nets.some((n) => c.at > n.from - 2 && c.at < n.to + 2) ? TUNE.netTime : TUNE.hangTime;
-        m.rope = m.fresh = m.pull = 0;
+        m.rope = m.fresh = m.pull = m.stuck = 0;
         m.puller = -1;
         this.release(i);
         c.freeze(true);
@@ -393,18 +410,15 @@ export class Rescue {
         match.hooks.cut(i);
         if (q?.grounded && Math.hypot(q.x - c.x, q.z - c.z) < TUNE.rescueRange + 1.5) this.hold(partner, i); // 正好用拖曳鉤連著：直接變成拉人
         for (const j of this.riders(i)) if (match.carts[j].role === Role.RIDE) this.bail(j, i);
+        if (match.work.tied) match.tie.drop(i, vx, vy, vz);
     }
 
-    /** 串著共用安全繩時，前後相鄰的人自動拉住掉下去的人，不必按鍵。 */
+    /** 串著共用安全繩時，繩子上相鄰的人自動拉住掉下去的人，不必按鍵。兩邊都有人就由近的那個主拉，另一個幫忙撐。 */
     private belay(i: number) {
-        const { match, men } = this, { carts, spots, roster } = match, m = men[i];
+        const { match, men } = this, { carts } = match, m = men[i], far = (j: number) => Math.hypot(carts[j].x - carts[i].x, carts[j].z - carts[i].z);
         if (!match.work.tied || m.puller >= 0 || m.hang <= 0) return;
-        let best = TUNE.rescueRange + 2, found = -1;
-        for (const j of roster) {
-            const q = carts[j], d = Math.hypot(q.x - carts[i].x, q.z - carts[i].z);
-            if (j !== i && d < best && q.grounded && q.flip <= 0 && q.bounced <= 0 && (q.role === Role.DRIVE || q.role === Role.FOOT) && this.pulling(j) < 0 && Math.abs(spots[j].s - spots[i].s) < 12) { best = d; found = j; }
-        }
-        if (found >= 0) this.hold(found, i);
+        const list = match.tie.holders(i).filter((j) => this.pulling(j) < 0).sort((a, b) => far(a) - far(b) || a - b);
+        if (list.length) this.hold(list[0], i);
     }
 
     /** 第 i 位開始拉掛在崖邊的第 j 位。 */
@@ -416,6 +430,7 @@ export class Rescue {
 
     private dangle(i: number, dt: number) {
         const c = this.match.carts[i], m = this.men[i], t = m.hang, k = 1 - Math.exp(-12 * dt);
+        if (this.match.work.tied && this.match.tie.knots[i].loose) { this.match.tie.fall(c, m.outX, m.outZ, dt); return; }
         c.x += (m.edgeX + m.outX * OUTWARD + Math.sin(t * 4.3) * 0.1 - c.x) * k;
         c.y += (m.edgeY - DROP + m.pull * 0.5 + Math.sin(t * 9) * 0.05 - c.y) * k;
         c.z += (m.edgeZ + m.outZ * OUTWARD - c.z) * k;
@@ -462,23 +477,24 @@ export class Rescue {
         return found;
     }
 
-    /** 拉起第 i 位：救援者會被往崖邊拖，踩煞車頂住；往反方向開會拉得更快。 */
+    /** 拉起第 i 位：救援者會被往崖邊拖，踩煞車頂住；往反方向開會拉得更快。串著共用安全繩時怎麼拖在 Tie，而且不會脫手。 */
     private haul(i: number, dt: number) {
-        const { match } = this, m = this.men[i], j = m.puller, by = match.carts[j], target = match.carts[i], dx = target.x - by.x, dz = target.z - by.z, d = Math.max(0.01, Math.hypot(dx, dz)), x = dx / d, z = dz / d;
-        if (target.role !== Role.HANG || !by.here || by.role === Role.HANG || by.role === Role.FLY || by.bounced > 0 || by.flip > 0 || d > TUNE.rescueRange + 2.2) {
+        const { match } = this, { tied } = match.work, m = this.men[i], j = m.puller, by = match.carts[j], target = match.carts[i], dx = target.x - by.x, dz = target.z - by.z, d = Math.max(0.01, Math.hypot(dx, dz)), x = dx / d, z = dz / d, upset = by.bounced > 0 || by.flip > 0;
+        if (target.role !== Role.HANG || !by.here || by.role !== Role.DRIVE && by.role !== Role.FOOT || !tied && (upset || d > TUNE.rescueRange + 2.2)) {
             m.puller = -1;
             m.pull = 0;
-            if (target.role === Role.HANG) match.fx(Fx.SLACK, j, i);
+            if (target.role === Role.HANG && !tied) match.fx(Fx.SLACK, j, i);
             return;
         }
         by.braced = true;
+        if (tied && (upset || !match.tie.firm(i))) return;
         const toward = by.vx * x + by.vz * z, away = Math.max(0, -(by.wishX * x + by.wishZ * z));
-        if (by.role === Role.DRIVE && !by.wantBrake && toward < TUNE.dragSpeed) {
+        if (!tied && by.role === Role.DRIVE && !by.wantBrake && toward < TUNE.dragSpeed) {
             const add = Math.min(TUNE.dragSpeed - toward, (TUNE.pullDrag + TUNE.coastDeceleration) * dt);
             by.vx += x * add;
             by.vz += z * add;
         }
-        m.pull += dt / (TUNE.pullTime * (by.role === Role.FOOT ? 1.5 : 1)) * (1 + away * 0.5);
+        m.pull += dt / ((tied ? TUNE.tieTime : TUNE.pullTime) * (by.role === Role.FOOT ? 1.5 : 1)) * (1 + away * 0.5);
         if (m.pull < 1) return;
         const left = m.hang;
         m.puller = -1;
@@ -490,7 +506,7 @@ export class Rescue {
             match.fx(Fx.FISHED, j, i, 0, left);
             return;
         }
-        this.fly(i, 0.62, 2.1, this.clearing(i, by, target) ?? this.ashore(i), target.hasCart);
+        this.fly(i, 0.62, 2.1, this.clearing(i, by, tied ? match.tie.berth(i, j) : target) ?? this.ashore(i), target.hasCart);
         target.face(match.spots[j].yaw); // 飛回來的途中車頭轉回道路方向
         match.fx(Fx.SAVED, j, i, 0, left);
     }

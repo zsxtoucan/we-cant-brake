@@ -411,16 +411,19 @@ export class GateView extends Component {
         for (let i = 0; i < match.carts.length; i++) bulbs.push(rig.add('Bulb'));
         for (const s of [task.start - task.long + 0.6, task.start - 1]) { const strip = rig.add('Bar'); stand(strip, path, s, 0, 0.03, true); strip.setScale(task.wide - 1, 1, 0.5); strips.push(strip); }
         for (const d of [-half + 1.2, half - 1.2]) for (const s of [task.start - 6, task.start - 16]) stand(rig.add('RopePost'), path, s, d);
-        let open = -1;
+        let open = -1, folded = 0;
         return (dt) => {
             const { mine, work: w, roster } = this.match, live = k === mine.done, goal = k < mine.done || live && w.tied ? 1 : 0;
+            folded = open < 0 ? goal : Math.max(0, Math.min(1, folded + (goal ? dt / 1.4 : -1)));
             open = open < 0 ? goal : Math.max(0, Math.min(1, open + Math.sign(goal - open) * dt / 0.4));
             move(open);
+            const size = Math.min(1, (1 - folded) * 3.5); // 門開了，綠燈亮一下就收起來：剛過門就停下來救人時，鏡頭正好和燈一樣高
             bulbs.forEach((bulb, i) => {
                 const j = roster.indexOf(i);
-                bulb.active = j >= 0;
-                if (j < 0) return;
+                bulb.active = j >= 0 && size > 0;
+                if (!bulb.active) return;
                 stand(bulb, path, task.start - 0.8, (j - (roster.length - 1) / 2) * 1.7, 5.6);
+                bulb.setScale(size, size, size);
                 this.paint(bulb, goal || live && w.ready(i) ? this.good : this.waiting);
             });
             for (const strip of strips) this.paint(strip, goal ? this.good : this.waiting);

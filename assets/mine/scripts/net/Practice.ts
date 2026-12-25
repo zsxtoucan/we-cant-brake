@@ -16,6 +16,8 @@ const DONE = new Set([Fx.HIT, Fx.CRASH, Fx.SWIPE, Fx.JOIN, Fx.SAVED, Fx.FISHED, 
 const PAST = 8;
 /** 練習的場面擺在哪裡：平直沒有障礙的一段、左半邊斷掉的地方；機關前面幾公尺 */
 const FLAT = 582, GAP = 720, BEFORE = 12;
+/** 安全繩練習：隊友在橋上被往旁邊撞多快 m/s、離玩家幾公尺以內才撞、沒掉下去的話隔幾秒再撞；路兩邊多遠都是空的才算吊橋；玩家要離門幾公尺，門樑才不會擋住鏡頭；前後幾公尺內沒有別的車才算淨空 */
+const SHOVE = 11, CLOSE = 8, AGAIN = 3, NARROW = 4.6, PASSED = 13, CLEAR = 3.8;
 /** 練習項目：前五項兩個人就能練；接著六項是全員合作的機關，最後一項是崩落橋 */
 export const DRILLS = ['撥人', '追撞', '合車', '搭便車', '救援', '開橋', '渡台', '接力', '報路', '安全繩', '撞牆', '崩落橋'];
 const JOBS = [Job.WINCH, Job.FERRY, Job.RELAY, Job.SCOUT, Job.ROPE, Job.RAM];
@@ -38,6 +40,8 @@ export class Practice implements Session {
     private bots: Bot[] = [];
     private rest = Rest.NONE;
     private left = 0;
+    /** 安全繩練習：幾秒後可以把相鄰的隊友撞下橋；玩家被扯過一次之後就不再演，是 -1 */
+    private mishap = -1;
     private readonly shown: Shown[] = [];
 
     /** 由電腦駕駛。 */
@@ -54,9 +58,11 @@ export class Practice implements Session {
             const mine = list.filter((_, i) => !this.auto(i)), retry = mine.some((d) => d.retry);
             if (this.rest === Rest.START && mine.some((d) => d.x || d.y || d.punch || d.act) || this.rest === Rest.DRILL && this.passed()) this.rest = Rest.NONE;
             match.step(list.map((d) => ({ ...d, retry }))); // 單機時一個人按就重來
+            if (this.mishap >= 0) this.knock();
             this.view.advance();
             for (const event of match.events) {
                 if (this.rest === Rest.DRILL && DONE.has(event.type)) this.rest = Rest.NONE;
+                if (event.type === Fx.YANK && event.b === 0) this.mishap = -1;
                 for (const b of this.bots) b.hear(event);
                 this.shown.push({ event, age: 0, play: true, sure: true });
             }
@@ -76,12 +82,14 @@ export class Practice implements Session {
         this.match.events.length = this.shown.length = 0;
         this.rest = Rest.START;
         this.drilled = false;
+        this.mishap = -1;
         this.view.reset();
     }
 
     /** 開始第幾項練習，順序和 DRILLS 相同。 */
     exercise(n: number) {
         this.drilled = true;
+        this.mishap = JOBS[n - 5] === Job.ROPE ? 0 : -1;
         const at = (s: number, d = 0) => ({ s, d });
         if (n === 0) this.drill([at(FLAT), at(FLAT + 3.8)], FLAT - 12);
         else if (n === 1) this.drill([at(FLAT), at(FLAT + 11.4)], FLAT - 12);
@@ -96,6 +104,21 @@ export class Practice implements Session {
         });
         else if (n - 5 < JOBS.length) this.approach(ROUTE.tasks.find((t) => t.job === JOBS[n - 5])!.from - BEFORE);
         else this.approach(ROUTE.falls[0].s0 - ROUTE.falls[0].gather - BEFORE);
+    }
+
+    /** 安全繩練習：和玩家相鄰的隊友走到吊橋上，就被撞出去，讓玩家練習怎麼頂住。 */
+    private knock() {
+        const { match } = this, { tie, carts, spots, work, course, roster } = match;
+        this.mishap = Math.max(0, this.mishap - DT);
+        if (this.mishap > 0 || !work.tied || spots[0].s < work.task!.start + PASSED || roster.some((k) => carts[k].role !== Role.DRIVE)) return;
+        const bridge = (s: number) => course.top(s, NARROW) === null && course.top(s, -NARROW) === null, n = tie.line.indexOf(0), j = tie.line[n + 1] ?? tie.line[n - 1]; // 繩子上在玩家後面的那一位，扯得比較明顯；後面沒有人才撞前面的
+        if (!carts[j].grounded || !bridge(spots[j].s) || !bridge(spots[j].s + 4) || Math.abs(spots[j].s - spots[0].s) > CLOSE) return;
+        const c = carts[j], { s, d, rx, rz } = spots[j], near = d < 0 ? -1 : 1, side = [near, -near].find((to) => roster.every((k) => k === j || Math.abs(spots[k].s - s) > CLEAR || (spots[k].d - d) * to < 0)); // 往比較近的那一側撞；那邊有人擋著就換另一側
+        if (side === undefined) return;
+        c.vx += rx * side * SHOVE;
+        c.vz += rz * side * SHOVE;
+        match.fx(Fx.BONK, j, -1, 0, SHOVE, c.x - rx * side, c.y + 0.8, c.z - rz * side, 0.7);
+        this.mishap = AGAIN;
     }
 
     /** 擺好練習的場面：list 是前幾位的位置，其他人排在 parked 後面停著。mess 可以再改車的狀態。 */

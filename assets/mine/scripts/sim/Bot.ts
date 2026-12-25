@@ -15,6 +15,8 @@ const BEFORE = 40, AFTER = 80;
 const AHEAD = 18;
 /** 每個電腦駕駛一步最多幫忙畫幾排路況 */
 const SURVEY = 12;
+/** 串著安全繩過窄橋時，讓路和超過去的人各往旁邊靠幾公尺 */
+const LANE = 1.6;
 
 /** 把一個礦區的路畫成格子，記下每一格離邊緣或障礙多遠。每種路況（開了幾道橋、升了哪些護欄）各一份，大家共用。 */
 class Guide {
@@ -206,8 +208,8 @@ export class Bot {
             return out;
         }
         if (me.role === Role.HANG || me.role === Role.FLY) return out;
-        const target = crew.pulling(this.me);
-        if (target >= 0) { out.brake = true; return out; } // 拉人時踩住煞車
+        if (crew.holding(this.me) >= 0) { out.brake = true; return out; } // 拉人時踩住煞車
+        if (work.tied && match.roster.some((j) => match.carts[j].role === Role.HANG)) { this.push(match, 0, 0, out); return out; } // 繩子上有人掉下去：先停下來，前後順序才不會亂
         if (this.back > 0) {
             out.y = -1;
             out.x = Math.sin(this.clock * 5 + this.me) > 0 ? 0.6 : -0.6;
@@ -317,15 +319,16 @@ export class Bot {
             return;
         }
         const steady = limit;
-        if (!sprint) for (const j of roster) { // 前面有車就閃開或跟著，不要追撞
+        if (work.tied) { [d, limit] = this.convoy(match, guide, d, limit); waiting ||= limit < 2; }
+        if (!sprint) for (const j of roster) { // 前面有車就閃開或跟著，不要追撞；串著繩子時不超車，跟近一點
             const q = carts[j], ds = spots[j].s - at.s, dd = spots[j].d - d;
             if (j === this.me || match.mate(this.me) === j || q.role !== Role.DRIVE && q.role !== Role.FOOT || ds < 0.5 || ds > 9 || Math.abs(dd) > 2.7) continue;
             const aside = d + (dd > 0 || dd === 0 && this.me > j ? -3 : 3);
-            if (guide.clear[guide.cell(at.s + ds, aside)] > 1 && guide.clear[guide.cell(at.s + 2, aside)] > 1) d = aside;
-            else { limit = Math.min(limit, Math.max(1, q.speed + (ds - 5) * 0.8)); waiting ||= q.speed < 1; }
+            if (!work.tied && guide.clear[guide.cell(at.s + ds, aside)] > 1 && guide.clear[guide.cell(at.s + 2, aside)] > 1) d = aside;
+            else { limit = Math.min(limit, Math.max(1, q.speed + (ds - (work.tied ? 3.4 : 5)) * 0.8)); waiting ||= q.speed < 1; }
         }
         const calm = guide.clear[guide.cell(at.s, at.d)] > 3 && !guide.loose[row] && !slick && !jump(36) && !match.zone(at.s).blasts.length, { hard, soft } = this.threats(match);
-        if (work.tied ? lead > 5 : calm && lead > 20) { limit = Math.min(limit, work.tied ? 3 : lead > 34 ? 0 : 5); waiting = true; } // 在寬的地方等落後的人；串著繩子時走慢一點
+        if (!work.tied && calm && lead > 20) { limit = Math.min(limit, lead > 34 ? 0 : 5); waiting = true; } // 在寬的地方等落後的人
         if (this.detour(match, guide, line, out)) waiting = false;
         else if (!leap && hard.length + soft.length) waiting = this.weave(match, guide, line, Math.max(steady, waiting ? 0 : 2), slick, { hard, soft }, out) || waiting;
         else p(d, Math.max(limit, waiting ? 0 : 2));
@@ -334,6 +337,20 @@ export class Bot {
         this.jam = !waiting && Math.abs(at.s - this.lastAt) < 0.004 ? this.jam + dt : 0;
         this.lastAt = at.s;
         if (this.jam > 1.6) { this.jam = 0; this.back = 0.8; }
+    }
+
+    /**
+     * 串著共用安全繩：照繩子的順序排成一列過橋。並排時讓前面那一位先走；後面那一位離太遠就配合他的速度，繩子快拉直就停下來等。
+     * 有人掉下去再救上來，順序可能會亂：該在後面的人靠右慢下來，該在前面的人從左邊過去。回傳該往右幾公尺、開多快。
+     */
+    private convoy({ tie, carts, spots }: Match, guide: Guide, d: number, limit: number): [number, number] {
+        const { line } = tie, at = spots[this.me], k = line.indexOf(this.me), front = line[k - 1], back = line[k + 1], ahead = front === undefined ? 9 : spots[front].s - at.s, gap = back === undefined ? 0 : at.s - spots[back].s;
+        const fits = (to: number) => [0, 3, 6].every((far) => guide.clear[guide.cell(at.s + far, to)] > 0), near = (j: number, from: number, to: number) => carts[j].role === Role.DRIVE && spots[j].s - at.s > from && spots[j].s - at.s < to;
+        if (Math.abs(ahead) < 3 && Math.abs(spots[front].d - at.d) > 1.6) limit = Math.min(limit, Math.max(1, carts[front].speed + (ahead - 3.4) * 0.8));
+        if (gap > 4) limit = Math.min(limit, Math.max(0, (8.6 - gap) * 1.6, carts[back].speed + (8 - gap) * 1.6));
+        if (line.slice(0, k).some((j) => near(j, -14, -1.5)) && fits(d + LANE)) return [d + LANE, Math.min(limit, 1.2)];
+        if (line.slice(k + 1).some((j) => near(j, -1.5, 12)) && fits(d - LANE)) return [d - LANE, Math.min(limit, 5)];
+        return [d, limit];
     }
 
     /** 前面會發作的危險：在里程 s、往右 d、過 t 秒之後會不會被打到。減速滾輪只是慢，另外算。 */
