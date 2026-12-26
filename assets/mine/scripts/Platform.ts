@@ -178,6 +178,14 @@ export const platform = {
         if (sys.isBrowser) addEventListener('pagehide', work);
     },
 
+    /** 玩家每次按鍵、點或碰到畫面時呼叫，回傳取消的方法；瀏覽器這時才准網頁出聲。點在按鈕上時引擎不會通知別人，所以直接聽瀏覽器的。 */
+    onGesture(work: () => void) {
+        if (!sys.isBrowser) return () => {};
+        const types = ['pointerdown', 'pointerup', 'touchend', 'keydown'];
+        for (const type of types) addEventListener(type, work, true);
+        return () => { for (const type of types) removeEventListener(type, work, true); };
+    },
+
     /** 網路恢復時呼叫。 */
     onOnline(work: () => void) {
         if (sys.isBrowser) addEventListener('online', work);

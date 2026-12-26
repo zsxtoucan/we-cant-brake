@@ -15,6 +15,7 @@ import { Practice } from './net/Practice';
 import type { Session, Shown } from './net/Session';
 import { RescueVisual } from './RescueVisual';
 import { RoadView } from './RoadView';
+import { RopeSound } from './RopeSound';
 import { Scenery } from './Scenery';
 import { clamp, Drive, IDLE, Role } from './sim/Cart';
 import { Fx, GameEvent } from './sim/Events';
@@ -22,6 +23,7 @@ import { Pull } from './sim/Grapple';
 import { Match, SEATS } from './sim/Match';
 import { TUNE } from './sim/Tuning';
 import { Dive } from './sim/Well';
+import { Speaker } from './Speaker';
 import { SplitView } from './SplitView';
 const { ccclass, property } = _decorator;
 
@@ -115,6 +117,10 @@ export class DuoMatch extends Component {
     private readonly focus = new Vec3();
     /** 每台車顯示的大小；擋住鏡頭時縮到看不見 */
     private readonly sizes = Array.from({ length: SEATS }, () => 1);
+    /** 聲音的出口，和連接繩的聲音 */
+    private readonly speaker = new Speaker();
+    private readonly ropes = new RopeSound(this.speaker);
+    private readonly unlisten = platform.onGesture(() => this.speaker.wake());
 
     get online() {
         return this.me >= 0;
@@ -142,7 +148,8 @@ export class DuoMatch extends Component {
     }
 
     onDestroy() {
-        this.gongAudio?.close().catch(() => {});
+        this.unlisten();
+        this.speaker.close();
         setGround(null);
     }
 
@@ -152,9 +159,6 @@ export class DuoMatch extends Component {
     }
 
     onEnable() {
-        input.on(Input.EventType.KEY_DOWN, this.wakeGong, this);
-        input.on(Input.EventType.MOUSE_DOWN, this.wakeGong, this);
-        input.on(Input.EventType.TOUCH_END, this.wakeGong, this);
         input.on(Input.EventType.KEY_DOWN, this.down, this);
         input.on(Input.EventType.KEY_UP, this.up, this);
         input.on(Input.EventType.MOUSE_DOWN, this.click, this);
@@ -163,9 +167,6 @@ export class DuoMatch extends Component {
     }
 
     onDisable() {
-        input.off(Input.EventType.KEY_DOWN, this.wakeGong, this);
-        input.off(Input.EventType.MOUSE_DOWN, this.wakeGong, this);
-        input.off(Input.EventType.TOUCH_END, this.wakeGong, this);
         input.off(Input.EventType.KEY_DOWN, this.down, this);
         input.off(Input.EventType.KEY_UP, this.up, this);
         input.off(Input.EventType.MOUSE_DOWN, this.click, this);
@@ -323,6 +324,7 @@ export class DuoMatch extends Component {
         this.couple();
         this.rub(dt);
         this.reel();
+        this.ropes.present(this, dt);
         this.frame();
         if (!lineup) this.unblock(dt);
         this.road.present(viewers, this.focus.set(main.x, main.y, main.z), view.late, dt);
@@ -342,20 +344,11 @@ export class DuoMatch extends Component {
 
     // ---------- 演出 ----------
 
-    /** Web 版在第一次輸入時啟用音效。左右鑼大小不同，金屬泛音分別衰減。 */
-    private gongAudio: AudioContext | null = null;
-    private wakeGong() {
-        if (!this.bound?.gongs.length || typeof AudioContext === 'undefined' || this.gongAudio?.state === 'running') return;
-        try {
-            const audio = this.gongAudio ??= new AudioContext();
-            if (audio.state === 'suspended') audio.resume().catch(() => {});
-        } catch { /* 瀏覽器不提供音效時，仍有鑼面和光帶提示。 */ }
-    }
-
+    /** 敲鑼：左右鑼大小不同，金屬泛音分別衰減。 */
     private ring(dir: number) {
-        const audio = this.gongAudio;
-        if (!audio || audio.state !== 'running') return;
-        const t = audio.currentTime, base = dir < 0 ? 208 : 277;
+        const audio = this.speaker.live;
+        if (!audio) return;
+        const t = audio.currentTime, base = dir < 0 ? 208 : 277, { input: out } = this.speaker.spot(Math.SQRT2, 0); // 放在正中間時，左右耳各分到 0.7 倍
         for (const [ratio, gain, length] of [[1, 0.09, 1.2], [1.52, 0.06, 0.8], [2.36, 0.055, 0.56], [4.14, 0.04, 0.25], [7.73, 0.02, 0.09]]) {
             const wave = audio.createOscillator(), level = audio.createGain();
             wave.frequency.setValueAtTime(base * ratio * 1.08, t);
@@ -363,7 +356,7 @@ export class DuoMatch extends Component {
             level.gain.setValueAtTime(0, t);
             level.gain.linearRampToValueAtTime(gain, t + 0.004);
             level.gain.exponentialRampToValueAtTime(0.0001, t + length);
-            wave.connect(level).connect(audio.destination);
+            wave.connect(level).connect(out);
             wave.start(t);
             wave.stop(t + length);
         }
@@ -371,7 +364,10 @@ export class DuoMatch extends Component {
 
     private show({ event, age, play, sure }: Shown) {
         if (age > STALE) return;
-        if (play) this.perform(event, age);
+        if (play) {
+            this.perform(event, age);
+            this.ropes.play(this, event);
+        }
         if (sure && event.type === Fx.GONG) for (const dir of event.p ? [event.p] : [-1, 1]) this.ring(dir); // 門打開時兩面一起響
         if (sure) narrate(this, event);
     }
