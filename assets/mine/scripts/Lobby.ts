@@ -1,6 +1,7 @@
 import { _decorator, Color, Component, EditBox, EventKeyboard, Game, game, Graphics, input, Input, instantiate, KeyCode, Label, Node, UITransform } from 'cc';
 import { DuoHud } from './DuoHud';
 import { DuoMatch } from './DuoMatch';
+import { MineMusic } from './MineMusic';
 import { WaitingRoom } from './WaitingRoom';
 import { km, stars } from './Guide';
 import { CORAL, CREAM, MINT, ORANGE, paintButton, paintCard, paintField, PLUM, setText } from './HudPaint';
@@ -251,6 +252,8 @@ export class Lobby extends Component {
     private buttons: Button[] = [];
     /** 聲音的開關，照著全螢幕按鈕做：首頁一個、選單一個 */
     private hushes: Label[] = [];
+    private readonly music = new MineMusic();
+    private tunes: Label[] = [];
 
     start() {
         const { link } = this, seat = platform.lastSeat();
@@ -305,16 +308,23 @@ export class Lobby extends Component {
         const always = () => true, full = () => { platform.fill(!platform.filled); }, retry = () => { this.show(false); this.match.press({ retry: true }); };
         add(this.expand, Page.HOME, () => PLUM, full, always);
         add(this.outside, Page.HOME, () => PLUM, () => platform.goHub(), always);
-        this.hushes = [this.expand, this.wide].map((like, i) => {
+        const audioButtons = (name: string, off: () => boolean, act: () => void) => [this.expand, this.wide].map((like, i) => {
             const label = instantiate(like.node).getComponent(Label)!;
             label.node.setParent(like.node.parent);
-            label.node.name = 'Sound';
-            add(label, i ? Page.MENU : Page.HOME, () => (platform.muted ? CORAL : PLUM), () => { this.match.speaker.muted = platform.muted = !platform.muted; }, always);
+            label.node.name = name;
+            add(label, i ? Page.MENU : Page.HOME, () => (off() ? CORAL : PLUM), act, always);
             return label;
         });
-        [this.again, this.hushes[1], this.wide].forEach(({ node }, i) => { // 選單第一排三個
-            node.setPosition((i - 1) * 219, node.position.y);
-            node.getComponent(UITransform)!.setContentSize(202, 54);
+        this.hushes = audioButtons('Sound', () => this.match.speaker.muted, () => {
+            this.match.speaker.muted = platform.muted = !this.match.speaker.muted;
+        });
+        this.tunes = audioButtons('Music', () => this.music.off, () => this.music.cycle());
+        for (const label of [this.expand, this.hushes[0], this.tunes[0]]) {
+            label.node.getComponent(UITransform)!.setContentSize(124, 46);
+        }
+        [this.again, this.hushes[1], this.tunes[1], this.wide].forEach(({ node }, i) => {
+            node.setPosition([-228, -54, 98, 250][i], node.position.y);
+            node.getComponent(UITransform)!.setContentSize(i ? 140 : 184, 54);
         });
         add(this.menu, Page.PLAY, () => PLUM, () => this.show(true), always);
         add(this.agree, Page.PLAY, () => MINT, retry, always);
@@ -344,6 +354,7 @@ export class Lobby extends Component {
     }
 
     onDisable() {
+        this.music.stop();
         input.off(Input.EventType.KEY_DOWN, this.down, this);
         for (const type of ACTS) input.off(type, this.here, this);
         game.off(Game.EVENT_HIDE, this.hide, this);
@@ -355,10 +366,12 @@ export class Lobby extends Component {
     }
 
     private hide() {
+        this.music.hide(true);
         this.link.away(true);
     }
 
     private wake() {
+        this.music.hide(false);
         this.link.away(false);
     }
 
@@ -555,6 +568,9 @@ export class Lobby extends Component {
         this.link.tend(dt);
         this.follow();
         const { paint: g, page, link, hover } = this, { info } = link, t = this.getComponent(UITransform)!, chase = this.match.stage.chases[0];
+        const won = page === Page.DIALOG && (!!this.done || info?.phase === Phase.FINISHED && !link.retrying);
+        const driving = page === Page.PLAY || page === Page.MENU || (page === Page.DIALOG && !won && this.match.online);
+        this.music.present(this.match.speaker, driving ? this.match.rules : null, won, driving && page !== Page.PLAY);
         g.clear();
         if (page === Page.PLAY) this.play(t.width, t.height);
         else if (page === Page.ROOM) this.waitingRoom!.paint(g, t);
@@ -564,8 +580,10 @@ export class Lobby extends Component {
             const box = platform.touch ? [this.nameBox, this.codeBox].find((b) => b.isFocused()) : null, lift = box ? Math.max(0, t.height * 0.3 - box.node.position.y) : 0;
             if (!hover) for (const node of [this.pages[page], g.node]) node.setPosition(0, lift);
             this.expand.node.active = platform.canFill;
-            this.expand.node.setPosition(t.width / 2 - 104, t.height / 2 - 42);
-            this.hushes[0].node.setPosition(t.width / 2 - (platform.canFill ? 288 : 104), t.height / 2 - 42);
+            const right = t.width / 2 - 82, top = t.height / 2 - 42, sound = right - (platform.canFill ? 136 : 0);
+            this.expand.node.setPosition(right, top);
+            this.hushes[0].node.setPosition(sound, top);
+            this.tunes[0].node.setPosition(sound - 136, top);
             this.outside.node.active = platform.hosted;
             this.outside.node.setPosition(104 - t.width / 2, t.height / 2 - 42);
             setText(this.keys, platform.touch ? '左邊拖曳 開車　右邊滑動 轉鏡頭　右下角 煞車、超載、丟鉤子、敲頭與拉緊' : `WASD 駕駛　Shift 煞車　${platform.turboName} 超載　空白鍵 救人／上車／拉緊　滑鼠左右鍵 按住丟鉤子　滑鼠 轉鏡頭　Esc 放開滑鼠`);
@@ -581,7 +599,8 @@ export class Lobby extends Component {
             setText(this.bind, this.denied > 0 ? '這個鍵有別的用途' : this.binding ? '按下想用的鍵……' : `超載鍵　${platform.turboName}（按這裡更換）`);
         }
         for (const label of [this.expand, this.wide]) setText(label, platform.filled ? '離開全螢幕' : '全螢幕');
-        for (const label of this.hushes) setText(label, platform.muted ? '聲音：關' : '聲音：開');
+        for (const label of this.hushes) setText(label, this.match.speaker.muted ? '聲音：關' : '聲音：開');
+        for (const label of this.tunes) setText(label, this.music.label);
         if (page === Page.HOME) for (const box of [this.nameBox, this.codeBox]) paintField(g, box.node, box.isFocused());
         if (page === Page.SOLO) this.plan();
         if (page === Page.DIALOG) this.talk(info);

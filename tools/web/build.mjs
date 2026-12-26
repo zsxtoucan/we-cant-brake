@@ -33,6 +33,8 @@ if (run.status !== SUCCESS || !existsSync(join(built, 'index.html'))) {
 const out = join(project, 'build', 'web-desktop');
 rmSync(out, { recursive: true, force: true });
 cpSync(built, out, { recursive: true });
+// 和 index.html 一起上傳。曲目由 Web Audio 按場景載入。
+cpSync(join(project, 'music'), join(out, 'music'), { recursive: true });
 
 const files = readdirSync(out, { recursive: true }).map((f) => join(out, f)).filter((f) => statSync(f).isFile());
 console.log(`完成：${out}\n${files.length} 個檔案，${(files.reduce((n, f) => n + statSync(f).size, 0) / 1048576).toFixed(1)} MB，花了 ${Math.round((Date.now() - began) / 1000)} 秒\n開啟：node tools/web/serve.mjs --open`);

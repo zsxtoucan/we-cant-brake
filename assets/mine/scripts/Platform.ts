@@ -103,6 +103,19 @@ export const platform = {
     get muted() { return !!device(MUTE); },
     set muted(on: boolean) { device(MUTE, on ? '1' : null); },
 
+    /** 配樂 0 關、1 小、2 中、3 大，保留上次的選擇。 */
+    get music() {
+        const saved = device('no-brakes.music');
+        return /^[0-3]$/.test(saved) ? Number(saved) : 2;
+    },
+    set music(level: number) { device('no-brakes.music', String(level)); },
+
+    /** 網頁版和水豚大廳都用遊戲自己的相對網址。Creator 預覽改從本機房間伺服器讀。 */
+    musicUrl(cue: string) {
+        const path = 'music/' + cue + '.mp3';
+        return sys.isBrowser && location.port === PREVIEW_PORT ? LOCAL_SERVER + '/' + path : path;
+    },
+
     /** 冒險走到哪裡，下次可以接著玩；內容由 Lobby 決定。 */
     get trip() { return device(TRIP); },
     set trip(value: string) { device(TRIP, value); },

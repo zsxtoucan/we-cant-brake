@@ -6,9 +6,10 @@ import { gzipSync } from 'node:zlib';
 const TYPES = {
     '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.txt': 'text/plain; charset=utf-8',
     '.wasm': 'application/wasm', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.ico': 'image/x-icon', '.svg': 'image/svg+xml',
+    '.mp3': 'audio/mpeg',
 };
-/** 圖片本來就壓過，其他的先壓縮再傳，和一般網站空間一樣 */
-const PLAIN = new Set(['.png', '.jpg', '.webp']);
+/** 圖片和配樂本來就壓過，其他的先壓縮再傳 */
+const PLAIN = new Set(['.png', '.jpg', '.webp', '.mp3']);
 /** 檔名帶雜湊（application.412f5.js、_virtual_cc-5FQKzuKR.js）：內容一變檔名就變，可以一直沿用 */
 const HASHED = /\.[0-9a-f]{5}\.\w+$|[\\/]cocos-js[\\/].+-[\w-]{8}\.\w+$/;
 
@@ -30,6 +31,11 @@ export function site(folder) {
             const path = normalize(decodeURIComponent(new URL(req.url, 'http://localhost').pathname)), file = join(root, path.endsWith(sep) ? join(path, 'index.html') : path);
             if (file !== root && !file.startsWith(root + sep)) { res.writeHead(403).end(); return; }
             const { body, packed, tag, type } = await load(file);
+            // 只供這台電腦的 Creator 預覽頁載入音樂。
+            if (type === 'audio/mpeg' && ['http://localhost:7456', 'http://127.0.0.1:7456'].includes(req.headers.origin)) {
+                res.setHeader('Access-Control-Allow-Origin', req.headers.origin);
+                res.setHeader('Vary', 'Origin');
+            }
             // 其他檔案每次都要重新確認，更新後才不會看到舊版；沒變就回 304，不重傳內容
             const fresh = { ETag: tag, 'Cache-Control': HASHED.test(file) ? 'public, max-age=31536000, immutable' : 'no-cache' };
             if (req.headers['if-none-match'] === tag) { res.writeHead(304, fresh).end(); return; }
