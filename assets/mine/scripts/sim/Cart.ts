@@ -76,6 +76,8 @@ export class Cart {
     wheel = false;
     helm = 0;
     spin = 0;
+    /** 這一步是兩台合車一起開 */
+    twin = false;
     /** 空白鍵按著；丟繩子的鍵按著 */
     grip = false;
     wantPull = false;
@@ -283,7 +285,7 @@ export class Cart {
             aim = Math.abs(off) < 1 ? off * TUNE.guideWide * TUNE.guide * (1 - off * off) : 0;
         }
         if (!this.grounded) aim *= TUNE.airControl;
-        this.spin += (aim - this.spin) * (1 - Math.exp(-14 * dt));
+        this.spin += (aim - this.spin) * (1 - Math.exp(-TUNE.wheelQuick * dt));
         this.heading += this.spin * dt;
         this.wishX = Math.sin(this.heading) * this.stickY;
         this.wishZ = -Math.cos(this.heading) * this.stickY;
@@ -333,8 +335,8 @@ export class Cart {
         if (this.kick > 0) { this.settle(0, dt); return; }
         const grip = this.grounded ? 1 : TUNE.airControl, extra = boost - 1 + this.draft * TUNE.draftBoost + (this.surge > 0 ? TUNE.surgeBoost : this.turbo ? TUNE.turboBoost : 0);
         const top = this.wheel && this.stickY < 0 ? TUNE.backSpeed : Math.min(TUNE.powerLimit, TUNE.maxSpeed * (1 + extra) + Math.max(0, down) * TUNE.slopeSpeed), rolling = road.cruise && this.rest <= 0;
-        const most = grip * dt * TUNE.cornering * less(TUNE.iceGrip) * (this.turbo || this.surge > 0 ? TUNE.turboTurn : 1);
-        const to = this.wheel ? this.turnWheel(dt, TUNE.cornering * (this.turbo || this.surge > 0 ? TUNE.turboTurn : 1), road) : thrust < 0.05 ? null : Math.atan2(this.wishX, -this.wishZ);
+        const force = TUNE.cornering * (this.wheel || this.twin ? TUNE.wheelForce : 1) * (this.turbo || this.surge > 0 ? TUNE.turboTurn : 1), most = grip * dt * force * less(TUNE.iceGrip);
+        const to = this.wheel ? this.turnWheel(dt, force * TUNE.wheelLead, road) : thrust < 0.05 ? null : Math.atan2(this.wishX, -this.wishZ);
         const free = TUNE.coastDeceleration + (TUNE.overDeceleration - TUNE.coastDeceleration) * clamp((speed - top) / 1.5, 0, 1);
         let coast = down <= 0 ? free : Math.max(0.4, free - down * TUNE.slopeRoll) + Math.max(0, speed - TUNE.maxSpeed) * TUNE.airDrag; // 下坡放開也會越滑越快
         if (rolling) coast = Math.min(coast, TUNE.cruiseEase);
@@ -351,10 +353,11 @@ export class Cart {
         const nx = this.wishX / thrust, nz = this.wishZ / thrust, along = this.vx * nx + this.vz * nz;
         const gas = TUNE.lastGas + (1 - TUNE.lastGas) * (1 - clamp((along / top - TUNE.quick) / (1 - TUNE.quick), 0, 1)) ** 2; // 看的是往想去的方向有多快，所以高速時轉向還是一樣有力
         const ahead = this.grounded && !road.safe ? Math.max(0, nx * road.fx + nz * road.fz) : 0, dash = TUNE.dash * ahead ** 2 * clamp((1 - speed / top) / (1 - TUNE.quick), 0, 1); // 順著路往前踩才有，看的是實際車速，左右亂切不會一直觸發
-        const push = grip * dt * (along < 0 ? TUNE.reverseAcceleration : TUNE.acceleration * gas + dash) * thrust * boost * less(TUNE.iceGas), slip = 1 - Math.exp(-grip * dt * (this.wheel ? TUNE.wheelGrip : TUNE.sideGrip) * hold);
+        const push = grip * dt * (along < 0 ? TUNE.reverseAcceleration : TUNE.acceleration * gas + dash) * thrust * boost * less(TUNE.iceGas), slip = 1 - Math.exp(-grip * dt * (this.wheel || this.twin ? TUNE.wheelGrip : TUNE.sideGrip) * hold);
         let x = nx * push - (this.vx - along * nx) * slip, z = nz * push - (this.vz - along * nz) * slip, turn = 0;
+        const keep = (this.wheel || this.twin) && this.bounced <= 0 && along > speed * 0.6; // 踩著油門打方向不掉速，只有煞車才會慢；被撞歪了才照樣磨掉
         if (speed > 0.5) { // 換成車子自己的前後與左右：側向力有上限，前後最多磨掉 scrub 這麼多，越快越有慣性
-            const fx = this.vx / speed, fz = this.vz / speed, on = Math.max(x * fx + z * fz, -Math.min(most, this.scrub(along / speed) * dt));
+            const fx = this.vx / speed, fz = this.vz / speed, on = Math.max(x * fx + z * fz, keep ? 0 : -Math.min(most, this.scrub(along / speed) * dt));
             turn = clamp(z * fx - x * fz, -most, most);
             x = fx * on - fz * turn;
             z = fz * on + fx * turn;

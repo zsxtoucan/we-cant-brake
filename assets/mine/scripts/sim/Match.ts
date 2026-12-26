@@ -855,6 +855,7 @@ export class Match {
         a.wishX = (wishX + b.wishX) * 0.55 / l;
         a.wishZ = (wishZ + b.wishZ) * 0.55 / l;
         a.wheel = false;
+        a.twin = true;
         a.braced ||= b.braced;
         a.draft = Math.max(a.draft, b.draft);
         this.ignite(a, a.wantTurbo || b.wantTurbo);
@@ -864,6 +865,7 @@ export class Match {
         a.wishZ = wishZ;
         a.wantBrake = wantBrake;
         a.wheel = wheel;
+        a.twin = false;
         a.stickX = stickX;
         a.grounded = grounded;
         b.flip = a.flip;
@@ -879,7 +881,7 @@ export class Match {
         const { vx, vz } = a;
         if (bond.speed > 1 && a.flip === 0) {
             const turn = wrap(this.face(road, vx, vz) - bond.yaw);
-            bond.yaw = wrap(bond.yaw + clamp(turn * (1 - Math.exp(-5 * dt)), -2.6 * dt, 2.6 * dt));
+            bond.yaw = wrap(bond.yaw + clamp(turn * (1 - Math.exp(-TUNE.twinYaw * dt)), -2.6 * dt, 2.6 * dt));
             rx = Math.cos(bond.yaw);
             rz = Math.sin(bond.yaw);
         }

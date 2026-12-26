@@ -231,11 +231,19 @@ const CASES: Record<string, () => string | void> = {
         nose.heading += 40 * deg;
         skew.run(0.5, () => ({ ...wheel, y: 1 }));
         check('車頭斜著就往斜的方向開', Math.abs(Math.atan2(nose.vx, -nose.vz) - nose.heading) < 0.02 && faces(skew) > 36);
-        // 左右是方向盤：打著就一直轉，高速只掉一點速度；放開油門打方向不會加速
+        // 左右是方向盤：打著就一直轉，踩著油門就不掉速；放開油門打方向不會加速
         const turn = lone(), c = turn.speed(0, TUNE.maxSpeed).match.carts[0], first = faces(turn);
         turn.run(0.5, () => ({ ...wheel, x: 1, y: 1 }));
         const half = faces(turn), fast = c.speed;
-        check(`全速打方向半秒轉 ${(half - first).toFixed(0)} 度、剩 ${fast.toFixed(1)}`, half - first > 14 && half - first < 30 && fast > TUNE.maxSpeed * 0.94);
+        check(`全速打方向半秒轉 ${(half - first).toFixed(0)} 度、剩 ${fast.toFixed(1)}`, half - first > 22 && half - first < 38 && fast > TUNE.maxSpeed * 0.995);
+        turn.run(0.5, () => ({ ...wheel, x: -1, y: 1 }));
+        check(`馬上往回打也不掉速（剩 ${c.speed.toFixed(1)}）`, c.speed > TUNE.maxSpeed * 0.995);
+        const boost = lone().speed(0, TUNE.maxSpeed * 1.4), plain = lone().speed(0, TUNE.maxSpeed * 1.4), swing = boost.match.carts[0];
+        boost.run(0.6, (_, t) => ({ ...wheel, x: t < 0.3 ? 1 : -1, y: 1, turbo: true }));
+        plain.run(0.6, () => ({ ...wheel, y: 1, turbo: true }));
+        check(`超載時左右打（剩 ${swing.speed.toFixed(1)}）和直走（${plain.match.carts[0].speed.toFixed(1)}）一樣快`, swing.speed > plain.match.carts[0].speed - 0.3);
+        const free = [0, 1].map((x) => { const g = lone().speed(0, TUNE.maxSpeed); g.run(0.6, () => ({ ...wheel, x })); return g.match.carts[0].speed; });
+        check(`放開油門打方向（剩 ${free[1].toFixed(1)}）和直直滑行（${free[0].toFixed(1)}）一樣`, Math.abs(free[1] - free[0]) < 0.2);
         const slow = lone().run(1, () => ({ ...wheel, x: -1 }));
         check(`停著打方向，原地轉 ${faces(slow).toFixed(0)} 度`, slow.match.carts[0].speed < 0.3 && faces(slow) < -40);
         const roll = lone().speed(0, 10);
@@ -260,6 +268,8 @@ const CASES: Record<string, () => string | void> = {
         // 合車、坐在頭上也一樣；徒步才看鏡頭
         const duo = [0, 90 * deg].map((yaw) => { const g = new Stage(2).put([FLAT - 40, -1.2], [FLAT - 40, 1.2]).couple(0, 1); g.run(1, () => ({ ...wheel, y: 1, yaw })); return g.match.carts[0]; });
         check('合車時 W 也不看鏡頭', duo[0].x === duo[1].x && duo[0].z === duo[1].z && duo[0].speed > 8);
+        const twin = [0, 1].map((x) => { const g = new Stage(2).put([FLAT - 44, -1.2], [FLAT - 44, 1.2]).couple(0, 1).speed(0, TUNE.maxSpeed).speed(1, TUNE.maxSpeed); g.run(0.6, () => ({ ...wheel, y: 1, x })); return { g, v: g.match.carts[0].speed, to: faces(g) }; });
+        check(`合車一起打右（轉 ${twin[1].to.toFixed(0)} 度、剩 ${twin[1].v.toFixed(1)}）和直走（${twin[0].v.toFixed(1)}）一樣快`, twin.every(({ g }) => !!g.match.pair(0)) && twin[1].to > 8 && twin[1].v > twin[0].v - 0.2);
         // 傳到伺服器再讀出來一樣
         const sent = [{ ...IDLE, wheel: true, yaw: 6.28, x: 1, y: -1 }, { ...IDLE, yaw: 3.2 }, { ...IDLE, wheel: true, yaw: -0.4 }].map(snapDrive), got = unpackInputs(packInputs(1, 1, sent))!.list;
         check('傳送之後操作一樣', JSON.stringify(got) === JSON.stringify(sent.map(({ x, y, yaw, wheel, brake, punch, act, retry, hold, turbo, pull }) => ({ x, y, yaw, wheel, brake, punch, act, retry, hold, turbo, pull }))));
