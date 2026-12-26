@@ -15,6 +15,7 @@ import { OWN } from '../../assets/mine/scripts/sim/Rescue';
 import { ROUTE, ROUTES, TRIAL } from '../../assets/mine/scripts/sim/Route';
 import { DT, TUNE } from '../../assets/mine/scripts/sim/Tuning';
 import { Phase } from '../../assets/mine/scripts/sim/Work';
+import { packInputs, snapDrive, unpackInputs } from '../../assets/mine/scripts/net/Protocol';
 import { dice } from './world';
 
 // 2～6 人的規則測試，不經過網路：node build/rules.mjs [只跑名稱含這些字的，用逗號隔開；前面加 ! 是不跑]
@@ -219,6 +220,51 @@ const CASES: Record<string, () => string | void> = {
         }
         return `5 場都走完，共 ${minutes.toFixed(0)} 分鐘`;
     }])),
+
+    方向盤() {
+        const deg = Math.PI / 180, wheel = { wheel: true }, lone = (at = 0) => { const g = new Stage(1).put([FLAT - 40 + at, 0]); g.match.carts[0].heading = g.match.spots[0].yaw; return g; }, faces = (g: Stage) => (g.match.carts[0].heading - g.match.spots[0].yaw) / deg;
+        // 不管鏡頭看哪裡，W 都是往車頭方向，而且每一步都一樣
+        const [ahead, ...rest] = [() => 0, () => 90 * deg, () => 180 * deg, (t: number) => t * 9].map((yaw) => { const g = lone().run(2, (_, t) => ({ ...wheel, y: 1, yaw: yaw(t) })), c = g.match.carts[0]; return { x: c.x, z: c.z, far: g.match.spots[0].s - FLAT + 40, d: g.match.spots[0].d }; });
+        check('轉鏡頭不影響行駛', rest.every((r) => r.x === ahead.x && r.z === ahead.z));
+        check(`W 直走（${ahead.far.toFixed(0)} 公尺，偏 ${ahead.d.toFixed(2)}）`, ahead.far > 25 && Math.abs(ahead.d) < 0.1);
+        const skew = lone().run(0.02), nose = skew.match.carts[0];
+        nose.heading += 40 * deg;
+        skew.run(0.5, () => ({ ...wheel, y: 1 }));
+        check('車頭斜著就往斜的方向開', Math.abs(Math.atan2(nose.vx, -nose.vz) - nose.heading) < 0.02 && faces(skew) > 36);
+        // 左右是方向盤：打著就一直轉，高速只掉一點速度；放開油門打方向不會加速
+        const turn = lone(), c = turn.speed(0, TUNE.maxSpeed).match.carts[0], first = faces(turn);
+        turn.run(0.5, () => ({ ...wheel, x: 1, y: 1 }));
+        const half = faces(turn), fast = c.speed;
+        check(`全速打方向半秒轉 ${(half - first).toFixed(0)} 度、剩 ${fast.toFixed(1)}`, half - first > 14 && half - first < 30 && fast > TUNE.maxSpeed * 0.94);
+        const slow = lone().run(1, () => ({ ...wheel, x: -1 }));
+        check(`停著打方向，原地轉 ${faces(slow).toFixed(0)} 度`, slow.match.carts[0].speed < 0.3 && faces(slow) < -40);
+        const roll = lone().speed(0, 10);
+        roll.run(0.5, () => ({ ...wheel, x: 1 }));
+        check('滑行時打方向會轉、不會加速', faces(roll) > 20 && roll.match.carts[0].speed < 9);
+        // S 先煞停再倒車，倒車打右邊車尾往右；倒車有上限
+        const back = lone().speed(0, 10);
+        back.run(0.3, () => ({ ...wheel, y: -1 }));
+        check('S 先煞車', back.match.carts[0].braking);
+        back.run(3, () => ({ ...wheel, y: -1 }));
+        const { carts, spots } = back.match, away = () => -(carts[0].vx * spots[0].fx + carts[0].vz * spots[0].fz);
+        check(`再倒車（${away().toFixed(1)}）、車頭不轉過去`, away() > 5 && away() < TUNE.backSpeed + 0.1 && Math.abs(faces(back)) < 1);
+        back.run(0.4, () => ({ ...wheel, y: -1, x: 1 }));
+        check('倒車打右邊，車頭往左', faces(back) < -10);
+        // 沒打方向時車頭慢慢擺回路的方向，偏太多就不管
+        const near = lone(), wide = lone();
+        near.match.carts[0].heading += 10 * deg;
+        wide.match.carts[0].heading += 35 * deg;
+        near.run(1.5, () => ({ ...wheel, y: 1 }));
+        wide.run(0.6, () => ({ ...wheel, y: 1 }));
+        check(`輕微歪掉會擺正（剩 ${faces(near).toFixed(1)} 度），故意斜著開不會（${faces(wide).toFixed(0)} 度）`, faces(near) < 6 && faces(near) > 0 && faces(wide) > 32);
+        // 合車、坐在頭上也一樣；徒步才看鏡頭
+        const duo = [0, 90 * deg].map((yaw) => { const g = new Stage(2).put([FLAT - 40, -1.2], [FLAT - 40, 1.2]).couple(0, 1); g.run(1, () => ({ ...wheel, y: 1, yaw })); return g.match.carts[0]; });
+        check('合車時 W 也不看鏡頭', duo[0].x === duo[1].x && duo[0].z === duo[1].z && duo[0].speed > 8);
+        // 傳到伺服器再讀出來一樣
+        const sent = [{ ...IDLE, wheel: true, yaw: 6.28, x: 1, y: -1 }, { ...IDLE, yaw: 3.2 }, { ...IDLE, wheel: true, yaw: -0.4 }].map(snapDrive), got = unpackInputs(packInputs(1, 1, sent))!.list;
+        check('傳送之後操作一樣', JSON.stringify(got) === JSON.stringify(sent.map(({ x, y, yaw, wheel, brake, punch, act, retry, hold, turbo, pull }) => ({ x, y, yaw, wheel, brake, punch, act, retry, hold, turbo, pull }))));
+        return `全速半秒轉 ${(half - first).toFixed(0)} 度，剩 ${(fast * 3.6).toFixed(0)} km/h`;
+    },
 
     試玩路線亂開加上隨機進出() {
         const games = 24, took = range(games).map((k) => stress(500 + k + EXTRA, 2 + k % 5, 0, Infinity, 0.002, TRIAL)); // 平均八秒就有人離開或加入
@@ -909,24 +955,27 @@ const CASES: Record<string, () => string | void> = {
     },
 
     高速急轉又重煞才會翻() {
+        let wheel = false;
         const spin = (v: number, hands: (t: number) => Partial<Drive>) => {
             const g = new Stage(2), { match } = g;
             let most = 0;
             g.put([FLAT - 40, 0], [FLAT - 80, 0]).speed(0, v);
             const from = g.t;
-            g.run(1.2, (i, t) => { most = Math.max(most, match.carts[0].risk); return i ? {} : hands(t - from); });
+            g.run(1.2, (i, t) => { most = Math.max(most, match.carts[0].risk); return i ? {} : { wheel, ...hands(t - from) }; });
             return { flips: match.carts[0].flips, most };
         };
         const fast = TUNE.maxSpeed * 1.34, quick = TUNE.maxSpeed * 1.2; // 吸滿尾流、下坡
-        const turn = [1, -1].map((x) => spin(fast, () => ({ x, brake: true })));
-        check(`三件事一起就翻（${turn.map((q) => `${q.flips}/${q.most.toFixed(2)}`).join('、')}）`, turn.every((q) => q.flips === 1));
-        check('只急轉不翻', spin(fast, () => ({ x: 1 })).flips === 0);
-        check('平常的速度怎麼煞都不翻', spin(TUNE.maxSpeed, () => ({ x: 1, brake: true })).flips === 0);
-        for (const [what, after] of [['放開煞車', { x: 1 }], ['回正', { brake: true }]] as const) {
-            const { flips, most } = spin(fast, (t) => (t < 0.4 ? { x: 1, brake: true } : after));
-            check(`看到警告之後${what}就沒事`, flips === 0 && most > TUNE.flipWarn && most < TUNE.flipRisk);
+        for (wheel of [true, false]) {
+            const turn = [1, -1].map((x) => spin(fast, () => ({ x, brake: true })));
+            check(`三件事一起就翻（${turn.map((q) => `${q.flips}/${q.most.toFixed(2)}`).join('、')}）`, turn.every((q) => q.flips === 1));
+            check('只急轉不翻', spin(fast, () => ({ x: 1 })).flips === 0);
+            check('平常的速度怎麼煞都不翻', spin(TUNE.maxSpeed, () => ({ x: 1, brake: true })).flips === 0);
+            for (const [what, after] of [['放開煞車', { x: 1 }], ['回正', { brake: true }]] as const) {
+                const { flips, most } = spin(fast, (t) => (t < (wheel ? 0.5 : 0.4) ? { x: 1, brake: true } : after)); // 方向盤打下去，車子晚一點點才甩起來
+                check(`看到警告之後${what}就沒事`, flips === 0 && most > TUNE.flipWarn && most < TUNE.flipRisk);
+            }
+            check('亂轉鏡頭不翻', spin(quick, (t) => ({ y: 1, brake: true, yaw: Math.sin(t * 9) * 2.4 })).flips === 0 && spin(quick, (t) => ({ brake: true, yaw: t * 12 })).flips === 0);
         }
-        check('亂轉鏡頭不翻', spin(quick, (t) => ({ y: 1, brake: true, yaw: Math.sin(t * 9) * 2.4 })).flips === 0 && spin(quick, (t) => ({ brake: true, yaw: t * 12 })).flips === 0);
         check('冰上不翻', (() => {
             const g = new Stage(2), ice = ROUTE.slabs.find((q) => q.ice === 1 && q.s1 - q.s0 > 35)!;
             g.put([ice.s0 + 8, 0], [ice.s0 - 30, 0]).speed(0, TUNE.flipSpeed + 3.5);

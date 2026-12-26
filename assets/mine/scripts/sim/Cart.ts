@@ -14,6 +14,8 @@ export interface Drive {
     y: number;
     /** 鏡頭朝向（弧度，0 = -Z，順時針為正） */
     yaw: number;
+    /** 開車時前後以車頭為準、左右是方向盤，鏡頭只是看；沒有的話前後左右都以鏡頭為準（電腦隊友）。徒步時一律看鏡頭 */
+    wheel: boolean;
     brake: boolean;
     /** 這一步按下左右鍵：-1 左、1 右、0 沒有。開車時是丟連接繩，坐在頭上時是敲頭 */
     punch: number;
@@ -34,7 +36,7 @@ export interface Footing { down: number; boost: number; wind: number; ice: numbe
 const FLAT: Footing = { down: 0, boost: 1, wind: 0, ice: 0, hold: 1, safe: false, cruise: false, towed: false, fx: 0, fz: -1 };
 
 /** 什麼都沒按。 */
-export const IDLE: Readonly<Drive> = { x: 0, y: 0, yaw: 0, brake: false, punch: 0, pull: false, act: false, retry: false, hold: false, turbo: false };
+export const IDLE: Readonly<Drive> = { x: 0, y: 0, yaw: 0, wheel: false, brake: false, punch: 0, pull: false, act: false, retry: false, hold: false, turbo: false };
 
 export const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 export const clamp = (v: number, low: number, high: number) => Math.max(low, Math.min(high, v));
@@ -70,6 +72,10 @@ export class Cart {
     stickX = 0; stickY = 0;
     wishX = 0; wishZ = 0;
     wantBrake = false;
+    /** 這一步用方向盤開車、方向盤打多少（往右為正）；車頭每秒正在轉幾弧度 */
+    wheel = false;
+    helm = 0;
+    spin = 0;
     /** 空白鍵按著；丟繩子的鍵按著 */
     grip = false;
     wantPull = false;
@@ -138,9 +144,12 @@ export class Cart {
     flight = 0;
     farthest = 0;
 
-    /** 讀這一步的操作，換算成以鏡頭朝向為準的施力方向。 */
+    /** 讀這一步的操作，換算成施力方向：以鏡頭為準，用方向盤時以車頭為準。合車時兩個人的方向要相加，所以左右也算進去。 */
     take(d: Drive) {
-        const s = Math.sin(d.yaw), c = Math.cos(d.yaw), k = 1 / Math.max(1, Math.hypot(d.x, d.y));
+        const seated = d.wheel && (this.role === Role.DRIVE || this.role === Role.RIDE), yaw = seated ? this.heading : d.yaw, s = Math.sin(yaw), c = Math.cos(yaw);
+        this.wheel = seated && this.role === Role.DRIVE && !this.aimed;
+        this.helm = this.wheel ? d.x : 0;
+        const x = this.wheel ? 0 : d.x, k = 1 / Math.max(1, Math.hypot(x, d.y));
         this.look = d.yaw;
         this.stickX = d.x;
         this.stickY = d.y;
@@ -148,8 +157,8 @@ export class Cart {
         this.grip = d.hold;
         this.wantPull = d.pull;
         this.wantTurbo = d.turbo;
-        this.wishX = (s * d.y + c * d.x) * k;
-        this.wishZ = (s * d.x - c * d.y) * k;
+        this.wishX = (s * d.y + c * x) * k;
+        this.wishZ = (s * x - c * d.y) * k;
     }
 
     /** 往下量到的地面高度（沒有就 null），更新離地與車速。 */
@@ -182,7 +191,7 @@ export class Cart {
 
     still() {
         this.vx = this.vy = this.vz = 0;
-        this.speed = this.flip = this.hold = this.lean = this.risk = this.tip = this.kick = this.bounced = this.draft = this.heat = this.surge = this.stall = this.jam = 0;
+        this.speed = this.flip = this.hold = this.lean = this.risk = this.tip = this.kick = this.bounced = this.draft = this.heat = this.surge = this.stall = this.jam = this.spin = 0;
         this.rest = 0;
         this.turbo = false;
     }
@@ -263,11 +272,29 @@ export class Cart {
         this.tip = Math.max(wind, 1e-6);
     }
 
-    /** 煞車或熄火時轉向：只改方向，不改快慢。 */
-    private bend(rate: number, most: number, dt: number) {
+    /** 方向盤：車頭先轉過去，車子再跟上，所以快速左右切換會甩。越快轉得越慢；倒車時車尾往打的那邊去，停著只打方向就原地掉頭。沒打方向時，車頭慢慢擺回路的方向。 */
+    private turnWheel(dt: number, most: number, { fx, fz, safe }: Footing) {
+        const { speed, heading, helm } = this, ahead = this.vx * Math.sin(heading) - this.vz * Math.cos(heading), way = ahead < -0.5 || ahead < 0.5 && this.stickY < 0 ? -1 : 1;
+        const fast = Math.min(TUNE.wheelTurn * (this.stickY ? clamp(Math.abs(ahead) / TUNE.wheelEasy, TUNE.wheelStart, 1) : 1), most / Math.max(speed, 0.1)), slip = speed > 1 ? wrap(heading - Math.atan2(this.vx * way, -this.vz * way)) : 0;
+        let aim = helm * way * fast;
+        aim *= clamp(1 - Math.sign(aim) * slip / TUNE.wheelSlip, 0, 1);
+        if (Math.abs(helm) < 0.05 && way > 0 && ahead > 3 && !safe) {
+            const off = wrap(Math.atan2(fx, -fz) - heading) / TUNE.guideWide;
+            aim = Math.abs(off) < 1 ? off * TUNE.guideWide * TUNE.guide * (1 - off * off) : 0;
+        }
+        if (!this.grounded) aim *= TUNE.airControl;
+        this.spin += (aim - this.spin) * (1 - Math.exp(-14 * dt));
+        this.heading += this.spin * dt;
+        this.wishX = Math.sin(this.heading) * this.stickY;
+        this.wishZ = -Math.cos(this.heading) * this.stickY;
+        return way > 0 ? this.heading : this.heading + Math.PI;
+    }
+
+    /** 煞車或熄火時轉向 to（弧度）：只改方向，不改快慢。 */
+    private bend(rate: number, most: number, dt: number, to: number) {
         const { speed } = this;
         if (speed < 0.5) return 0;
-        const turn = wrap(Math.atan2(this.wishX, -this.wishZ) - Math.atan2(this.vx, -this.vz));
+        const turn = wrap(to - Math.atan2(this.vx, -this.vz));
         if (Math.abs(turn) > 2.2) return 0; // 往回拉不是要掉頭
         const a = clamp(turn * (1 - Math.exp(-rate * dt)), -most / speed, most / speed), sin = Math.sin(a), cos = Math.cos(a), { vx, vz } = this;
         this.vx = vx * cos - vz * sin;
@@ -305,8 +332,9 @@ export class Cart {
         else this.rest = Math.max(0, this.rest - dt);
         if (this.kick > 0) { this.settle(0, dt); return; }
         const grip = this.grounded ? 1 : TUNE.airControl, extra = boost - 1 + this.draft * TUNE.draftBoost + (this.surge > 0 ? TUNE.surgeBoost : this.turbo ? TUNE.turboBoost : 0);
-        const top = Math.min(TUNE.powerLimit, TUNE.maxSpeed * (1 + extra) + Math.max(0, down) * TUNE.slopeSpeed), rolling = road.cruise && this.rest <= 0;
+        const top = this.wheel && this.stickY < 0 ? TUNE.backSpeed : Math.min(TUNE.powerLimit, TUNE.maxSpeed * (1 + extra) + Math.max(0, down) * TUNE.slopeSpeed), rolling = road.cruise && this.rest <= 0;
         const most = grip * dt * TUNE.cornering * less(TUNE.iceGrip) * (this.turbo || this.surge > 0 ? TUNE.turboTurn : 1);
+        const to = this.wheel ? this.turnWheel(dt, TUNE.cornering * (this.turbo || this.surge > 0 ? TUNE.turboTurn : 1), road) : thrust < 0.05 ? null : Math.atan2(this.wishX, -this.wishZ);
         const free = TUNE.coastDeceleration + (TUNE.overDeceleration - TUNE.coastDeceleration) * clamp((speed - top) / 1.5, 0, 1);
         let coast = down <= 0 ? free : Math.max(0.4, free - down * TUNE.slopeRoll) + Math.max(0, speed - TUNE.maxSpeed) * TUNE.airDrag; // 下坡放開也會越滑越快
         if (rolling) coast = Math.min(coast, TUNE.cruiseEase);
@@ -316,14 +344,14 @@ export class Cart {
             const loss = this.braking ? (this.hold > TUNE.tapTime ? TUNE.slideBrake : TUNE.tapBrake) * less(TUNE.iceBrake) : coast * less(TUNE.iceCoast) * (dead ? 0.6 : 1); // 熄火：沒有動力，只能滑行
             this.slow(Math.min(loss * grip, Math.max(0, speed - least) / dt), dt);
             this.measure();
-            this.settle(thrust < 0.05 ? 0 : this.bend(TUNE.brakeTurn * grip, most, dt) / dt, dt);
+            this.settle(to === null ? 0 : this.bend((this.wheel ? TUNE.wheelGrip : TUNE.brakeTurn) * grip, most, dt, to) / dt, dt);
             if (rolling) this.carry(least, dt, road);
             return;
         }
         const nx = this.wishX / thrust, nz = this.wishZ / thrust, along = this.vx * nx + this.vz * nz;
         const gas = TUNE.lastGas + (1 - TUNE.lastGas) * (1 - clamp((along / top - TUNE.quick) / (1 - TUNE.quick), 0, 1)) ** 2; // 看的是往想去的方向有多快，所以高速時轉向還是一樣有力
         const ahead = this.grounded && !road.safe ? Math.max(0, nx * road.fx + nz * road.fz) : 0, dash = TUNE.dash * ahead ** 2 * clamp((1 - speed / top) / (1 - TUNE.quick), 0, 1); // 順著路往前踩才有，看的是實際車速，左右亂切不會一直觸發
-        const push = grip * dt * (along < 0 ? TUNE.reverseAcceleration : TUNE.acceleration * gas + dash) * thrust * boost * less(TUNE.iceGas), slip = 1 - Math.exp(-grip * dt * TUNE.sideGrip * hold);
+        const push = grip * dt * (along < 0 ? TUNE.reverseAcceleration : TUNE.acceleration * gas + dash) * thrust * boost * less(TUNE.iceGas), slip = 1 - Math.exp(-grip * dt * (this.wheel ? TUNE.wheelGrip : TUNE.sideGrip) * hold);
         let x = nx * push - (this.vx - along * nx) * slip, z = nz * push - (this.vz - along * nz) * slip, turn = 0;
         if (speed > 0.5) { // 換成車子自己的前後與左右：側向力有上限，前後最多磨掉 scrub 這麼多，越快越有慣性
             const fx = this.vx / speed, fz = this.vz / speed, on = Math.max(x * fx + z * fz, -Math.min(most, this.scrub(along / speed) * dt));
@@ -351,7 +379,7 @@ export class Cart {
         if (Math.abs(this.lean) < 1e-3) this.lean = 0;
     }
 
-    /** 車頭慢慢轉向：平常跟著速度，倒車時不轉過去；合車、掛著時轉向指定的方向。 */
+    /** 車頭慢慢轉向：平常跟著速度，倒車時不轉過去；合車、掛著時轉向指定的方向。用方向盤時車頭是自己打的，只有被撞開、滑行時才跟著速度。 */
     steer(dt: number) {
         if (this.aimed) {
             this.heading += wrap(this.aim - this.heading) * (1 - Math.exp(-14 * dt));
@@ -360,6 +388,7 @@ export class Cart {
         if (this.speed < 0.38 || this.flip > 0) return;
         let turn = wrap(Math.atan2(this.vx, -this.vz) - this.heading);
         if (Math.abs(turn) > 1.9 && this.role === Role.DRIVE) turn -= Math.sign(turn) * Math.PI;
-        this.heading += turn * (1 - Math.exp(-(this.bounced > 0 ? 4 : 12) * dt));
+        const free = !this.wheel ? 12 : Math.abs(this.helm) > 0.05 ? 0 : Math.abs(this.stickY) > 0.05 ? TUNE.wheelTrail : TUNE.wheelRoll;
+        this.heading += turn * (1 - Math.exp(-(this.bounced > 0 ? 4 : free) * dt));
     }
 }

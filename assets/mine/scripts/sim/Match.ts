@@ -845,7 +845,7 @@ export class Match {
         if (bond.tug >= limit) return true;
 
         // 合力：同向滿油門才有完整加速，只有一人踩就慢一半；任何一人煞車整台都煞
-        const { wishX, wishZ, wantBrake, grounded, stickX } = a, l = Math.max(1, Math.hypot(wishX + b.wishX, wishZ + b.wishZ) * 0.55);
+        const { wishX, wishZ, wantBrake, grounded, stickX, wheel } = a, l = Math.max(1, Math.hypot(wishX + b.wishX, wishZ + b.wishZ) * 0.55);
         a.vx = (a.vx + b.vx) / 2;
         a.vz = (a.vz + b.vz) / 2;
         a.measure();
@@ -854,6 +854,7 @@ export class Match {
         a.stickX = Math.abs(b.stickX) > Math.abs(stickX) ? b.stickX : stickX;
         a.wishX = (wishX + b.wishX) * 0.55 / l;
         a.wishZ = (wishZ + b.wishZ) * 0.55 / l;
+        a.wheel = false;
         a.braced ||= b.braced;
         a.draft = Math.max(a.draft, b.draft);
         this.ignite(a, a.wantTurbo || b.wantTurbo);
@@ -862,6 +863,7 @@ export class Match {
         a.wishX = wishX;
         a.wishZ = wishZ;
         a.wantBrake = wantBrake;
+        a.wheel = wheel;
         a.stickX = stickX;
         a.grounded = grounded;
         b.flip = a.flip;

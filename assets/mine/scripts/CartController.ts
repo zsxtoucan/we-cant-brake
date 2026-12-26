@@ -42,7 +42,7 @@ export interface BrakeRecord { from: number; to: number; distance: number; time:
  */
 @ccclass('CartController')
 export class CartController extends Component {
-    @property({ type: Node, tooltip: '方向以這個鏡頭的朝向為準' })
+    @property({ type: Node, tooltip: '看的方向；徒步與光影測試場的方向也以這個鏡頭為準，開車時 W 是車頭方向' })
     view: Node = null!;
     @property({ type: Seat, tooltip: '使用哪一組按鍵' })
     seat = Seat.SOLO;
@@ -100,7 +100,7 @@ export class CartController extends Component {
     /** 現在按著的駕駛鍵；yaw 是鏡頭朝向。 */
     read(): Drive {
         const bind = BINDS[this.seat], f = this.view.forward, turbo = this.seat === Seat.NONE || !this.managed ? [] : [this.seat === Seat.P2 ? KeyCode.SLASH : platform.turboKey]; // 光影測試場的 E 是轉鏡頭
-        return { ...IDLE, x: this.key(bind.right) - this.key(bind.left), y: this.key(bind.up) - this.key(bind.down), yaw: Math.atan2(f.x, -f.z), brake: !!this.key(bind.brake), hold: !!this.key(bind.hold), turbo: !!this.key(turbo) };
+        return { ...IDLE, x: this.key(bind.right) - this.key(bind.left), y: this.key(bind.up) - this.key(bind.down), yaw: Math.atan2(f.x, -f.z), wheel: this.managed, brake: !!this.key(bind.brake), hold: !!this.key(bind.hold), turbo: !!this.key(turbo) };
     }
 
     // ---------- 沒有裁判時：用剛體推進（光影測試場） ----------

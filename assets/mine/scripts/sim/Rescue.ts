@@ -310,7 +310,7 @@ export class Rescue {
             c.reachFor = KINDS.indexOf(o.kind);
             c.reachSide = o.side;
             c.reachAt = o.target;
-            c.reachYaw = c.look + (Math.sign(c.stickX) || (match.spots[i].d > 0 ? -1 : 1)) * Math.PI / 2; // 按下時就決定往哪邊跳，起跳前才換方向的話，隊友的畫面會來不及知道
+            c.reachYaw = (c.wheel ? c.heading : c.look) + (Math.sign(c.stickX) || (match.spots[i].d > 0 ? -1 : 1)) * Math.PI / 2; // 按下時就決定往哪邊跳，起跳前才換方向的話，隊友的畫面會來不及知道
         } else if (!match.work.busy(i) && this.pulling(i) < 0 && c.role !== Role.HANG && c.role !== Role.FLY && match.roster.some((j) => j !== i && men[j].hang > 0)) match.fx(Fx.FAR, i);
     }
 
@@ -423,6 +423,7 @@ export class Rescue {
             if (speed > 1 && h.grounded && h.kick <= 0) {
                 // 往旁邊壓：駕駛有踩油門時幫忙轉向；滑行時只輕推，不能當成駕駛在轉向，否則側向抓地會把車煞住
                 const nx = -h.vz / speed, nz = h.vx / speed, lean = (c.wishX * nx + c.wishZ * nz) * share, steer = lean * 0.3 * gas, nudge = lean * 5 * (1 - gas) * dt;
+                if (h.wheel) h.helm = clamp(h.helm + lean * 0.35 * gas, -1, 1);
                 h.wishX += nx * steer;
                 h.wishZ += nz * steer;
                 const l = Math.max(1, Math.hypot(h.wishX, h.wishZ));

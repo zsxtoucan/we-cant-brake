@@ -1,5 +1,5 @@
 import { Bot } from '../../assets/mine/scripts/sim/Bot';
-import { Drive, IDLE, Role } from '../../assets/mine/scripts/sim/Cart';
+import { clamp, Drive, IDLE, Role, wrap } from '../../assets/mine/scripts/sim/Cart';
 import { Fx, GameEvent } from '../../assets/mine/scripts/sim/Events';
 import type { Match } from '../../assets/mine/scripts/sim/Match';
 import { TUNE } from '../../assets/mine/scripts/sim/Tuning';
@@ -23,6 +23,14 @@ export interface Player { up: Line; down: Line; fps: number; clock: number; drif
 
 interface Mail { at: number; run: () => void }
 
+/** 「往鏡頭的某個方向開」換成玩家真正的操作：開車時打方向盤、踩油門；目標在正後方又開得慢就倒車。 */
+export function handle(match: Match, i: number, d: Drive): Drive {
+    const c = match.carts[i], gas = Math.min(1, Math.hypot(d.x, d.y));
+    if (c.role !== Role.DRIVE || c.aimed || match.pair(i) || gas < 0.05) return { ...d, wheel: gas < 0.05 };
+    const off = wrap(d.yaw + Math.atan2(d.x, d.y) - c.heading), back = Math.abs(off) > 2 && c.speed < 5, x = clamp((back ? -wrap(off - Math.PI) : off) * 3, -1, 1);
+    return { ...d, wheel: true, x: Math.abs(x) < 0.05 ? 0 : x, y: back ? -gas : Math.abs(off) < 1.2 ? gas : gas * 0.45 };
+}
+
 const turnTo = (from: number, to: number) => Math.atan2(Math.sin(to - from), Math.cos(to - from));
 
 /** 模擬真人：一半時間沿路開，其他時候亂開，或盯著最近的隊友追過去；會轉鏡頭、煞車、鉤得到人就鉤、能互動就互動。到了機關就認真合作。 */
@@ -39,6 +47,10 @@ export class Human {
     }
 
     hand(p: Predictor, now: number): Drive {
+        return handle(p.match, this.me, this.wish(p, now));
+    }
+
+    private wish(p: Predictor, now: number): Drive {
         const { rnd, d } = this, { match, view } = p, me = view.carts[this.me], dt = Math.min(0.1, (now - this.last) / 1000);
         this.last = now;
         if (!me.here) return d;

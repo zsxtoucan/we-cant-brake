@@ -393,7 +393,7 @@ const CASES: Record<string, () => Promise<string | void>> = {
         const back = performance.now() - open;
         await wait(40);
         const now = b.link.predictor!.match.carts[1];
-        check('座位與位置不變', b.link.me === 1 && Math.hypot(now.x - at.x, now.z - at.z) < 0.5);
+        check('座位與位置不變', b.link.me === 1 && Math.hypot(now.x - at.x, now.z - at.z) < 0.5 + 17 * (performance.now() - open) / 1000); // 接回來之後已經又往前開了一點
         done(); line.close();
         return `${(found / 1000).toFixed(1)} 秒發現、${(paused / 1000).toFixed(1)} 秒暫停，線路恢復後 ${back.toFixed(0)} ms 接回`;
     },

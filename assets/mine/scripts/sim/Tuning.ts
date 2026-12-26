@@ -26,6 +26,19 @@ export const TUNE = {
     slideBrake: 6.8,
     /** 側滑收斂速度，越大越快抓地 */
     sideGrip: 2.65,
+    /** 方向盤：車頭每秒最多轉幾弧度；踩著油門時，車速 m/s 到 wheelEasy 才轉得到最快，剛起步剩 wheelStart 成；車子跟上車頭的快慢；車頭最多超前幾弧度，再多就甩不動了 */
+    wheelTurn: 2.4,
+    wheelEasy: 3,
+    wheelStart: 0.45,
+    wheelGrip: 7,
+    wheelSlip: 0.9,
+    /** 倒車最快幾 m/s */
+    backSpeed: 8,
+    /** 沒有打方向時車頭自己慢慢擺正：偏離路的方向 guideWide 弧度以內，每秒擺回幾成；被撞歪、被繩子拉著走時，車頭轉向真正前進方向的快慢（踩著油門、滑行） */
+    guide: 0.8,
+    guideWide: 0.45,
+    wheelTrail: 1.2,
+    wheelRoll: 5,
     /** 輪子最多能給多少側向力 m/s²。全速時轉不進急彎、閃不過連續的路障，要先減速；越慢轉得越小 */
     cornering: 14.5,
     /** 高速轉向最多磨掉多少速度 m/s²：斜斜往前轉時只有 steerLoss，方向打得越偏越多，快要往回拉時和拖滑的煞車一樣。真的要減速只能踩煞車。

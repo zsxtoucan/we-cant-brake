@@ -2,7 +2,7 @@ import { game, KeyCode, native, sys } from 'cc';
 import { HubSdk } from './net/HubSdk';
 import type { RoomSdk, SeatKey } from './net/RoomLink';
 
-const NAME = 'no-brakes.name', SEAT = 'no-brakes.seat', TURBO = 'no-brakes.turbo', TRIP = 'no-brakes.trip';
+const NAME = 'no-brakes.name', SEAT = 'no-brakes.seat', TURBO = 'no-brakes.turbo', TRIP = 'no-brakes.trip', MUTE = 'no-brakes.mute';
 /** 超載可以換成的按鍵：沒有別的用途的英文字母，和這幾個標點 */
 const MARKS: Record<number, string> = { [KeyCode.COMMA]: ',', [KeyCode.PERIOD]: '.', [KeyCode.SEMICOLON]: ';', [KeyCode.QUOTE]: "'" };
 const keyName = (k: number) => MARKS[k] ?? (k >= KeyCode.KEY_A && k <= KeyCode.KEY_Z && 'WASDRHCQFZX'.indexOf(String.fromCharCode(k)) < 0 ? String.fromCharCode(k) : '');
@@ -98,6 +98,10 @@ export const platform = {
         device(TURBO, `${key}`);
         return true;
     },
+
+    /** 玩家關掉聲音；下次打開還是關著。 */
+    get muted() { return !!device(MUTE); },
+    set muted(on: boolean) { device(MUTE, on ? '1' : null); },
 
     /** 冒險走到哪裡，下次可以接著玩；內容由 Lobby 決定。 */
     get trip() { return device(TRIP); },

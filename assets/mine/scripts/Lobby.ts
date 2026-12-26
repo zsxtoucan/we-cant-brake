@@ -1,4 +1,4 @@
-import { _decorator, Color, Component, EditBox, EventKeyboard, Game, game, Graphics, input, Input, KeyCode, Label, Node, UITransform } from 'cc';
+import { _decorator, Color, Component, EditBox, EventKeyboard, Game, game, Graphics, input, Input, instantiate, KeyCode, Label, Node, UITransform } from 'cc';
 import { DuoHud } from './DuoHud';
 import { DuoMatch } from './DuoMatch';
 import { WaitingRoom } from './WaitingRoom';
@@ -249,6 +249,8 @@ export class Lobby extends Component {
     /** 冒險進度：上次走到第幾個存點，0 是沒有 */
     private reached = 0;
     private buttons: Button[] = [];
+    /** 聲音的開關，照著全螢幕按鈕做：首頁一個、選單一個 */
+    private hushes: Label[] = [];
 
     start() {
         const { link } = this, seat = platform.lastSeat();
@@ -303,6 +305,17 @@ export class Lobby extends Component {
         const always = () => true, full = () => { platform.fill(!platform.filled); }, retry = () => { this.show(false); this.match.press({ retry: true }); };
         add(this.expand, Page.HOME, () => PLUM, full, always);
         add(this.outside, Page.HOME, () => PLUM, () => platform.goHub(), always);
+        this.hushes = [this.expand, this.wide].map((like, i) => {
+            const label = instantiate(like.node).getComponent(Label)!;
+            label.node.setParent(like.node.parent);
+            label.node.name = 'Sound';
+            add(label, i ? Page.MENU : Page.HOME, () => (platform.muted ? CORAL : PLUM), () => { this.match.speaker.muted = platform.muted = !platform.muted; }, always);
+            return label;
+        });
+        [this.again, this.hushes[1], this.wide].forEach(({ node }, i) => { // 選單第一排三個
+            node.setPosition((i - 1) * 219, node.position.y);
+            node.getComponent(UITransform)!.setContentSize(202, 54);
+        });
         add(this.menu, Page.PLAY, () => PLUM, () => this.show(true), always);
         add(this.agree, Page.PLAY, () => MINT, retry, always);
         this.drills.forEach((label, i) => add(label, Page.MENU, () => PLUM, () => { this.show(false); this.match.exercise(i); }, always));
@@ -552,6 +565,7 @@ export class Lobby extends Component {
             if (!hover) for (const node of [this.pages[page], g.node]) node.setPosition(0, lift);
             this.expand.node.active = platform.canFill;
             this.expand.node.setPosition(t.width / 2 - 104, t.height / 2 - 42);
+            this.hushes[0].node.setPosition(t.width / 2 - (platform.canFill ? 288 : 104), t.height / 2 - 42);
             this.outside.node.active = platform.hosted;
             this.outside.node.setPosition(104 - t.width / 2, t.height / 2 - 42);
             setText(this.keys, platform.touch ? '左邊拖曳 開車　右邊滑動 轉鏡頭　右下角 煞車、超載、丟鉤子、敲頭與拉緊' : `WASD 駕駛　Shift 煞車　${platform.turboName} 超載　空白鍵 救人／上車／拉緊　滑鼠左右鍵 按住丟鉤子　滑鼠 轉鏡頭　Esc 放開滑鼠`);
@@ -567,6 +581,7 @@ export class Lobby extends Component {
             setText(this.bind, this.denied > 0 ? '這個鍵有別的用途' : this.binding ? '按下想用的鍵……' : `超載鍵　${platform.turboName}（按這裡更換）`);
         }
         for (const label of [this.expand, this.wide]) setText(label, platform.filled ? '離開全螢幕' : '全螢幕');
+        for (const label of this.hushes) setText(label, platform.muted ? '聲音：關' : '聲音：開');
         if (page === Page.HOME) for (const box of [this.nameBox, this.codeBox]) paintField(g, box.node, box.isFocused());
         if (page === Page.SOLO) this.plan();
         if (page === Page.DIALOG) this.talk(info);

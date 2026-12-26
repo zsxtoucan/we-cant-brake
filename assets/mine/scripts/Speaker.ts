@@ -15,10 +15,11 @@ export class Speaker {
     /** 總出口，和一秒的雜訊 */
     private bus: GainNode = null!;
     private noise: AudioBuffer = null!;
+    private hushed = false;
 
     /** 玩家按了鍵、點了畫面。平板切出去再回來也可能被關掉，所以每次都看一下。 */
     wake() {
-        if (typeof AudioContext === 'undefined' || this.live) return;
+        if (typeof AudioContext === 'undefined' || this.hushed || this.live) return;
         try {
             const audio = this.audio ??= this.build();
             audio.resume().catch(() => {});
@@ -42,7 +43,18 @@ export class Speaker {
 
     /** 現在出得了聲的話，就是它。 */
     get live() {
-        return this.audio?.state === 'running' ? this.audio : null;
+        return !this.hushed && this.audio?.state === 'running' ? this.audio : null;
+    }
+
+    /** 靜音。玩家按按鈕打開時，剛好就是瀏覽器准出聲的時候。 */
+    get muted() {
+        return this.hushed;
+    }
+    set muted(on: boolean) {
+        if (on === this.hushed) return;
+        this.hushed = on;
+        if (on) this.audio?.suspend().catch(() => {});
+        else this.wake();
     }
 
     close() {

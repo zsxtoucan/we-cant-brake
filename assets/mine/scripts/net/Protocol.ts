@@ -4,7 +4,7 @@ import type { Cruise, Match } from '../sim/Match';
 import { RATE } from '../sim/Tuning';
 
 /** 封包格式或規則改了就加一；版本不同的電腦不能進同一間房。 */
-export const PROTOCOL = 9;
+export const PROTOCOL = 10;
 /** 一步幾毫秒 */
 export const STEP = 1000 / RATE;
 /** 這麼多步沒收到某位玩家的操作，就當他放開所有按鍵；伺服器與每台電腦用同一個數字 */
@@ -117,13 +117,14 @@ export interface ClockInfo {
 
 // ---------- 操作 ----------
 
-const TURN = Math.PI * 2, KEY = 5;
+/** 一步的操作幾個位元組；鏡頭朝向一圈分成幾格，剩下最高的那一位元放「用方向盤開」 */
+const TURN = Math.PI * 2, KEY = 5, ROUND = 32768;
 const BRAKE = 1, LEFT = 2, RIGHT = 4, ACT = 8, RETRY = 16, HOLD = 32, TURBO = 64, PULL = 128;
 
 /** 操作先換成要傳的精度再使用，自己畫面上的預測才會和伺服器算的一樣。 */
 export function snapDrive(d: Drive): Drive {
-    const byte = (v: number) => Math.round(Math.max(-1, Math.min(1, v)) * 127) / 127, yaw = Math.round((d.yaw / TURN - Math.floor(d.yaw / TURN)) * 65536) % 65536;
-    return { ...d, x: byte(d.x), y: byte(d.y), yaw: yaw * TURN / 65536 };
+    const byte = (v: number) => Math.round(Math.max(-1, Math.min(1, v)) * 127) / 127, yaw = Math.round((d.yaw / TURN - Math.floor(d.yaw / TURN)) * ROUND) % ROUND;
+    return { ...d, x: byte(d.x), y: byte(d.y), yaw: yaw * TURN / ROUND };
 }
 
 /** 從第 first 步起連續幾步的操作。 */
@@ -135,7 +136,7 @@ export function packInputs(epoch: number, first: number, list: readonly Drive[])
         const o = 5 + i * KEY;
         v.setInt8(o, Math.round(d.x * 127));
         v.setInt8(o + 1, Math.round(d.y * 127));
-        v.setUint16(o + 2, Math.round(d.yaw / TURN * 65536) % 65536, true);
+        v.setUint16(o + 2, Math.round(d.yaw / TURN * ROUND) % ROUND + (d.wheel ? ROUND : 0), true);
         v.setUint8(o + 4, (d.brake ? BRAKE : 0) | (d.punch < 0 ? LEFT : d.punch > 0 ? RIGHT : 0) | (d.act ? ACT : 0) | (d.retry ? RETRY : 0) | (d.hold ? HOLD : 0) | (d.turbo ? TURBO : 0) | (d.pull ? PULL : 0));
     });
     return out;
@@ -147,8 +148,8 @@ export function unpackInputs(data: Uint8Array, start = 0) {
     if (size < KEY || size % KEY) return null;
     const v = new DataView(data.buffer, data.byteOffset + start), list: Drive[] = [];
     for (let o = 5; o < size + 5; o += KEY) {
-        const flags = v.getUint8(o + 4);
-        list.push({ x: Math.max(-127, v.getInt8(o)) / 127, y: Math.max(-127, v.getInt8(o + 1)) / 127, yaw: v.getUint16(o + 2, true) * TURN / 65536, brake: !!(flags & BRAKE), punch: flags & LEFT ? -1 : flags & RIGHT ? 1 : 0, act: !!(flags & ACT), retry: !!(flags & RETRY), hold: !!(flags & HOLD), turbo: !!(flags & TURBO), pull: !!(flags & PULL) });
+        const flags = v.getUint8(o + 4), turn = v.getUint16(o + 2, true);
+        list.push({ x: Math.max(-127, v.getInt8(o)) / 127, y: Math.max(-127, v.getInt8(o + 1)) / 127, yaw: turn % ROUND * TURN / ROUND, wheel: turn >= ROUND, brake: !!(flags & BRAKE), punch: flags & LEFT ? -1 : flags & RIGHT ? 1 : 0, act: !!(flags & ACT), retry: !!(flags & RETRY), hold: !!(flags & HOLD), turbo: !!(flags & TURBO), pull: !!(flags & PULL) });
     }
     return { epoch: v.getUint8(0), first: v.getUint32(1, true), list };
 }

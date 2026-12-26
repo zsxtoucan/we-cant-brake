@@ -118,7 +118,7 @@ export class DuoMatch extends Component {
     /** 每台車顯示的大小；擋住鏡頭時縮到看不見 */
     private readonly sizes = Array.from({ length: SEATS }, () => 1);
     /** 聲音的出口，和連接繩的聲音 */
-    private readonly speaker = new Speaker();
+    readonly speaker = new Speaker();
     private readonly ropes = new RopeSound(this.speaker);
     private readonly unlisten = platform.onGesture(() => this.speaker.wake());
 
@@ -142,6 +142,7 @@ export class DuoMatch extends Component {
     }
 
     onLoad() {
+        this.speaker.muted = platform.muted;
         for (const c of this.carts) c.managed = true;
         home.x = home.z = 0;
         setGround((x, y, z, distance, near) => this.gates.floor(x + home.x, y, z + home.z, distance) ?? this.rules.course.ground(x + home.x, y, z + home.z, distance, near));
@@ -297,7 +298,11 @@ export class DuoMatch extends Component {
         this.eager[i] = atop && !!punch && cooldown > 0 && cooldown < EAGER;
         if (this.eager[i]) this.pressed[i].punch = punch; // 左右連敲按得太快：手一收回來就接著敲，不會白按
         if (i === this.who(0)) {
-            if (pad.x || pad.y) { drive.x = pad.x; drive.y = pad.y; }
+            if (pad.x || pad.y) {
+                drive.x = pad.x;
+                const far = Math.hypot(pad.x, pad.y);
+                drive.y = role !== Role.DRIVE || this.rules.pair(i) ? pad.y : pad.y < -0.35 * far ? -far : far; // 開車時搖桿往旁邊推是邊踩油門邊打方向，往後才是煞車、倒車
+            }
             drive.brake ||= pad.brake;
             drive.hold ||= pad.hold;
             drive.turbo ||= pad.turbo;
