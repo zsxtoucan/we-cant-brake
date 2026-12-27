@@ -6,6 +6,8 @@ const { ccclass, property } = _decorator;
 
 /** 天空方塊的包圍盒；給大一點，鏡頭開到哪裡都不會被裁掉 */
 const BOUND = 1e5;
+/** 四周調暗之後，燈籠和水晶旁的補光加強幾倍，才照得出一圈一圈的亮光 */
+const LAMP = 1.5;
 const color = (v: Vec, out: Color) => out.set(v[0] * 255, v[1] * 255, v[2] * 255, 255);
 
 /**
@@ -30,6 +32,7 @@ export class Scenery extends Component {
     private readonly tint = new Color();
 
     onLoad() {
+        for (const lamp of this.lamps) lamp.luminance *= LAMP;
         const p = [-1, 1].reduce<number[]>((o, x) => { for (const y of [-1, 1]) for (const z of [-1, 1]) o.push(x, y, z); return o; }, []), quads = [[0, 1, 3, 2], [4, 6, 7, 5], [0, 4, 5, 1], [2, 3, 7, 6], [0, 2, 6, 4], [1, 5, 7, 3]];
         this.sky.mesh = utils.MeshUtils.createMesh({
             positions: p, normals: p, uvs: p.slice(0, 16), indices: quads.reduce<number[]>((o, [a, b, c, d]) => o.concat(a, b, c, a, c, d), []), primitiveMode: gfx.PrimitiveMode.TRIANGLE_LIST,

@@ -4,7 +4,7 @@
   "_objFlags": 0,
   "_native": "",
   "_effectAsset": {
-    "__uuid__": "c8f66d17-351a-48da-a12c-0212d28575c4",
+    "__uuid__": "720a7295-7856-4d08-bd5d-6b27bdd31235",
     "__expectedType__": "cc.EffectAsset"
   },
   "_techIdx": 0,
@@ -94,7 +94,8 @@
     {
       "roughness": 0.82,
       "metallic": 0,
-      "specularIntensity": 0.25
+      "specularIntensity": 0.25,
+      "vivid": 1.1
     },
     {},
     {},
