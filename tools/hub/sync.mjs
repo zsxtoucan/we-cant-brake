@@ -30,9 +30,9 @@ const HEADERS = `# 煞不住啦！（由煞不住啦！專案的 tools/hub/sync.
 `;
 
 /** 大廳首頁上的卡片，n 是第幾張（決定進場動畫的先後） */
-const CARD = (n) => `      <article class="card" style="--i:${n}" data-kicker="合作礦車" data-line="礦車沒有煞車…" data-sub="前面是斷橋。抓緊隊友，別把他撞下去。">
+const CARD = (n) => `      <article class="card" style="--i:${n}" data-kicker="合作踩球" data-line="球煞不住了…" data-sub="前面是斷橋。抓緊隊友，別把他撞下去。">
         <div class="cover">
-          <img src="/lobby/cover-nobrakes.webp" width="960" height="640" alt="兩隻戴礦工帽的絨毛動物開著礦車，在發光的水晶礦坑裡往前衝" loading="lazy">
+          <img src="/lobby/cover-nobrakes.webp" width="960" height="640" alt="三隻戴礦工帽的絨毛動物踩著彩色大球，從礦坑的台階上一起飛下來" loading="lazy">
           <div class="cover-top"><span class="genre">2～6 人合作競速</span></div>
           <div class="cover-bottom"><strong>煞不住啦！</strong><span>No Brakes!</span></div>
         </div>
