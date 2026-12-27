@@ -19,7 +19,7 @@ const FLAT = 582, GAP = 720, BEFORE = 12;
 /** 安全繩練習：隊友在橋上被往旁邊撞多快 m/s、離玩家幾公尺以內才撞、沒掉下去的話隔幾秒再撞；路兩邊多遠都是空的才算吊橋；玩家要離門幾公尺，門樑才不會擋住鏡頭；前後幾公尺內沒有別的車才算淨空 */
 const SHOVE = 11, CLOSE = 8, AGAIN = 3, NARROW = 4.6, PASSED = 13, CLEAR = 3.8;
 /** 練習項目：前五項兩個人就能練；接著六項是全員合作的機關，最後一項是崩落橋 */
-export const DRILLS = ['抓鉤', '追撞', '合車', '復活', '救援', '開橋', '渡台', '接力', '報路', '安全繩', '撞牆', '崩落橋'];
+export const DRILLS = ['抓鉤', '追撞', '合體', '復活', '救援', '開橋', '渡台', '接力', '報路', '安全繩', '撞牆', '崩落橋'];
 const JOBS = [Job.WINCH, Job.FERRY, Job.RELAY, Job.SCOUT, Job.ROPE, Job.RAM];
 
 /** 電腦隊友在等什麼：沒有、等玩家先動一下、停在原地給玩家練習 */
@@ -40,6 +40,7 @@ export class Practice implements Session {
     drilled = false;
     private bots: Bot[] = [];
     private rest = Rest.NONE;
+    private pairDrill = false;
     private left = 0;
     /** 安全繩練習：幾秒後可以把相鄰的隊友撞下橋；玩家被扯過一次之後就不再演，是 -1 */
     private mishap = -1;
@@ -57,6 +58,10 @@ export class Practice implements Session {
         for (; this.left >= DT; this.left -= DT) {
             const list = match.carts.map((c, i) => (!c.here ? IDLE : !this.auto(i) ? hand(i) : this.rest ? { ...IDLE, yaw: match.spots[i].yaw } : this.bots[i].think(match, DT)));
             const mine = list.filter((_, i) => !this.auto(i)), retry = mine.some((d) => d.retry);
+            // 合體練習的電腦同伴等玩家起步才從右側靠過來，碰上後就交回一般 AI。
+            if (this.pairDrill && this.botOn && this.rest === Rest.DRILL && !match.pair(0) && (list[0].y > 0 || list[0].x > 0)) {
+                list[1] = { ...IDLE, x: -1, y: 0.35, yaw: match.spots[1].yaw };
+            }
             if (this.rest === Rest.START && mine.some((d) => d.x || d.y || d.punch || d.act) || this.rest === Rest.DRILL && this.passed()) this.rest = Rest.NONE;
             match.step(list.map((d) => ({ ...d, retry }))); // 單機時一個人按就重來
             if (this.mishap >= 0) this.knock();
@@ -97,6 +102,7 @@ export class Practice implements Session {
         this.match.events.length = this.shown.length = 0;
         this.rest = Rest.START;
         this.drilled = false;
+        this.pairDrill = false;
         this.mishap = -1;
         this.view.reset();
     }
@@ -105,6 +111,7 @@ export class Practice implements Session {
     exercise(n: number) {
         if (this.match.route !== ROUTE) this.deal(ROUTE, this.match.roster.length, 0);
         this.drilled = true;
+        this.pairDrill = n === 2;
         this.mishap = JOBS[n - 5] === Job.ROPE ? 0 : -1;
         const at = (s: number, d = 0) => ({ s, d });
         if (n === 0) this.drill([at(FLAT), at(FLAT + 11, -2.6)], FLAT - 12);

@@ -1,5 +1,6 @@
 import { _decorator, Component, instantiate, math, Node, Vec3 } from 'cc';
 import { CartController } from './CartController';
+import type { CartVisual } from './CartVisual';
 import { Role } from './sim/Cart';
 import { haste, TUNE } from './sim/Tuning';
 const { ccclass, property } = _decorator;
@@ -34,6 +35,13 @@ export class DustPuffs extends Component {
     private rubbed = 0;
     private wasFull = false;
     private wasGrounded = true;
+    rider: CartVisual | null = null;
+
+    private contact() {
+        if (!this.rider) return this.at.set(this.wheels[Math.random() < 0.5 ? 0 : 1].worldPosition);
+        const p = this.rider.node.worldPosition;
+        return this.at.set(p.x + math.randomRange(-0.19, 0.19), p.y, p.z + math.randomRange(-0.19, 0.19));
+    }
 
     start() {
         const fill = (list: Bit[], from: Node, count: number) => {
@@ -52,9 +60,9 @@ export class DustPuffs extends Component {
     present(dt: number) {
         dt = math.clamp(dt, 0.001, 0.05);
         const cart = this.cart.state;
-        if (cart.role !== Role.DRIVE || !this.cart.node.active) this.debt = 0;
+        if (cart.role !== Role.DRIVE || !this.cart.node.active || this.rider?.sideOnBall === 1) this.debt = 0;
         else if (cart.grounded && cart.speed > (cart.braced ? 0.4 : 2.5)) this.debt += dt * (cart.braced || cart.hold > TUNE.tapTime || cart.flip > 0 ? 40 : cart.braking || cart.turbo || cart.surge > 0 || Math.abs(cart.lean) > SLIDE && cart.speed > TUNE.nimble ? 22 : 5 + cart.speed * 0.8);
-        if (cart.role === Role.DRIVE && cart.grounded && !this.wasGrounded && cart.speed > 1) this.debt += 8;
+        if (cart.role === Role.DRIVE && cart.grounded && !this.wasGrounded && cart.speed > 1 && this.rider?.sideOnBall !== 1) this.debt += 8;
         this.wasGrounded = cart.grounded;
         for (; this.debt >= 1; this.debt--) this.emit();
         if (this.sparks.length) this.flash(dt);
@@ -94,7 +102,7 @@ export class DustPuffs extends Component {
         this.owed = on ? this.owed + dt * (surge > 0 ? 45 : turbo ? 16 : haste(speed) > 0.75 && Math.abs(lean) > SLIDE ? 14 : 0) + (full && !this.wasFull ? 5 : 0) : 0;
         this.wasFull = full;
         for (; this.owed >= 1; this.owed--) {
-            Vec3.copy(this.at, this.wheels[Math.random() < 0.5 ? 0 : 1].worldPosition);
+            this.contact();
             this.fling(this.at.x, this.cart.node.worldPosition.y + 0.12, this.at.z);
         }
         for (const p of this.sparks) {
@@ -113,7 +121,7 @@ export class DustPuffs extends Component {
     private emit() {
         const p = this.puffs[this.next], { vx, vz, speed: fast } = this.cart.state;
         this.next = (this.next + 1) % COUNT;
-        Vec3.copy(this.at, this.wheels[Math.random() < 0.5 ? 0 : 1].worldPosition);
+        this.contact();
         const speed = Math.max(1, fast), bx = -vx / speed, bz = -vz / speed;
         p.node.setWorldPosition(this.at.x + bx * 0.35 + math.randomRange(-0.12, 0.12), this.cart.node.worldPosition.y + 0.14, this.at.z + bz * 0.35 + math.randomRange(-0.12, 0.12));
         p.node.setRotationFromEuler(math.randomRange(-40, 40), math.randomRange(0, 360), 0);

@@ -129,7 +129,7 @@ export class Grapple {
     /** 第 i 位的左右鍵現在丟得出去。 */
     ready(i: number) {
         const { carts, hooks } = this.match, c = carts[i];
-        return hooks.driving(i) && c.flip <= 0 && c.bounced <= 0 && c.cooldown <= 0 && !this.busy(i) && !hooks.linked(i);
+        return hooks.driving(i, true) && c.flip <= 0 && c.bounced <= 0 && c.cooldown <= 0 && !this.busy(i) && !hooks.linked(i);
     }
 
     /** 兩台車中間有別的路口或深谷，不在同一條路上。衝過斷口時一前一後，不算。 */
@@ -146,7 +146,16 @@ export class Grapple {
     /** 第 i 位可以去鉤第 j 位：不能互鉤、重複鉤、繞成一圈，也不能鉤剛復活的、隔著牆或在另一條路上的。 */
     private open(i: number, j: number) {
         const { match, lines } = this, { hooks, crew } = match, mine = lines[i];
-        if (j === i || !hooks.driving(j) || crew.men[j].reborn > 0 || hooks.rear(j) >= 0 || this.gate(j) || mine.shy > 0 && mine.ban === j + 1) return false;
+        if (j === i || !hooks.driving(j, true) || crew.men[j].reborn > 0 || hooks.rear(j) >= 0 || this.gate(j) || mine.shy > 0 && mine.ban === j + 1) return false;
+        // 起跑時可再鉤另一組，已用短繩連在一起的人不重複鉤，也不讓兩組互鉤成環。
+        if (match.tie.starting(i) || match.tie.starting(j)) {
+            const group = new Set([i]);
+            for (const k of group) {
+                for (const mate of match.tie.line(k)) group.add(mate);
+                for (const mate of this.mates(k)) group.add(mate);
+            }
+            if (group.has(j)) return false;
+        }
         for (let k = j, n = 0; k >= 0 && n <= lines.length; n++, k = Math.max(this.front(k), hooks.front(k))) if (k === i) return false;
         return match.sees(i, j) && !this.apart(i, j);
     }
@@ -241,9 +250,9 @@ export class Grapple {
     private valid(i: number) {
         const { hooks, carts } = this.match, { to, post, lock } = this.lines[i], at = this.gate(i), here = (k: number) => hooks.driving(k) || carts[k].role === Role.DIP;
         if (lock) return here(i) && here(to - 1);
-        if (!hooks.driving(i) || hooks.linked(i)) return false;
+        if (!hooks.driving(i, true) || hooks.linked(i)) return false;
         if (post) return !!at;
-        return !at && (!to || hooks.driving(to - 1) && hooks.rear(to - 1) < 0 && !this.gate(to - 1));
+        return !at && (!to || hooks.driving(to - 1, true) && hooks.rear(to - 1) < 0 && !this.gate(to - 1));
     }
 
     /** 鉤子飛到了：按下時鎖定的那一位還搆得到才算，不會改鉤別人。 */

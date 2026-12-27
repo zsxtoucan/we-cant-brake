@@ -23,7 +23,7 @@ const STICK_SIDE = 0.45, TOP = 110;
 const SIZE = 0.056, SMALLEST = 33, BIGGEST = 46;
 /** 按鈕外面多出來也算按到的比例 */
 const SLACK = 1.2;
-const ACTS: Record<Option['kind'], string> = { rescue: '拉他', board: '上車', scoop: '載他', jump: '下車', call: '追上', shed: '', unhook: '解開', hop: '跳一下', fling: '甩開', lever: '拉桿' };
+const ACTS: Record<Option['kind'], string> = { rescue: '拉他', board: '上球', scoop: '載他', jump: '下球', call: '追上', shed: '', unhook: '解開', hop: '跳一下', fling: '甩開', lever: '拉桿', leap: '跳' };
 const at = new Vec2();
 
 /**
@@ -197,10 +197,12 @@ export class TouchPad extends Component {
             if (heat > 0.02) paintRing(g, s.x, s.y, s.r + 5, heat, heat > 0.7 ? CORAL : ORANGE);
         }
         const option = rules.crew.option(i), grip = work.carrying ? work.pulls(i) : work.busy(i), now = grip ? !cart.grip : option?.kind === 'rescue' || option?.kind === 'board' || option?.kind === 'scoop' || option?.kind === 'lever', hold = work.task?.job === Kind.SCOUT ? '報路' : work.task?.job === Kind.RELAY ? '按住' : '拉緊';
-        if (grip || option || this.has(Job.ACT)) {
-            if (grip || option) setText(this.act, grip ? hold : ACTS[option!.kind]);
+        const jumping = !grip && !option && cart.role === Role.DRIVE && cart.jumpWait > 0;
+        if (grip || option || jumping || this.has(Job.ACT)) {
+            if (grip || option || jumping) setText(this.act, grip ? hold : jumping ? '跳' : ACTS[option!.kind]);
             const s = button(Job.ACT, this.act, grip ? 128 : 126, (grip ? 1.5 : 1.16) * (now ? beat : 1), now ? ORANGE : grip ? GREEN : PLUM, grip ? 0 : r * 1.75); // 拉繩要一直按著，按鈕大一點，也離煞車遠一點；其他時候在外圈
             if (!grip && option?.kind === 'shed') paintHook(g, s.x, s.y, s.r * 0.6, WHITE, true); // 被人鉤住：按一下全部解開
+            if (jumping) paintRing(g, s.x, s.y, s.r + 5, 1 - cart.jumpWait / TUNE.jumpCooldown, DIM);
         }
         if (match.stage.chases[0].askew) {
             const s: Spot = { job: Job.CENTER, x: w / 2 - 62, y: y + away + r * 2.9, r: r * 0.76 };

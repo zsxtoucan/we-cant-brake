@@ -6,7 +6,7 @@ import { Point, Spot } from './Path';
 import { TUNE } from './Tuning';
 
 /** 情境互動的種類：拉人、抓上隊友的車、載徒步的隊友、自願搭車的人下車、離隊伍太遠時叫安全繩、鉤住前車、解開車鉤、等復活的人原地跳一下、把後車甩出去 */
-export const KINDS = ['rescue', 'board', 'scoop', 'jump', 'call', 'shed', 'unhook', 'hop', 'fling', 'lever'] as const;
+export const KINDS = ['rescue', 'board', 'scoop', 'jump', 'call', 'shed', 'unhook', 'hop', 'fling', 'lever', 'leap'] as const;
 /** side 是按著哪一邊操作車鉤：-1 左、1 右、0 沒有；其他種類都是 0 */
 export interface Option { kind: typeof KINDS[number]; target: number; side: number }
 
@@ -283,7 +283,31 @@ export class Rescue {
         const link = hooks.choice(i, side);
         if (link) return does(link.kind, link.target, side);
         const host = this.behind(i) > TUNE.callRange - more ? this.carrier(i, -1, true) : -1;
-        return host < 0 ? null : does('call', host);
+        if (host >= 0) return does('call', host);
+        // 救人、解鉤、操作機關都先處理，剩下的空白鍵才用來跳球。
+        return !late && this.canLeap(i) ? does('leap', i) : null;
+    }
+
+    private canLeap(i: number) {
+        const { match } = this, bond = match.pair(i);
+        if (bond && (!bond.locked || bond.free || bond.tug > 0.05)) return false;
+        const ready = (j: number) => {
+            const c = match.carts[j];
+            return c.role === Role.DRIVE && c.hasCart && c.grounded && !c.frozen && !c.jumpWait && !c.kick && !c.bounced
+                && !c.flip && !c.tip && !c.reach && !match.work.busy(j) && this.pulling(j) < 0 && this.holding(j) < 0;
+        };
+        return ready(i) && (!bond || ready(bond.left === i ? bond.right : bond.left));
+    }
+
+    /** 兩人同時按也只起跳一次。只改垂直速度，前進慣性、空中轉向和繩子仍由原本物理處理。 */
+    private leap(i: number) {
+        const { match } = this, bond = match.pair(i);
+        for (const j of bond ? [bond.left, bond.right] : [i]) {
+            const c = match.carts[j];
+            c.jumpWait = TUNE.jumpCooldown;
+            c.vy = TUNE.jumpSpeed;
+            c.grounded = false;
+        }
     }
 
     /** 按著哪一邊：-1 左、1 右、0 沒有。 */
@@ -303,6 +327,7 @@ export class Rescue {
         const { match, men } = this, c = match.carts[i];
         if (c.reach > 0 || men[i].hop > 0) return;
         const o = this.option(i);
+        if (o?.kind === 'leap') { this.leap(i); return; }
         if (o) {
             const no = o.side ? match.hooks.refuse(i) : 0;
             if (no) { match.fx(Fx.NOFLING, i, o.target, no); return; } // 按著左右是要甩車；後面沒有車、或後車剛復活，就只提示

@@ -422,7 +422,8 @@ export class Bot {
         }
         if ((this.hug -= dt) > 0 && [3, 6, 9].every((far) => guide.clear[guide.cell(at.s + far, at.d)] > 0)) d = at.d;
         const steady = limit;
-        if (tied) { [d, limit] = this.convoy(match, guide, d, limit); waiting ||= limit < 2; }
+        // 起跑是橫排，先並肩出發，不為了排成縱隊而停在柱子前面。
+        if (tied && !tie.starting(this.me)) { [d, limit] = this.convoy(match, guide, d, limit); waiting ||= limit < 2; }
         if (!sprint) for (const j of roster) { // 前面有車就閃開或跟著，不要追撞；串著繩子時不超車，跟近一點
             const q = carts[j], ds = spots[j].s - at.s, dd = spots[j].d - d;
             if (j === this.me || match.mate(this.me) === j || q.role !== Role.DRIVE && q.role !== Role.FOOT || ds < 0.5 || ds > 9 || Math.abs(dd) > 2.7) continue;

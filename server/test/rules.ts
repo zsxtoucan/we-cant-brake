@@ -205,6 +205,130 @@ function stress(seed: number, players: number, from: number, last: number, swap:
 }
 
 const CASES: Record<string, () => string | void> = {
+    踩球跳躍() {
+        const s = FLAT - 42, g = new Stage(2).put([s, -4], [s, 4]).speed(0, 12);
+        const { match } = g, [a, b] = match.carts, start = a.y;
+        check('平地可以跳', match.crew.option(0)?.kind === 'leap');
+        g.step((i) => ({ act: !i }));
+        check('跳起來保有慣性，旁邊的人不會跳', a.vy > 5 && !a.grounded && a.speed > 11 && b.grounded && !b.jumpWait);
+        g.run(0.29);
+        check('跳高約一公尺', a.y - start > 0.88 && a.y - start < 1.22);
+        const vy = a.vy;
+        g.step((i) => ({ act: !i }));
+        check('半空不能二段跳', a.vy < vy);
+        g.run(0.4);
+        check('著地之後稍等才能再跳', a.grounded && a.jumpWait > 0 && match.crew.option(0)?.kind !== 'leap');
+        g.run(0.24).step((i) => ({ act: !i }));
+        check('冷卻完可再跳', a.vy > 5);
+    },
+
+    大球一起跳() {
+        for (const who of [0, 1, 2]) {
+            const s = FLAT - 42, g = new Stage(2).put([s, -1.2], [s, 1.2]).couple(0, 1).run(0.45);
+            const [a, b] = g.match.carts;
+            g.step((i) => ({ act: i === who || who === 2 }));
+            check('任一人或兩人一起按，兩邊只跳一次', a.vy > 5 && a.vy <= TUNE.jumpSpeed && Math.abs(a.vy - b.vy) < 0.02 && b.jumpWait === a.jumpWait);
+            g.run(0.3);
+            check('大球一起騰空', !a.grounded && !b.grounded && g.match.pair(0)?.locked);
+            g.run(0.45);
+            check('大球一起落地，維持合體', a.grounded && b.grounded && g.match.pair(0)?.locked);
+        }
+    },
+
+    大球依站位分工() {
+        for (const left of [0, 1]) {
+            const run = (who: number, x: number) => {
+                const s = FLAT - 44, g = new Stage(2).put([s, left ? 1.2 : -1.2], [s, left ? -1.2 : 1.2]).couple(left, 1 - left);
+                const bond = g.match.pair(0)!, yaw = bond.yaw;
+                check('依接觸時的站位決定左右', bond.left === left);
+                g.run(0.65, (i) => ({ wheel: true, y: 1, x: i === who ? x : 0 }));
+                check('轉向時仍在同一顆球上', bond.locked);
+                return Math.sin(bond.yaw - yaw);
+            };
+            const straight = run(left, 0);
+            check('左邊只能左轉', run(left, -1) < straight - 0.08 && run(left, 1) === straight);
+            check('右邊只能右轉', run(1 - left, 1) > straight + 0.08 && run(1 - left, -1) === straight);
+        }
+    },
+
+    起跑分組與解扣() {
+        for (const route of [ROUTE, TRIAL]) for (const n of [2, 3, 4, 5, 6]) {
+            const g = new Stage(n, 0, route), { match } = g, groups = ['', '', '01', '012', '01 23', '01 234', '01 23 45'][n];
+            check('出發直接扣好 ' + n, ropes(g) === groups);
+            g.until('每組都離開起跑繩 ' + n, () => !match.tie.lines.length && match.roster.every((i) => match.spots[i].s > TUNE.startFree), 32, (i) => g.think(i));
+            check('過線解扣或途中搭上別人的車', g.count(Fx.FREED) + match.roster.filter((i) => match.carts[i].role === Role.RIDE).length >= Math.floor(n / 2));
+            match.begin(range(n), 0);
+            check('起點重來重新扣上', ropes(g) === groups);
+            match.begin(range(n), 1);
+            check('後段存點不會強制起跑繩', !match.tie.lines.length);
+        }
+        const pair = new Stage(2);
+        pair.match.leave(1);
+        pair.step();
+        check('落單時立即鬆開', !pair.match.tie.on(0));
+    },
+
+    起跑黃鉤與煞車() {
+        const pin = TUNE.startPost - TUNE.hookOffset;
+        const split = new Stage(2).put([pin, -3], [pin, 3]), { match } = split;
+        match.tie.start();
+        split.speed(0, 12).speed(1, 12).step();
+        const hooked = match.tie.knots.find((k) => k.across);
+        check('分開走鉤住繩子', hooked && hooked.snag > 0 && split.count(Fx.YANK) === 2);
+        const copy = new Stage(2);
+        copy.match.load(match.save(new Float64Array(match.size)));
+        split.run(1.2);
+        copy.run(1.2);
+        const resumed = copy.match.save(new Float64Array(match.size));
+        check('快照恢復後拉扯結果相同', match.save(new Float64Array(match.size)).every((v, k) => v === resumed[k]));
+        check('鬆鉤不鬆車隊的繩', hooked!.snag < 0 && match.tie.line(0).includes(1));
+        const near = (brake: boolean) => {
+            const g = new Stage(2).put([pin + 1.1, 3.1], [pin + 1.1, 6.2]);
+            g.match.tie.start();
+            g.speed(0, 11).step((i) => ({ brake: brake && i === 1 }));
+            const jerk = g.log.find((e) => e.type === Fx.YANK && e.b === 1);
+            check('鉤到車，另一位受到拉扯', g.match.tie.knots[0].snag > 0 && !g.match.tie.knots[0].across && jerk && jerk.p > 0);
+            const speed = g.match.carts[1].speed;
+            const time = g.until('自動鬆鉤', () => g.match.tie.knots[0].snag <= 0, 1, (i) => ({ brake: brake && i === 1 }));
+            return { speed, time };
+        };
+        const coast = near(false), brake = near(true);
+        check('踩煞車能穩住，也更快脫困', brake.speed < coast.speed * 0.5 && brake.time < coast.time * 0.6);
+        const safe = new Stage(2).put([pin - 1, -7], [pin - 1, -4.5]);
+        safe.match.tie.start();
+        safe.speed(0, 10).speed(1, 10).run(0.6);
+        check('兩台同側繞開不會被鉤', !safe.count(Fx.YANK));
+        return `被扯的速度 ${coast.speed.toFixed(1)} → ${brake.speed.toFixed(1)} m/s，脫鉤 ${coast.time.toFixed(2)} → ${brake.time.toFixed(2)} 秒`;
+    },
+
+    擺錘打中間一台也扯兩端() {
+        const q = TRIAL.sweepers[0], g = onTrial([q.s + 5, 0], [q.s - 3, 0], [q.s - 5, 0]);
+        const { match } = g;
+        match.put(1, q.s, 0);
+        match.carts[1].immune = 0;
+        match.tie.fasten();
+        match.mine.clock = (1 - q.phase) * q.time;
+        g.step((i) => ({ brake: i === 0 }));
+        const yanks = g.log.filter((e) => e.type === Fx.YANK && e.a === 1);
+        check('只有中間被打，兩邊都被扯', g.count(Fx.SWEPT) === 1 && yanks.length === 2);
+        check('踩煞車的一側受到的衝力比較小', yanks.find((e) => e.b === 0)!.p < yanks.find((e) => e.b === 2)!.p * 0.4);
+    },
+
+    起跑左右鉤不重複連接() {
+        const g = new Stage(4).put([22, -2], [28, -1], [30, 2], [30, 5]);
+        const { tie, grapple } = g.match;
+        tie.start();
+        check('可瞄準另一組', grapple.aim(0, 1) === 2);
+        grapple.launch(0, 1);
+        g.run(0.6, () => ({ pull: true }));
+        check('另一組可連，原有兩組都保留', grapple.front(0) === 2 && tie.line(0).includes(1) && tie.line(2).includes(3));
+        g.run(0.5);
+        check('放開只收手動鉤子', grapple.front(0) < 0 && tie.lines.length === 2);
+        const pair = new Stage(2).put([24, 0], [29, -1]);
+        pair.match.tie.start();
+        check('同一組不重複鉤', pair.match.grapple.aim(0, -1) < 0);
+    },
+
     ...Object.fromEntries(range(SEATS - 1).map((k) => [`${k + 2} 人走完全程`, () => {
         const g = new Stage(k + 2), { match } = g;
         const took = g.until('走到終點', () => match.shared === match.last, 5400, (i) => (match.carts[i].here ? g.think(i) : IDLE)), many = (q: Job) => ROUTE.tasks.filter((t) => t.job === q).length;
@@ -1862,7 +1986,7 @@ const CASES: Record<string, () => string | void> = {
             const act = (kind: string) => (match.crew.option(0)?.kind === kind ? { act: true, hold: true } : {});
             took.push((n === 0 ? run(2, () => (match.grapple.aim(0, -1) >= 0 ? { punch: -1, pull: true } : { pull: true }), () => seen.has(Fx.HOOK))
                 : n === 1 ? run(5, () => ({ y: 1 }), () => seen.has(Fx.CRASH) || seen.has(Fx.JOIN))
-                : n === 2 ? run(5, () => ({ x: 1, y: 0.2 }), () => match.pair(0))
+                : n === 2 ? run(1, () => ({ wheel: true, x: players % 2, y: 1 }), () => match.pair(0)?.locked)
                 : n === 3 ? run(12, () => ({}), () => seen.has(Fx.REJOIN))
                 : n === 4 ? run(12, () => (match.crew.option(0)?.kind === 'rescue' || match.crew.men[1].puller === 0 ? { brake: true, ...act('rescue') } : { y: carts[0].speed < 5 ? 1 : 0 }), () => seen.has(Fx.SAVED))
                 : n === DRILLS.length - 1 ? run(60, () => bot.think(match, DT), () => match.roster.every((i) => spots[i].s > ROUTE.falls[0].s1))

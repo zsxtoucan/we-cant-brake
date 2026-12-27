@@ -8,7 +8,7 @@ import { TUNE } from './Tuning';
 export class Knot {
     /** 扣上時從前面數來第幾個（1 開始）；0 是沒有扣 */
     order = 0;
-    /** 扣在第幾條繩子上（1 開始）；那是第幾段短繩的（1 開始），0 是全隊共用的那一條 */
+    /** band 是繩子編號。zone 為短繩區編號，0 是全隊共用，-1 是出發時已經扣好的繩。 */
     band = 0;
     zone = 0;
     /** 扣上幾秒了；還沒扣的，是開進短繩的停車區幾秒了 */
@@ -21,6 +21,9 @@ export class Knot {
     back = 0;
     /** 最近十步有沒有踩著煞車，一步一個位元，最新的在最低位 */
     pedal = 0;
+    /** 起跑鉤剩餘秒數。負值表示這組已觸發過。扣到繩子時記在後一個結，否則記在被鉤的車。 */
+    snag = 0;
+    across = false;
 }
 
 /** 掉出去最慢幾秒後，繩子一定會拉直；一邊拉直之後，另一邊最慢再過幾秒也會。衝力再小也記一點點，才知道那一段還沒拉直 */
@@ -48,6 +51,19 @@ export class Tie {
         return this.knots[i].order > 0;
     }
 
+    starting(i: number) {
+        return this.knots[i].zone === -1;
+    }
+
+    /** 同排、相鄰的車一組。奇數時最後三台共用一條，單人照常出發。 */
+    start() {
+        const { roster } = this.match;
+        for (let k = 0; k + 1 < roster.length; k += 2) {
+            const count = roster.length - k === 3 ? 3 : 2;
+            this.bind(roster.slice(k, k + count), -1);
+        }
+    }
+
     /** 和第 i 位同一條繩子的人，照扣上時的順序由前到後，包含他自己；他沒有扣就是空的。 */
     line(i: number) {
         const { knots } = this, { band } = knots[i];
@@ -62,6 +78,7 @@ export class Tie {
 
     /** 第 i 位那條繩子，相鄰兩台之間有多長 m。 */
     long(i: number) {
+        if (this.starting(i)) return TUNE.startLine;
         return this.knots[i].zone ? TUNE.leashLength : TUNE.tieLength;
     }
 
@@ -123,7 +140,9 @@ export class Tie {
         }
         for (const line of this.lines) {
             const { zone } = knots[line[0]];
-            if (!zone || line.length > 1 && !line.every((i) => free(i) && spots[i].s > leashes[zone - 1].end + 1)) continue;
+            if (!zone) continue;
+            const end = zone === -1 ? TUNE.startFree : leashes[zone - 1].end + 1;
+            if (line.length > 1 && !line.every((i) => free(i) && spots[i].s > end)) continue;
             if (line.length > 1) match.fx(Fx.FREED, line[0], line[line.length - 1], line.length > 2 ? line[1] + 1 : 0);
             for (const i of line) wipe(knots[i]);
         }
@@ -194,6 +213,88 @@ export class Tie {
         c.z += c.vz * dt;
     }
 
+    /** 黃鉤的支點，繩子和受力都用同一個世界座標。 */
+    get pin() {
+        return this.match.course.path.place(TUNE.startPost - TUNE.hookOffset, 0, 1.55);
+    }
+
+    /** 機具撞飛一台車時，衝力傳到相鄰的車。中間的車被打飛，兩端各接一半。 */
+    hit(i: number, vx: number, vz: number) {
+        if (!this.on(i)) return;
+        const mates = this.holders(i), speed = Math.hypot(vx, vz);
+        if (!speed) return;
+        const amount = Math.min(TUNE.tieJoltMost, speed * 0.48) / mates.length;
+        for (const j of mates) this.jerk(i, j, vx / speed, vz / speed, amount);
+    }
+
+    private jerk(from: number, i: number, x: number, z: number, amount: number) {
+        const c = this.match.carts[i], keep = c.wantBrake && c.grounded ? 1 - TUNE.tieBrake : 1;
+        const kick = amount * keep;
+        c.vx += x * kick;
+        c.vz += z * kick;
+        c.measure();
+        this.match.fx(Fx.YANK, from, i, kick, keep, c.x, c.y + 0.7, c.z, Math.min(0.8, kick / 6));
+    }
+
+    /** 分兩側過柱子，鉤住兩車中間的繩。走同一側但貼得太近，則鉤住那台車。 */
+    private catchPost(line: readonly number[]) {
+        const { carts, spots } = this.match, s = TUNE.startPost - TUNE.hookOffset;
+        const rolling = (i: number) => carts[i].role === Role.DRIVE && carts[i].grounded && Math.abs(spots[i].s - s) < 7;
+        for (let k = 1; k < line.length; k++) {
+            const a = line[k - 1], b = line[k], p = spots[a], q = spots[b];
+            if (!rolling(a) || !rolling(b) || p.d * q.d >= 0) continue;
+            const cross = p.s + (q.s - p.s) * p.d / (p.d - q.d);
+            if (cross >= s - 0.35 && cross <= s + 0.6) {
+                this.knots[b].across = true;
+                return b;
+            }
+        }
+        return line.find((i) => rolling(i) && spots[i].s >= s + 0.9 && spots[i].s < s + 1.8 && Math.abs(spots[i].d) < 3.5);
+    }
+
+    /** 每組最多勾一次。隊友踩住煞車可縮短受力時間，否則跟著被拖過去。 */
+    private post(line: readonly number[], dt: number) {
+        const { match, knots } = this, { carts, spots } = match;
+        let caught = line.find((i) => knots[i].snag > 0);
+        const first = caught === undefined;
+        if (caught === undefined) {
+            if (line.some((i) => knots[i].snag < 0)) return;
+            caught = this.catchPost(line);
+            if (caught === undefined) return;
+            for (const i of line) knots[i].snag = -1;
+            knots[caught].snag = TUNE.snagTime;
+        }
+        const knot = knots[caught], pin = this.pin, mate = line[line.indexOf(caught) - 1];
+        const stuck = knot.across ? [mate, caught] : [caught];
+        if (mate === undefined && knot.across || stuck.some((i) => carts[i].role !== Role.DRIVE)) {
+            knot.snag = -1;
+            return;
+        }
+        const brace = line.some((i) => (knot.across || i !== caught) && carts[i].grounded && carts[i].wantBrake);
+        knot.snag -= dt * (brace ? 2.4 : 1);
+        for (const i of stuck) {
+            const c = carts[i], dx = pin.x - c.x, dz = pin.z - c.z, far = Math.max(0.1, Math.hypot(dx, dz));
+            const x = dx / far, z = dz / far;
+            if (first) {
+                const kick = clamp(2 + c.speed * 0.26, 3, 6);
+                if (knot.across) this.jerk(i === caught ? mate : caught, i, x, z, kick);
+                else this.hit(i, x * kick * 2, z * kick * 2);
+            }
+            if (knot.snag <= 0) {
+                // 鉤口彈開，車往所在的那一側甩，避開柱心。煞車壓得住回彈。
+                const p = spots[i], side = Math.sign(p.d || 1);
+                this.jerk(i === line[0] ? line[1] : line[line.indexOf(i) - 1], i,
+                    p.rx * side, p.rz * side, clamp((far - 2) * 1.1, 1.8, 5));
+            } else {
+                const away = -c.vx * x - c.vz * z;
+                const pull = clamp((far - 1.5) * 7 + away * 2, 0, 32) * dt * (brace ? 0.45 : 1);
+                c.vx += x * pull;
+                c.vz += z * pull;
+            }
+        }
+        if (knot.snag <= 0) knot.snag = -1;
+    }
+
     step(dt: number) {
         this.leash(dt);
         for (const line of this.lines) this.strain(line, dt);
@@ -202,6 +303,7 @@ export class Tie {
     /** 一條繩子的一步。 */
     private strain(line: readonly number[], dt: number) {
         const { match, knots } = this, { carts } = match, each = this.long(line[0]), snug = Math.min(1, knots[line[0]].age / SNUG);
+        if (this.starting(line[0])) this.post(line, dt);
         for (const i of line) {
             const { role, wantBrake } = carts[i], knot = knots[i];
             if (role === Role.HANG) knot.since += dt;

@@ -19,6 +19,8 @@ export class ContactShadow extends Component {
 
     /** 影子大小：1 是整台車，徒步時縮小 */
     size = 1;
+    /** 踩球場景只取貼圖中央的半影，利用頂點透明度畫出圓形接地點。 */
+    round = false;
     /** 大概的里程，長路線量地面時要用 */
     near = 0;
 
@@ -58,7 +60,10 @@ export class ContactShadow extends Component {
         const below = groundBelow(o.x, o.y + 0.5, o.z, 6, this.near), height = Math.max(0, o.y - (below ?? o.y)), spread = (1 + height * 0.3) * this.size;
         let top = -Infinity;
         for (let i = 0; i < COLS * ROWS; i++) {
-            const x = (this.uvs[i * 2] - 0.5) * WIDTH * spread, z = (this.uvs[i * 2 + 1] - 0.5) * LENGTH * spread;
+            const u = (i % COLS) / (COLS - 1) - 0.5, v = Math.floor(i / COLS) / (ROWS - 1) - 0.5;
+            const x = u * WIDTH * spread, z = v * (this.round ? WIDTH : LENGTH) * spread;
+            this.uvs[i * 2] = 0.5 + (this.round ? 0 : u);
+            this.uvs[i * 2 + 1] = 0.5 + (this.round ? 0 : v);
             const px = o.x + rx * x - rz * z, pz = o.z + rz * x + rx * z, y = groundBelow(px, o.y + 0.5, pz, 6, this.near);
             this.heights[i] = y;
             if (y !== null && y > top) top = y;
@@ -72,7 +77,9 @@ export class ContactShadow extends Component {
             const y = this.heights[i], ok = y !== null && Math.abs(y - base) < 0.45; // 不同層的橋面不算
             if (ok) this.covered++;
             this.positions[i * 3 + 1] = (ok ? y! : base) + LIFT;
-            this.colors.set([1, 1, 1, ok ? this.opacity : 0], i * 4);
+            const d = ((i % COLS) / (COLS - 1) - 0.5) ** 2 + (Math.floor(i / COLS) / (ROWS - 1) - 0.5) ** 2;
+            const falloff = this.round ? Math.max(0, 1 - 4 * d) ** 3 : 1;
+            this.colors.set([1, 1, 1, ok ? this.opacity * falloff : 0], i * 4);
         }
         this.view.enabled = this.covered > 0 && this.opacity > 0.01;
         if (this.view.enabled) this.view.mesh!.updateSubMesh(0, this.geometry());

@@ -5,7 +5,7 @@ export enum Role { DRIVE, FOOT, RIDE, HANG, FLY, DIP }
 
 /** 這一刻的行車狀態，介面用 MODE_TEXT 顯示。 */
 export enum Mode { IDLE, GAS, COAST, BRAKE, AIR, FLIP, BUMPED, THROWN, RUN, STAND, RIDE, HELP, FLY, HOVER, WORK, DIP }
-export const MODE_TEXT = ['待發', '加速', '滑行', '煞車', '騰空', '翻車！', '撞飛！', '飛出去！', '跑步', '徒步', '坐頭上', '求救', '飛起來了', '定格', '就位', '吊著'];
+export const MODE_TEXT = ['待發', '加速', '滑行', '煞車', '騰空', '翻倒！', '撞飛！', '飛出去！', '跑步', '徒步', '坐頭上', '求救', '飛起來了', '定格', '就位', '吊著'];
 
 /** 一位玩家在一步裡的操作。連線時傳的就是這個，不傳位置，伺服器才能自己判定。 */
 export interface Drive {
@@ -110,6 +110,8 @@ export class Cart {
 
     /** 被撞之後失去控制的剩餘秒數 */
     kick = 0;
+    /** 單人球或雙人大球距離下一次可以跳的秒數，隨快照保存。 */
+    jumpWait = 0;
     /** 被撞飛的演出：剩餘秒數、總長、方向、力道 0～1，外觀據此旋轉、側傾 */
     bounced = 0;
     bounceTime = 0;
@@ -146,14 +148,15 @@ export class Cart {
     flight = 0;
     farthest = 0;
 
-    /** 讀這一步的操作，換算成施力方向：以鏡頭為準，用方向盤時以車頭為準。合車時兩個人的方向要相加，所以左右也算進去。 */
-    take(d: Drive) {
-        const seated = d.wheel && (this.role === Role.DRIVE || this.role === Role.RIDE), yaw = seated ? this.heading : d.yaw, s = Math.sin(yaw), c = Math.cos(yaw);
-        this.wheel = seated && this.role === Role.DRIVE && !this.aimed;
-        this.helm = this.wheel ? d.x : 0;
-        const x = this.wheel ? 0 : d.x, k = 1 / Math.max(1, Math.hypot(x, d.y));
+    /** 大球按站位分工。先過濾反向輸入再正規化，按錯方向也不會吃掉前進的力道。 */
+    take(d: Drive, side = 0, sharedYaw = this.heading) {
+        const seated = d.wheel && (this.role === Role.DRIVE || this.role === Role.RIDE), yaw = seated ? sharedYaw : d.yaw, s = Math.sin(yaw), c = Math.cos(yaw);
+        const turn = side * d.x < 0 ? 0 : d.x;
+        this.wheel = seated && this.role === Role.DRIVE && !this.aimed && !side;
+        this.helm = this.wheel ? turn : 0;
+        const x = this.wheel ? 0 : turn, k = 1 / Math.max(1, Math.hypot(x, d.y));
         this.look = d.yaw;
-        this.stickX = d.x;
+        this.stickX = turn;
         this.stickY = d.y;
         this.wantBrake = d.brake;
         this.grip = d.hold;
@@ -165,7 +168,7 @@ export class Cart {
 
     /** 往下量到的地面高度（沒有就 null），更新離地與車速。 */
     sense(ground: number | null) {
-        this.grounded = ground !== null && this.y - ground < 0.12;
+        this.grounded = ground !== null && this.y - ground < 0.12 && this.jumpWait <= TUNE.jumpCooldown - 0.06;
         this.measure();
     }
 
@@ -193,6 +196,7 @@ export class Cart {
 
     still() {
         this.vx = this.vy = this.vz = 0;
+        this.jumpWait = 0;
         this.speed = this.flip = this.hold = this.lean = this.risk = this.tip = this.kick = this.bounced = this.draft = this.heat = this.surge = this.stall = this.jam = this.spin = 0;
         this.rest = 0;
         this.turbo = false;

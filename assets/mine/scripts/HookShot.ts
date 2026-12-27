@@ -4,7 +4,7 @@ import { Pull } from './sim/Grapple';
 const { ccclass, property } = _decorator;
 
 /** 發射管口、車尾鉤環的中心在車上的哪裡 */
-const MUZZLE = [0, 0.19, -0.26], SOCKET = [0.72, 1.05, 1.15];
+const MUZZLE = [0, 0.19, -0.26], SOCKET = [0.32, 0.32, 0.29];
 /** 鉤子收回來要幾秒；飛出去時往上拋多高；爪子從綁繩子的地方往前伸多長 */
 const BACK = 0.24, ARC = 0.45, CLAW = 0.3;
 /** 鉤得到人的時候，鉤子往前探多少 m、變大多少，一秒幾下；可以鉤的鉤環變大多少 */
@@ -59,18 +59,28 @@ export class HookShot extends Component {
     private readonly skins: { view: MeshRenderer; plain: Material }[][] = [];
 
     start() {
+        this.mounts.forEach((m, i) => {
+            const side = i ? 1 : -1;
+            m.setPosition(side * 0.51, 0.99, -0.04);
+            this.hooks[i].setPosition(side * 0.51, 1.18, -0.30);
+            this.rings[i].setPosition(side * 0.32, 1.12, 0.34);
+        });
         this.homes.push(...this.hooks.map((h) => h.position.clone()));
         this.skins.push(...this.rings.map((r) => r.getComponentsInChildren(MeshRenderer).map((view) => ({ view, plain: view.sharedMaterials[view.sharedMaterials.length - 1]! }))));
     }
 
     /** 合車時內側的鉤子會卡到隊友，先收起來。side：-1 左、1 右、0 全部顯示。 */
-    tuck(side: number) {
-        [-1, 1].forEach((s, i) => { this.hooks[i].active = this.mounts[i].active = s !== side; });
-    }
+    private inside = 0;
+    tuck(side: number) { this.inside = side; }
 
     /** 由 MineStage 在車身更新之後呼叫。 */
     present(dt: number) {
         this.clock += dt;
+        this.hooks.forEach((hook, i) => {
+            const side = i ? 1 : -1;
+            hook.active = this.dir ? this.dir === side : this.out > 0 ? this.last === i : this.inside !== side && (this.hint === side || this.hint === 2);
+            this.rings[i].active = !!(this.lit & (1 << i));
+        });
         this.flash(dt);
         if (!this.node.activeInHierarchy) { this.out = 0; this.rope.hide(); return; }
         const i = this.dir ? (this.dir < 0 ? 0 : 1) : this.last, mount = this.mounts[i], home = Vec3.transformMat4(this.from, this.from.set(MUZZLE[0], MUZZLE[1], MUZZLE[2]), mount.worldMatrix);

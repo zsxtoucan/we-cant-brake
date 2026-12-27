@@ -95,7 +95,7 @@ export class WaitingRoom {
     sync(info: RoomInfo) {
         const { ui } = this;
         this.count = info.seats.filter(Boolean).length;
-        setText(this.title, `候車大廳   ${this.count} / ${SEATS}`);
+        setText(this.title, `集合大廳   ${this.count} / ${SEATS}`);
         this.slots.forEach((slot, i) => {
             const s = info.seats[i], name = ui.seatNames[i], state = ui.seatStates[i];
             name.node.parent!.active = !!s;
@@ -135,10 +135,10 @@ export class WaitingRoom {
         ui.copy.node.setPosition(493, top);
 
         const step = Math.min(312, (t.width - 60) / Math.max(this.count, 1));
-        const ppm = Math.min(94, step / 3.06), center = 85;
+        const ppm = Math.min(77, step / 3.06), center = 85;
         this.distance = this.focal / ppm;
-        this.pitch = Math.atan((this.height - 1.55) / this.distance) + Math.atan(center / this.focal);
-        const tagWidth = Math.min(260, step - 13), tagY = center - 1.73 * ppm - 46;
+        this.pitch = Math.atan((this.height - 1.92) / this.distance) + Math.atan(center / this.focal);
+        const tagWidth = Math.min(260, step - 13), tagY = center - 2 * ppm - 46;
         let n = 0;
         this.slots.forEach((slot, i) => {
             if (!slot.here) return;
@@ -149,7 +149,7 @@ export class WaitingRoom {
             fit(state, tagWidth - 18);
             if (mine) {
                 box(g, x, tagY, tagWidth + 6, 76, 21, ORANGE);
-                const y = Math.min(top - 68, center + 1.22 * ppm + 46) + 3 * Math.sin(this.time * 3);
+                const y = Math.min(top - 68, center + 1.92 * ppm + 46) + 3 * Math.sin(this.time * 3);
                 this.turnArea.node.setPosition(x, (y + tagY) / 2);
                 this.turnArea.setContentSize(Math.min(step, 3 * ppm), y - tagY + 48);
                 this.you.node.setPosition(x, y);
@@ -189,7 +189,7 @@ export class WaitingRoom {
         eye.getComponent(Camera)!.fov = 2 * DEG * Math.atan(this.ui.getComponent(UITransform)!.height / (2 * this.focal));
         eye.setWorldPosition(x0 + SIN * this.distance, point.y + this.height, z0 + COS * this.distance);
         eye.setRotationFromEuler(-this.pitch * DEG, YAW, 0);
-        const depth = this.distance * Math.cos(this.pitch) + (this.height - 1.55) * Math.sin(this.pitch);
+        const depth = this.distance * Math.cos(this.pitch) + (this.height - 1.92) * Math.sin(this.pitch);
         this.time += dt;
         this.hold -= dt;
         if (this.dragging === null && this.hold <= 0) this.turn *= Math.exp(-7 * dt);

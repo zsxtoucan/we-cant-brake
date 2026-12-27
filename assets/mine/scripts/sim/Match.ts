@@ -246,7 +246,7 @@ export class Match {
     /** 第 i 位現在會自動往前滑：開在一般道路上，附近沒有人等著救。 */
     rolls(i: number) {
         const { spots, carts, crew, roster, pace, route, work, tie } = this, { s } = spots[i];
-        return pace.cruise > Cruise.OFF && (pace.cruise === Cruise.ALL || s < route.trial) && !this.parking(s) && !tie.on(i) && !work.calm(carts[i]) && crew.pulling(i) < 0 && !roster.some((j) => carts[j].role === Role.HANG && Math.abs(spots[j].s - s) < 30);
+        return pace.cruise > Cruise.OFF && (pace.cruise === Cruise.ALL || s < route.trial) && !this.parking(s) && (!tie.on(i) || tie.starting(i)) && !work.calm(carts[i]) && crew.pulling(i) < 0 && !roster.some((j) => carts[j].role === Role.HANG && Math.abs(spots[j].s - s) < 30);
     }
 
     /** 第 i 位腳下的路。回傳的是同一個物件，下一次呼叫就會被蓋掉。 */
@@ -362,6 +362,7 @@ export class Match {
         this.crew.reset();
         this.work.reset();
         this.tie.loosen(true);
+        if (shared === 0) this.tie.start();
         this.team.resets++;
         this.fx(Fx.RESET, -1, -1, reason);
         this.muster();
@@ -446,7 +447,9 @@ export class Match {
         let votes = 0;
         for (const i of this.roster) {
             const c = carts[i];
-            c.take(inputs[i]);
+            const pair = this.pair(i);
+            if (pair?.locked) c.take(inputs[i], pair.left === i ? -1 : 1, pair.yaw);
+            else c.take(inputs[i]);
             c.retry = inputs[i].retry ? RETRY_TIME : Math.max(0, c.retry - dt);
             if (c.retry > 0) votes++;
         }
@@ -466,6 +469,7 @@ export class Match {
         for (const i of men) {
             const c = carts[i];
             c.cooldown = Math.max(0, c.cooldown - dt);
+            c.jumpWait = Math.max(0, c.jumpWait - dt);
             c.immune = Math.max(0, c.immune - dt);
             if (c.shy > 0 && (c.shy = Math.max(0, c.shy - dt)) === 0) c.ex = 0;
             this.under[i] = null;
@@ -1129,6 +1133,7 @@ export class Match {
         c.vy = up;
         c.knock(0.45, 0.8, 0.9);
         c.immune = 1.1;
+        this.tie.hit(i, c.vx, c.vz);
         this.fx(type, i, -1, p, 0, c.x, c.y + 1.2, c.z, 0.8);
     }
 

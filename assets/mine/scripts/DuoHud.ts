@@ -30,7 +30,7 @@ const BESIDE = 1.25;
 const BAR = 130;
 /** 雷達條往後、往前各看幾公尺 */
 const BACK = 100, FRONT = 160;
-/** 一次都沒有推過方向的人，停著幾秒之後畫出開車的鍵 */
+/** 一次都沒有推過方向的人，停著幾秒之後畫出踩球的鍵 */
 const LOST = 4;
 /** 從後面追來的東西離多遠開始提醒 m */
 const NEAR = 45;
@@ -41,14 +41,14 @@ const HIDDEN = 100 * Math.PI / 180, ROUND = [190, 140], ARROW = [[1.7, 0], [-0.9
 
 /** 操作說明，打開選單才看得到。key 是超載鍵。 */
 const HELP = {
-    online: (key: string) => `WASD 或方向鍵 駕駛　Shift 煞車（點放比較短）　${key} 按住超載　空白鍵 救人／上車／拉緊　按住滑鼠左右鍵（或 Z X）丟鉤子拉住左前、右前的隊友，放開就解開\n被鉤住時空白鍵 解開，接著後車時加 A D 是甩開　滑鼠／Q F 轉鏡頭　C 回正　R 提議回存點　H 收起畫面上的東西`,
-    solo: (key: string) => `WASD 或方向鍵 駕駛　Shift 煞車（點放比較短）　${key} 按住超載　空白鍵 救人／上車／拉緊　按住滑鼠左右鍵（或 Z X）丟鉤子拉住左前、右前的隊友，放開就解開\n被鉤住時空白鍵 解開，接著後車時加 A D 是甩開　滑鼠／Q F 轉鏡頭　C 回正　R 回存點　P 第二位玩家　H 收起畫面上的東西`,
-    shared: (key: string) => `P1　WASD 駕駛　左 Shift 煞車　${key} 超載　空白鍵 救人／上車／拉緊　按住滑鼠左右鍵（或 Z X）丟鉤子拉住左前、右前的隊友，放開就解開　滑鼠／Q F 轉鏡頭　C 回正\nP2　方向鍵　右 Shift 煞車　／ 超載　Enter 救人／上車／拉緊　N M 丟鉤子　J L 轉鏡頭　O 回正　｜　0 1 2 切畫面　P 換成電腦　R 回存點`,
-    touch: () => '左邊拖曳 開車　右邊滑動 轉鏡頭　右下角 煞車、超載、丟鉤子、敲頭與拉緊',
+    online: (key: string) => `WASD 或方向鍵 踩球　Shift 煞車（點放比較短）　${key} 按住超載　空白鍵 跳躍／救人／拉緊　按住滑鼠左右鍵（或 Z X）丟鉤子拉住左前、右前的隊友，放開就解開\n被鉤住時空白鍵 解開，牽著隊友時加 A D 是甩開　滑鼠／Q F 轉鏡頭　C 回正　R 提議回存點　H 收起畫面上的東西`,
+    solo: (key: string) => `WASD 或方向鍵 踩球　Shift 煞車（點放比較短）　${key} 按住超載　空白鍵 跳躍／救人／拉緊　按住滑鼠左右鍵（或 Z X）丟鉤子拉住左前、右前的隊友，放開就解開\n被鉤住時空白鍵 解開，牽著隊友時加 A D 是甩開　滑鼠／Q F 轉鏡頭　C 回正　R 回存點　P 第二位玩家　H 收起畫面上的東西`,
+    shared: (key: string) => `P1　WASD 踩球　左 Shift 煞車　${key} 超載　空白鍵 跳躍／救人／拉緊　按住滑鼠左右鍵（或 Z X）丟鉤子拉住左前、右前的隊友，放開就解開　滑鼠／Q F 轉鏡頭　C 回正\nP2　方向鍵　右 Shift 煞車　／ 超載　Enter 跳躍／救人／拉緊　N M 丟鉤子　J L 轉鏡頭　O 回正　｜　0 1 2 切畫面　P 換成電腦　R 回存點`,
+    touch: () => '左邊拖曳 踩球　右邊滑動 轉鏡頭　右下角 跳躍、煞車、超載、丟鉤子、敲頭與拉緊',
 };
 
 /**
- * 遊戲中的介面。開車時以畫面為主：不寫任何說明，只有時速、上方的進度，以及非知道不可的事，一律用圖案表示——誰快掉下去了、什麼東西追上來了、現在按互動鍵有用、機關還差誰。
+ * 遊戲中的介面。踩球時以畫面為主：不寫任何說明，只有時速、上方的進度，以及非知道不可的事，一律用圖案表示——誰快掉下去了、什麼東西追上來了、現在按互動鍵有用、機關還差誰。
  * 操作說明、里程、連線與效能的數字收在選單裡，按 Esc 才看得到。H 可以連這些都收起來。用手指操作時換一套排法，讓出兩個下角給搖桿與按鈕。
  */
 @ccclass('DuoHud')
@@ -415,11 +415,22 @@ export class DuoHud extends Component {
             g.fill();
             return;
         }
-        if (bond && bond.tug <= 0.05) { // 合著：畫一對車鉤，有人按了就張開變亮
+        if (bond?.locked && bond.tug <= 0.05) {
+            const side = i === bond.left ? -1 : 1;
             g.fillColor = PANEL;
-            g.roundRect(x - 44, y - 20, 88, 40, 20);
+            g.roundRect(x - 54, y - 21, 108, 42, 21);
             g.fill();
-            paintHook(g, x, y, 26, bond.free ? MINT : CREAM, bond.free > 0);
+            for (const j of [bond.left, bond.right]) {
+                g.fillColor = CHIPS[j];
+                g.circle(x + (j === bond.left ? -12 : 12), y, i === j ? 11 : 7);
+                g.fill();
+            }
+            g.fillColor = bond.free || cart.stickX * side > 0 ? MINT : CREAM;
+            g.moveTo(x + side * 46, y);
+            g.lineTo(x + side * 30, y + 12);
+            g.lineTo(x + side * 30, y - 12);
+            g.close();
+            g.fill();
         }
         const pull = bond ? bond.tug / TUNE.tugTime : held >= 0 ? crew.men[held].pull : cart.role === Role.HANG ? crew.men[i].pull : rope.on ? rope.strain : 0;
         if (pull <= 0.05) return;
@@ -478,7 +489,7 @@ export class DuoHud extends Component {
         match.carts.filter((_, j) => j !== i).forEach(({ node, state }, k) => {
             const slot = pane * TAGS + k, label = this.marks[slot], j = k < i ? k : k + 1, { hang } = crew.men[j], help = state.here && hang > 0 && !(hang <= TUNE.netBack && crew.net(j)), me = match.stage.visuals[j], under = state.here && !help && (state.role === Role.RIDE ? !me.topmost : crew.riders(j).length > 0);
             if (!state.here || !node.active && !help) { setText(label, ''); return; }
-            const onHead = under || state.role === Role.RIDE, p = onHead ? me.head.worldPosition : node.worldPosition, yaw = match.stage.chases[pane].yaw * Math.PI / 180, aside = under ? BESIDE : 0;
+            const onHead = under || state.role === Role.RIDE || state.role === Role.DRIVE && !help, p = onHead ? me.head.worldPosition : node.worldPosition, yaw = match.stage.chases[pane].yaw * Math.PI / 180, aside = under ? BESIDE : 0;
             const at = camera.worldToScreen(this.at, Vec3.set(this.at, p.x + Math.cos(yaw) * aside, p.y + (help ? 2.3 : under ? 0.55 : onHead ? 1.35 : 2.75), p.z + Math.sin(yaw) * aside)), behind = at.z > 1;
             const u = behind ? 1 - at.x / camera.width : at.x / camera.width, v = behind ? 0 : at.y / camera.height, seen = !behind && u > 0.02 && u < 0.98 && v > LOWEST && v < 0.97;
             const x = x0 + u * (x1 - x0), y = -h / 2 + v * h, room = (Math.abs(x) < 250 ? this.head : h / 2 - 96) - 34;

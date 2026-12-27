@@ -59,7 +59,7 @@ const nextStart = (place: number, by: number) => Math.max(0, Math.min(PLACES.len
 const nextArea = (place: number, by: number) => { const k = PLACES.findIndex((p) => areaOf(p) === areaOf(PLACES[place]) + by); return k < 0 ? place : k; };
 
 /** 自動滑行的選項，順序和 Cruise 相同 */
-const CRUISES = ['關閉', '只在試車道', '全程'];
+const CRUISES = ['關閉', '只在練習區', '全程'];
 const cruiseName = (cruise: Cruise) => `自動滑行　${CRUISES[cruise]}`;
 
 /** 上次在完整路線上走到第幾個存點；地圖換過就不算，沒有是 0。 */
@@ -75,7 +75,7 @@ const span = (time: number) => `${time >= 3600 ? `${Math.floor(time / 3600)} 小
 const TITLES: { title: string; key: Exclude<keyof Score, 'name'>; least: number; say(n: number): string }[] = [
     { title: '救援王', key: 'saved', least: 1, say: (n) => `救了 ${n} 次` },
     { title: '套索高手', key: 'hooked', least: 1, say: (n) => `鉤中 ${n} 次` },
-    { title: '翻車王', key: 'flips', least: 1, say: (n) => `翻了 ${n} 次` },
+    { title: '翻滾王', key: 'flips', least: 1, say: (n) => `翻了 ${n} 次` },
     { title: '空中飛人', key: 'thrown', least: 1, say: (n) => `被撞飛 ${n} 次` },
     { title: '最遠彈飛', key: 'far', least: 8, say: (n) => `飛了 ${Math.round(n)} 公尺` },
     { title: '最愛坐頭上', key: 'rode', least: 3, say: (n) => `坐了 ${Math.round(n)} 秒` },
@@ -86,14 +86,14 @@ function praise({ men }: Result) {
         const best = Math.max(...list.map((m) => m[key]));
         return best >= least ? `${title}　${list.filter((m) => m[key] === best).map((m) => m.name).slice(0, 2).join('、')}（${say(best)}）` : '';
     }), calm = list.filter((m) => !m.flips && !m.thrown);
-    if (calm.length) lines.push(`最冷靜　${calm.map((m) => m.name).slice(0, 3).join('、')}（沒翻車也沒被撞飛）`);
+    if (calm.length) lines.push(`最冷靜　${calm.map((m) => m.name).slice(0, 3).join('、')}（沒翻倒也沒被撞飛）`);
     return lines.filter(Boolean);
 }
 
-/** 試玩路線多說兩行：自由開車、綁著繩子、一起出力各佔多少，第一次等人與拉人在哪裡。調路線時看這個 */
+/** 試玩路線多說兩行：自由踩球、綁著繩子、一起出力各佔多少，第一次等人與拉人在哪裡。調路線時看這個 */
 function trialNote({ time, roped, joint, waited, helped }: Result) {
     const share = (t: number) => `${Math.round(t / Math.max(1, time) * 100)}%`, first = [waited && `第一次等隊友　${Math.round(waited)} 公尺`, helped && `第一次拉住朋友　${Math.round(helped)} 公尺`].filter(Boolean);
-    return [`自由開車 ${share(time - roped - joint)}　綁著繩子 ${share(roped)}　一起出力 ${share(joint)}`, ...(first.length ? [first.join('　')] : [])];
+    return [`自由踩球 ${share(time - roped - joint)}　綁著繩子 ${share(roped)}　一起出力 ${share(joint)}`, ...(first.length ? [first.join('　')] : [])];
 }
 
 /** 成績單的文字。 */
@@ -508,7 +508,7 @@ export class Lobby extends Component {
         this.ready.color = wait ? CREAM : this.buttonInk;
         setText(this.ready, host ? wait || `開始（${count} 人）` : ready ? '取消準備' : '準備');
         const hint = count < LEAST ? '把房號或邀請連結傳給朋友，2 人就能出發'
-            : host && !wait ? '全員到齊，出發吧！' : ready ? '等房主發車' : '左右拖曳自己的礦車，轉一圈看看';
+            : host && !wait ? '全員到齊，出發吧！' : ready ? '等房主出發' : '左右拖曳自己的角色，轉一圈看看';
         setText(this.roomNote, info.gone ? `${info.gone} 離開了` : hint);
     }
 
@@ -530,7 +530,7 @@ export class Lobby extends Component {
             say('過關！', [...report(r, info.route), ...(again.length ? ['', `${again.join('、')} 想再來一次！`] : [])].join('\n'), host ? wait || '再來一次' : info.seats[link.me]?.ready ? '等房主開始……' : '再來一次', '離開房間');
         } else if (judging) say(`${out} 還沒回來`, '已經等了 30 秒，要繼續等嗎？', '繼續等', enough ? '不等了，先玩' : '讓他離開');
         else if (info.asking) say(`${out} 斷線了`, `等 ${info.seats[info.judge]?.name ?? '房主'} 決定要不要繼續等`, '', '離開房間');
-        else say(`${out} 斷線了`, `遊戲先暫停，座位保留${left}${enough ? '\n先玩的話，他回來會搭上隊友的車' : ''}`, enough && info.judge === link.me ? '不等了，先玩' : '', '離開房間');
+        else say(`${out} 斷線了`, `遊戲先暫停，座位保留${left}${enough ? '\n先玩的話，他回來會跳到隊友頭上' : ''}`, enough && info.judge === link.me ? '不等了，先玩' : '', '離開房間');
     }
 
     /** 對話框的排法：過關的成績單比較高。 */
@@ -586,7 +586,7 @@ export class Lobby extends Component {
             this.tunes[0].node.setPosition(sound - 136, top);
             this.outside.node.active = platform.hosted;
             this.outside.node.setPosition(104 - t.width / 2, t.height / 2 - 42);
-            setText(this.keys, platform.touch ? '左邊拖曳 開車　右邊滑動 轉鏡頭　右下角 煞車、超載、丟鉤子、敲頭與拉緊' : `WASD 駕駛　Shift 煞車　${platform.turboName} 超載　空白鍵 救人／上車／拉緊　滑鼠左右鍵 按住丟鉤子　滑鼠 轉鏡頭　Esc 放開滑鼠`);
+            setText(this.keys, platform.touch ? '左邊拖曳 踩球　右邊滑動 轉鏡頭　右下角 跳躍、煞車、超載、丟鉤子、敲頭與拉緊' : `WASD 踩球　Shift 煞車　${platform.turboName} 超載　空白鍵 跳躍／救人／拉緊　滑鼠左右鍵 按住丟鉤子／合體時按一下分開　滑鼠 轉鏡頭　Esc 放開滑鼠`);
         }
         if (page === Page.MENU) {
             for (const label of this.drills) label.node.active = this.alone;

@@ -1,5 +1,6 @@
 import { Look, Rail } from './Course';
 import { Arm, Builder, Mark, Pass } from './Layout';
+import { TUNE } from './Tuning';
 
 // 第 1、2 區。每一段都是 300 公尺；at 從這一段的開頭算起，d 是離中心線往右幾公尺。
 
@@ -12,7 +13,7 @@ export function testTrack(b: Builder) {
     b.run(40);
     b.stop(16, '起點');
     b.run(60, { turn: 42, rise: -1.5, wide: 22 });
-    b.pillar(52, 0, 1.5);
+    b.pillar(TUNE.startPost, 0, 1.5);
     b.barrier(66, -13, -1);
     b.barrier(82, 1, 12);
     b.sign(92, -9, Mark.SLOW);

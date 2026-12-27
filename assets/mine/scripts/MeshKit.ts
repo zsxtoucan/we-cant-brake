@@ -7,7 +7,7 @@ const LAYOUT = [new Attribute(AttributeName.ATTR_POSITION, Format.RGB32F), new A
 const FLOATS = 9, STRIDE = FLOATS * 4;
 
 /** 把頂點資料排成顯示卡要的格式。引擎內建的 createMesh 一個一個數字寫，邊玩邊搭路會卡，所以自己排。 */
-function toMesh({ positions: p, normals: n, uvs, colors, indices }: Brush) {
+export function toMesh({ positions: p, normals: n, uvs, colors, indices }: Brush) {
     const count = p.length / 3, size = count * STRIDE, data = new Uint8Array(size + indices.length * 2), f = new Float32Array(data.buffer, 0, count * FLOATS), low = new Vec3(Infinity, Infinity, Infinity), high = new Vec3(-Infinity, -Infinity, -Infinity);
     for (let i = 0, o = 0, a = 0; i < count; i++, o += FLOATS, a += 3) {
         const x = f[o] = p[a], y = f[o + 1] = p[a + 1], z = f[o + 2] = p[a + 2], c = i * 4, b = i * STRIDE + 32;

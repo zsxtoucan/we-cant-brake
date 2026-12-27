@@ -108,7 +108,7 @@ export class TowerVisual {
         Quat.fromEuler(turn, 0, -under.heading * DEG, 0);
         Quat.slerp(base, turn, under.node.worldRotation, SLOPE); // 站在斜坡上會自己站直一點
         under.weight = SQUASH * list.length;
-        const low = SEAT_Y + under.crown, tall = list.reduce((h, j) => h + stage.visuals[j].crown, 0), duck = clamp(1 - (match.road.plan.headroom(cart.at, 1.5 + cart.speed * EARLY) - SPARE - low) / tall, 0, DUCK);
+        const low = under.standing + under.crown, tall = list.reduce((h, j) => h + stage.visuals[j].crown, 0), duck = clamp(1 - (match.road.plan.headroom(cart.at, 1.5 + cart.speed * EARLY) - SPARE - low) / tall, 0, DUCK);
         this.crown(under, free, p);
         let lift = 0, gaps = 0;
         list.forEach((j, n) => {
@@ -159,7 +159,7 @@ export class TowerVisual {
     /** 頭頂可以坐人的地方（畫面座標）。翻滾時用沒有翻的車身去算，free 是幾成。 */
     private crown(v: CartVisual, free: number, out: Vec3) {
         Vec3.transformMat4(out, out.set(0, v.crown, 0), v.seat.worldMatrix);
-        return free < 0.01 ? out : Vec3.lerp(out, out, Vec3.transformMat4(this.q, this.q.set(0, SEAT_Y + v.crown, 0), v.node.worldMatrix), free);
+        return free < 0.01 ? out : Vec3.lerp(out, out, Vec3.transformMat4(this.q, this.q.set(v.tumble.position.x, v.standing + v.crown, 0), v.node.worldMatrix), free);
     }
 
     /** 下面空了一格：等一下、掉下來、輕輕彈一下。floor 是下面那個人現在離開原位多高；回傳自己多高。 */

@@ -72,9 +72,9 @@ export class Hooks {
     }
 
     /** 第 i 位正自由地開著自己的車：沒有合車、不在工作區、沒有串著安全繩。 */
-    driving(i: number) {
+    driving(i: number, throwing = false) {
         const { carts, work, tie } = this.match, c = carts[i];
-        return c.here && c.role === Role.DRIVE && !this.match.pair(i) && !work.calm(c) && !tie.on(i);
+        return c.here && c.role === Role.DRIVE && !this.match.pair(i) && !work.calm(c) && (!tie.on(i) || throwing && tie.starting(i));
     }
 
     private tie(i: number, j: number) {

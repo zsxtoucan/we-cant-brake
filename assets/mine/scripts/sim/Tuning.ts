@@ -71,6 +71,9 @@ export const TUNE = {
     footSpeed: 6.8,
     /** 重力 m/s²，與 demo 相同 */
     gravity: 20,
+    /** 踩球跳躍的垂直初速 m/s 和兩次起跳的最短間隔。平路約跳高 1 m、滯空 0.64 秒。 */
+    jumpSpeed: 6.4,
+    jumpCooldown: 0.9,
     /** 掉到比附近的路面低這麼多還沒有人處理，就由安全繩帶回來 */
     killHeight: -24,
     /** 下坡時滑行阻力變小、極速變高：坡度每 1（45 度）少幾 m/s²、多幾 m/s；超過極速的部分另外有風阻，每 m/s 多幾 m/s² */
@@ -351,6 +354,12 @@ export const TUNE = {
     tieTime: 1.2,
     /** 踩著煞車能抵消幾成 */
     tieBrake: 0.75,
+    /** 試車道起點繩。柱子中心、鉤尖離柱心幾公尺、解扣線、繩長、最久勾住幾秒。 */
+    startPost: 52,
+    hookOffset: 2.2,
+    startFree: 96,
+    startLine: 5.2,
+    snagTime: 0.85,
     /** 兩人短繩：前後兩台最遠多少 m；開進停車區幾秒後扣上；等不到隊友，幾秒後可以自己先走 */
     leashLength: 6.5,
     leashSettle: 0.3,

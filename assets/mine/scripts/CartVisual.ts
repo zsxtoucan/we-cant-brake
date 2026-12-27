@@ -1,5 +1,6 @@
 import { _decorator, Component, Material, math, MeshRenderer, Node, Quat, Vec3 } from 'cc';
 import { CartController, groundBelow } from './CartController';
+import { BalanceBall, SINGLE, DOUBLE, STANCE } from './BalanceBall';
 import { Cart, Mode, Role } from './sim/Cart';
 import { haste, rush, TUNE } from './sim/Tuning';
 const { ccclass, property } = _decorator;
@@ -169,6 +170,31 @@ export class CartVisual extends Component {
     /** 現在被壓扁幾成 */
     flat = 0;
 
+    ball: BalanceBall | null = null;
+    partner: CartVisual | null = null;
+    sideOnBall = 0;
+    ballYaw = 0;
+    spread = 0;
+    private radius = SINGLE;
+    private sharedTime = 0;
+    private leaping = false;
+
+    mountBall(slot: number, paint: Material) {
+        this.ball = new BalanceBall(this.cart!.node, slot, paint);
+        // 繩鉤仍由 HookShot 管理，其他舊車體零件全部收起。
+        for (const part of this.shell!.children) part.active = false;
+    }
+
+    onDestroy() {
+        this.ball?.destroy();
+    }
+
+    get standing() {
+        if (!this.ball || !this.cart?.state.hasCart) return SEAT_Y;
+        const x = this.sideOnBall * (STANCE + this.spread);
+        return this.radius + Math.sqrt(this.radius ** 2 - x ** 2) + STAND;
+    }
+
     start() {
         this.hatHome.set(this.hat.position);
         this.hatTilt.set(this.hat.eulerAngles);
@@ -196,10 +222,15 @@ export class CartVisual extends Component {
             }
             if (this.shell) {
                 this.shell.active = cart.hasCart || this.away;
-                for (const f of this.feet) f.active = !cart.hasCart;
+                for (const f of this.feet) f.active = !!this.ball || !cart.hasCart;
             }
             if (cart.role !== Role.RIDE) this.heading = cart.heading; // 疊在別人頭上時的位置與朝向由 TowerVisual 擺
-            if (cart.role === Role.DRIVE) { this.align(cart, dt); this.spinWheels(cart, dt); }
+            if (this.ball) {
+                if (!cart.hasCart || this.sideOnBall > 0) this.ball.node.active = false;
+                if (cart.hasCart) this.rollBall(cart, dt);
+            }
+            if (cart.role === Role.DRIVE && this.ball) this.balance(cart, dt);
+            else if (cart.role === Role.DRIVE) { this.align(cart, dt); this.spinWheels(cart, dt); }
             else if (cart.role === Role.FOOT) this.run(cart, dt);
             else if (cart.role !== Role.RIDE) this.dangle(cart, dt);
             this.setLamp(cart.role === Role.DRIVE && (cart.braking || cart.flip > 0));
@@ -265,9 +296,65 @@ export class CartVisual extends Component {
         shell.active = true;
         shell.setWorldPosition(at);
         shell.setWorldRotation(Quat.fromEuler(this.rotation, climb, -yaw * DEG, 0));
+        if (this.ball) {
+            this.ball.place(at.x, at.y, at.z, SINGLE, Math.sin(yaw) * far, -Math.cos(yaw) * far);
+            return;
+        }
         this.wheelTurn -= far / WHEEL_RADIUS;
         for (const w of this.wheels) w.setRotationFromEuler(this.wheelTurn * DEG, 0, 0);
         this.setLamp(false);
+    }
+
+    /** 合體仍用左右兩處探地，畫面只在兩點中央畫一顆球。任一人還在橋上就能撐住。 */
+    private rollBall(cart: Cart, dt: number) {
+        const p = this.cart!.node.worldPosition, peer = this.partner?.cart;
+        if (!peer) {
+            this.sharedTime = 0;
+            this.radius = SINGLE;
+            this.ball!.place(p.x, p.y, p.z, SINGLE, cart.vx * dt, cart.vz * dt);
+            return;
+        }
+        // 合起來先膨脹、彈一下，腳下的高度用同一條曲線。
+        this.sharedTime += dt;
+        const t = Math.min(1, this.sharedTime / 0.28);
+        this.radius = DOUBLE - 0.47 * (1 - t) ** 2 * Math.cos(Math.PI * 1.65 * t);
+        this.heading = this.ballYaw;
+        const q = peer.node.worldPosition, x = (p.x + q.x) / 2, z = (p.z + q.z) / 2;
+        const y = cart.grounded !== peer.state.grounded ? Math.max(p.y, q.y) : (p.y + q.y) / 2;
+        this.node.setWorldPosition(x, y, z);
+        if (this.sideOnBall < 0) this.ball!.place(x, y, z, this.radius, (cart.vx + peer.state.vx) * dt / 2, (cart.vz + peer.state.vz) * dt / 2, this.partner!.ball!.slot);
+    }
+
+    /** 球滾、人跑。雙人各站在球頂的一側，兩腳按球面高度交替踩踏。 */
+    private balance(cart: Cart, dt: number) {
+        const r = this.radius, offset = this.sideOnBall * (STANCE + this.spread);
+        const jumping = cart.jumpWait > 0 && !cart.grounded;
+        if (this.leaping && cart.grounded && cart.jumpWait > 0) this.settle();
+        this.leaping = jumping;
+        if (!this.partner) this.node.setPosition(0, 0, 0);
+        this.pitch = this.bank = this.rise = 0;
+        this.node.setRotationFromEuler(0, -this.heading * DEG, 0);
+        const pace = Math.min(1, cart.speed / 6);
+        this.stride += dt * Math.min(22, cart.speed * 2.3);
+        const step = Math.sin(this.stride), wave = Math.sin(this.clock * 3 + this.sideOnBall);
+        const s = Math.sin(this.heading), c = Math.cos(this.heading);
+        const tug = -this.tugX * c - this.tugZ * s, risk = math.clamp01(cart.risk / TUNE.flipRisk);
+        if (!cart.flip && Math.abs(cart.lean) > 1) this.outward = Math.sign(cart.lean);
+        const turn = math.clamp(-cart.lean * 0.57, -11, 11) + this.outward * 17 * risk + tug;
+        this.tilt += (turn - this.tilt) * (1 - Math.exp(-10 * dt));
+        this.rub = Math.max(0, this.rub - dt * 5);
+        const flip = cart.flip > 0 ? 1 - cart.flip / TUNE.flipTime : 0;
+        const hit = cart.bounced > 0 ? 1 - cart.bounced / cart.bounceTime : 0, swing = Math.sin(Math.PI * hit);
+        this.spin = cart.bouncePower >= 0.7 ? -360 * (1 - (1 - hit) ** 2) : 0;
+        const roll = this.tilt + this.outward * 360 * flip - (cart.bounceX * c + cart.bounceZ * s) * 30 * swing + 2 * wave + 4 * step * pace + 4 * this.rub * Math.sin(this.clock * 52);
+        const lift = Math.abs(step) * 0.055 * pace + 1.65 * Math.sin(Math.PI * flip) + 0.42 * swing;
+        this.tumble.setPosition(offset, this.standing + lift, 0);
+        this.tumble.setRotationFromEuler(jumping ? math.clamp(cart.vy * 2, -15, 15) : cart.braking ? 14 : -6 * pace, this.spin, roll);
+        this.feet.forEach((foot, i) => {
+            const h = this.footHomes[i], a = this.stride + i * Math.PI, z = h.z + Math.sin(a) * 0.21 * pace;
+            const curve = Math.sqrt(Math.max(0, r * r - (offset + h.x) ** 2 - z * z)) - Math.sqrt(r * r - offset ** 2);
+            foot.setPosition(h.x, h.y + curve + (jumping ? 0.11 : Math.max(0, Math.cos(a)) * 0.19 * pace), z);
+        });
     }
 
     /** 量四輪下方地面，算出車身的高度、俯仰與側傾。 */
@@ -347,7 +434,7 @@ export class CartVisual extends Component {
         this.node.setPosition(0, 0, 0);
         Quat.fromEuler(this.rotation, this.pitch * DEG, -this.heading * DEG, this.bank * DEG);
         this.node.setRotation(this.rotation);
-        this.roll(0, 0, cart.hasCart ? SEAT_Y : HANG_Y);
+        this.roll(0, 0, cart.hasCart ? this.standing : HANG_Y);
         this.kickFeet(1);
     }
 
@@ -422,10 +509,12 @@ export class CartVisual extends Component {
         if (ride) pose = cart!.wantBrake ? HUG : wild ? PANIC : this.layer > 0 || this.topmost ? HAT : REST;
         else if (role === Role.FLY || role === Role.HANG && !cart!.hasCart || role === Role.DIP && this.nose >= 0 || cart && (cart.flip > 0 || cart.bounced > 0 && cart.bouncePower >= 0.7)) pose = PANIC;
         else if (role === Role.FOOT) pose = REST;
+        else if (this.leaping && role === Role.DRIVE) pose = PANIC;
         hands.forEach((h, i) => {
             const side = i ? 1 : -1, busy = this.blow > 0 && cart!.swingDir === side, to = !busy ? pose : cart!.swing > 0 ? RAISE : SLAP, k = 1 - Math.exp(-to.rate * dt), beat = to === PANIC ? (0.3 + this.sway * 0.5) : 0;
             h.x += (to.x + Math.sin(clock * 15 + i * 2.1) * beat * 0.6 - h.x) * k;
-            h.y += (to.y + Math.cos(clock * 17 + i * 1.7) * beat * 0.6 - h.y) * k;
+            const balance = this.ball && to === RIM ? side * (0.28 * Math.sin(clock * 5) - this.tilt * 0.035) : 0;
+            h.y += (to.y + balance + Math.cos(clock * 17 + i * 1.7) * beat * 0.6 - h.y) * k;
             h.z += (to.z + Math.sin(clock * 13 + i * 2.6) * beat + (role === Role.FOOT ? Math.sin(this.stride + i * Math.PI) * 0.5 : 0) - h.z) * k;
             h.long += (to.long - h.long) * k;
             arms[i].setRotation(Quat.rotationTo(this.rotation, Vec3.UP, this.aim.set(h.x * side, h.y, h.z).normalize()));

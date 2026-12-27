@@ -307,6 +307,29 @@ export class RoadPlan {
         pieces.push({ name, at: [p.x - origin[0], p.y - origin[1], p.z - origin[2]], turn: [lie ? this.pitch(s) : 0, this.yaw(s) - turn, 0], size: typeof size === 'number' ? [size, size, size] : size });
     }
 
+    /** 試車道的大黃鉤。鉤尖和模擬共用位置，兩翼保留超車空間。 */
+    private startHook({ work, origin }: Chunk) {
+        const steel: Vec = [0.14, 0.19, 0.25], gold: Vec = [1, 0.65, 0.06], red: Vec = [0.89, 0.15, 0.05];
+        const pole = this.line(TUNE.startPost, 0, 0, origin);
+        const hook = this.line(TUNE.startPost - TUNE.hookOffset, 0, 0, origin);
+        const beam = (a: Vec, b: Vec, w: number, h: number, col: Vec) =>
+            work.bar(work.frame.paint, a, b, w, h, { col, round: 0.09, up: pole.f });
+        beam(spot(pole, 0, -0.4), spot(pole, 0, 4.85), 2.25, 2.2, steel);
+        for (let n = 0; n < 4; n++) {
+            beam(spot(pole, 0, n * 0.3), spot(pole, 0, (n + 1) * 0.3), 3, 3, n % 2 ? steel : gold);
+        }
+        beam(spot(pole, 0, 4.5), spot(hook, 0, 4.5), 2.7, 0.64, red);
+        beam(spot(hook, 0, 4.5), spot(hook, 0, 3.55), 0.26, 0.3, steel);
+        const curve = [[0, 3.65], [0, 3.1], [0.65, 2.5], [0.65, 1.92], [0.22, 1.55], [-0.32, 1.55], [-0.78, 1.98], [-0.72, 2.5]];
+        for (let i = 1; i < curve.length; i++) {
+            const [a, b] = curve[i - 1], [x, y] = curve[i];
+            beam(spot(hook, a, b), spot(hook, x, y), 0.44, 0.44, gold);
+        }
+        for (const side of [-1, 1]) {
+            beam(spot(hook, side * 1.1, 4.8), spot(hook, side * 1.1, 5.2), 0.34, 0.34, gold);
+        }
+    }
+
     private furniture(chunk: Chunk, inside: (s: number) => boolean, theme: Theme) {
         const { route } = this, { path } = this.course, { origin, work } = chunk, rock = theme.rock;
         for (const b of route.blocks) {
@@ -316,6 +339,10 @@ export class RoadPlan {
             else if (b.look === Prop.SPRING) this.put(chunk, 'Bumper', b.s, b.d, 0, b.turn, 1);
             else if (b.look === Prop.DIVIDER) divider(work, this.line(b.s - b.long, 0, 0, origin), this.line(b.s + b.long, 0, 0, origin), b.d, b.tall);
             else if (b.look === Prop.PILLAR) {
+                if (b.s === TUNE.startPost && b.d === 0) {
+                    this.startHook(chunk);
+                    continue;
+                }
                 const k = b.wide * 1.32;
                 if (rock === 5) { this.put(chunk, 'Chimney', b.s, b.d, 0, b.turn, [b.wide / 1.15, 0.62, b.wide / 1.15]); continue; } // 工廠裡是鋼柱
                 this.put(chunk, `Rock${rock}${'ABC'[Math.round(b.s) % 3]}`, b.s, b.d, 1.2, b.turn, [k, 6.2, k]);
