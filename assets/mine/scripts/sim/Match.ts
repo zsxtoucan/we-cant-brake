@@ -475,7 +475,7 @@ export class Match {
             this.under[i] = null;
             if (!free(c)) continue;
             c.sense(course.ground(c.x, c.y + 0.5, c.z, 2.5, c.at));
-            if (c.grounded) this.under[i] = course.under;
+            if (c.grounded) { this.under[i] = course.under; c.jumpWait = Math.min(c.jumpWait, TUNE.jumpRest); }
         }
         this.machines(dt);
         for (const g of this.gongs) g.step(dt);
@@ -521,17 +521,25 @@ export class Match {
             if (c.role !== Role.RIDE) c.steer(dt);
             if (free(c)) {
                 course.pass = this.tie.passes(i);
-                course.climb = c.jumpWait > 0 && !c.grounded;
+                const hop = course.climb = c.jumpWait > 0 && !c.grounded;
+                if (hop && c.vy > 0 && c.bounced <= 0 && !this.lofts(i)) c.vy = Math.max(0, c.vy - TUNE.gravity * (TUNE.jumpCut - 1) * dt);
                 course.move(c, dt);
                 course.pass = -1;
                 course.climb = false;
                 if (course.sprung) this.spring(i);
+                else if (hop && course.ledge && c.vy > 0) continue; // 起跳太近，還在往上升就碰到台階：先擋住，升到邊上就翻過去，不彈開
                 else if (c.role === Role.DRIVE && c.flip <= 0 && (course.impact > TUNE.bonkSpeed || course.impact > 1.5 && course.struck?.look === Prop.FLAP || course.impact > TUNE.ramSpeed && course.struck?.look === Prop.BRICK)) this.bonk(i);
             } else if (c.role === Role.HANG || c.role === Role.DIP) course.track(c);
         }
         crew.settleRiders();
         this.tower.step(dt);
         this.watch(dt);
+    }
+
+    /** 空白鍵還按著，要跳到最高；大球只要有一個人按著就算。 */
+    private lofts(i: number) {
+        const bond = this.pair(i), { carts } = this;
+        return bond ? carts[bond.left].grip || carts[bond.right].grip : carts[i].grip;
     }
 
     /** 記下試玩要看的事：綁了多久、合作了多久、帶頭的人第一次在哪裡停下來等。 */
@@ -703,7 +711,7 @@ export class Match {
         this.attract(dt);
         for (let m = 0; m < roster.length; m++) for (let n = m + 1; n < roster.length; n++) {
             const i = roster[m], j = roster[n], a = carts[i], b = carts[j], dx = b.x - a.x, dz = b.z - a.z, h = Math.max(0.01, Math.hypot(dx, dz));
-            if (h > TOUCH + 1.5 || Math.abs(b.y - a.y) > 1.8) continue;
+            if (h > TOUCH + 1.5 || Math.abs(b.y - a.y) > 2.1) continue; // 跳得再高也越不過隊友的頭；上下兩層的礦道差 2.4 公尺，碰不到
             const nx = dx / h, nz = dz / h;
             if (a.role === Role.DRIVE && b.role === Role.DRIVE) this.bump(i, j, nx, nz, h, dt);
             else if (a.role === Role.FOOT && b.role === Role.DRIVE) this.bowl(i, j, nx, nz, h);

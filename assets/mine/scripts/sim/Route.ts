@@ -22,7 +22,7 @@ export const ROUTE = dig('八個礦區', 'eight-mines-3', oldMine, crystalCave, 
 /** 1 公里試玩路線 */
 export const TRIAL = dig('試玩路線', 'trial-8', trial);
 /** 2.4 公里的高低礦坑：丘陵、台階、斷口、上下兩層 */
-export const HIGHS = dig('高低礦坑', 'highs-1', highs);
+export const HIGHS = dig('高低礦坑', 'highs-2', highs);
 /** 房主可以選的路線；順序就是編號 */
 export const ROUTES: readonly Route[] = [ROUTE, TRIAL, HIGHS];
 /** 連線時核對：能選的路線兩邊都要一樣 */

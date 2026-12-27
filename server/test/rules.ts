@@ -213,19 +213,21 @@ const CASES: Record<string, () => string | void> = {
         check('先蹲一下', a.reach > 0 && a.grounded);
         g.run(TUNE.jumpWind);
         check('跳起來保有慣性，旁邊的人不會跳', a.vy > 5 && !a.grounded && a.speed > 11 && b.grounded && !b.jumpWait);
-        g.run(0.29);
-        check('跳高約一公尺', a.y - start > 0.88 && a.y - start < 1.22);
+        const top = (keep: number) => { let y = 0; g.until('著地', () => { y = Math.max(y, a.y - start); return a.grounded; }, 2, (i) => ({ hold: !i && (keep -= DT) > 0 })); return y; }, tap = top(0.05);
+        check(`輕點一下跳得低（${tap.toFixed(2)} 公尺）`, tap > 0.8 && tap < 1.25);
+        check('著地之後稍等才能再跳', a.jumpWait > 0 && match.crew.option(0)?.kind !== 'leap');
+        const again = (keep: number) => { g.run(TUNE.jumpRest + DT).step((i) => ({ act: !i, hold: !i })).run(TUNE.jumpWind, (i) => ({ hold: !i })); check('稍等之後可以再跳', a.vy > 5); return top(keep); }, full = again(2), half = again(0.2);
+        check(`按住跳得高（${full.toFixed(2)} 公尺），中途放開在兩者之間（${half.toFixed(2)}）`, full > 1.85 && full < 2.2 && half > tap + 0.25 && half < full - 0.2);
+        g.run(TUNE.jumpRest + DT).step((i) => ({ act: !i })).run(0.2, (i) => ({ hold: !i }));
         const vy = a.vy;
-        g.step((i) => ({ act: !i }));
+        g.step((i) => ({ act: !i, hold: !i }));
         check('半空不能二段跳', a.vy < vy);
-        g.run(0.4);
-        check('著地之後稍等才能再跳', a.grounded && a.jumpWait > 0 && match.crew.option(0)?.kind !== 'leap');
-        g.run(0.24).step((i) => ({ act: !i })).run(TUNE.jumpWind);
-        check('冷卻完可再跳', a.vy > 5);
+        g.until('著地', () => a.grounded, 2);
         // 蹲下去的那一瞬間衝出邊緣也還跳得起來
         const gap = HIGHS.hops.find((h) => h.long >= 6)!, edge = new Stage(1, 0, HIGHS).put([gap.s - 0.5, (gap.l + gap.r) / 2]).speed(0, 16);
         edge.step(() => ({ act: true })).run(TUNE.jumpWind + DT);
         check('踩著邊緣起跳', edge.match.carts[0].vy > 5 && edge.match.spots[0].s > gap.s);
+        return `輕點 ${tap.toFixed(1)} 公尺、按住 ${full.toFixed(1)} 公尺`;
     },
 
     大球一起跳() {
@@ -234,9 +236,10 @@ const CASES: Record<string, () => string | void> = {
             const [a, b] = g.match.carts;
             g.step((i) => ({ act: i === who || who === 2 })).run(TUNE.jumpWind);
             check('任一人或兩人一起按，兩邊只跳一次', a.vy > 5 && a.vy <= TUNE.jumpSpeed && Math.abs(a.vy - b.vy) < 0.02 && b.jumpWait === a.jumpWait);
-            g.run(0.3);
-            check('大球一起騰空', !a.grounded && !b.grounded && g.match.pair(0)?.locked);
-            g.run(0.45);
+            const from = a.y;
+            g.run(0.4, (i) => ({ hold: i === who })); // 只要有一個人按著就跳得高
+            check('大球一起騰空', !a.grounded && !b.grounded && g.match.pair(0)?.locked && (who === 2 ? a.y - from < 1.1 : a.y - from > 1.5));
+            g.run(0.6);
             check('大球一起落地，維持合體', a.grounded && b.grounded && g.match.pair(0)?.locked);
         }
     },
@@ -445,7 +448,7 @@ const CASES: Record<string, () => string | void> = {
             const g = new Stage(1, 0, HIGHS), { match } = g;
             let done = false;
             g.put([s - back, d]).speed(0, v);
-            while (g.t < sec && (match.spots[0].s < s + 12 || sec > 2)) g.step(() => { const act = !done && jump(match.spots[0].s - s); done ||= act; return { y: 1, act }; });
+            while (g.t < sec && (match.spots[0].s < s + 12 || sec > 2)) g.step(() => { const act = !done && jump(match.spots[0].s - s); done ||= act; return { y: 1, act, hold: done }; });
             return { g, c: match.carts[0], s: match.spots[0].s - s };
         };
         const up = hop(0, 1.2), mid = (up.l + up.r) / 2, never = () => false, wall = go(up.s, mid, 12, 14, never), over = go(up.s, mid, 12, 14, (at) => at > -5);
@@ -465,6 +468,77 @@ const CASES: Record<string, () => string | void> = {
         const down = HIGHS.segments[1].s + 20, dive = go(down, 0, 14, 15, never);
         check(`往下衝會飛起來，不會壞（到 ${dive.s.toFixed(1)}）`, dive.s > 6 && !dive.g.count(Fx.WRECK) && !dive.c.flip && dive.c.hasCart);
         return `跳上 1.2 公尺的台階還有 ${over.c.speed.toFixed(0)} m/s、跳過 ${gap.long} 公尺的斷口`;
+    },
+
+    每一處落差都跳得過() {
+        let fronts = 0, sides = 0;
+        const bad: string[] = [];
+        for (const route of ROUTES) {
+            const g = new Stage(1, 0, route), { match } = g, { course } = match, [c] = match.carts, [at] = match.spots, end = route.stops[route.stops.length - 1].s;
+            /** 從 (s, d) 用這個速度出發，到了 when 就按住空白鍵跳，朝同一個方向一直開到著地。 */
+            const go = (s: number, d: number, vs: number, vd: number, when: () => boolean) => {
+                g.put([s, d]).speed(0, vs).nudge(0, vd);
+                const v = Math.hypot(vs, vd), from = g.t;
+                let done = false;
+                while (g.t - from < 3 && !(done && g.t - from > 0.7 && c.grounded)) g.step(() => { const act = !done && when(); done ||= act; return { x: vd / v, y: vs / v, act, hold: done }; });
+            };
+            for (const h of route.hops) {
+                go(h.s - 9, (h.l + h.r) / 2, 13, 0, () => at.s > h.s - (h.long ? 2.2 : 4));
+                fronts++;
+                if (!c.grounded || !c.hasCart || at.s < h.s + h.long + 0.5) bad.push(`${route.name} ${h.s.toFixed(0)} 正面，只到 ${(at.s - h.s).toFixed(1)}`);
+            }
+
+            for (let s = 4; s < end; s += 4) for (let d = -14; d < 14; d += 0.5) { // 左右兩邊一高一低，中間沒有護欄：從低的那邊跳上去
+                course.done = route.tasks.filter((k) => k.to < s).length;
+                const a = course.top(s, d), b = course.top(s, d + 0.5);
+                if (a === null || b === null || Math.abs(a - b) < 0.5) continue;
+                const way = b > a ? 1 : -1, edge = d + 0.25, low = Math.min(a, b), high = Math.max(a, b), foot = course.top(s, edge - way * 2.6), beyond = [2, 4, 6].map((far) => course.top(s + far, edge + way * 0.8));
+                if (foot === null || Math.abs(foot - low) > 0.5 || beyond.some((y) => y === null || y < high - 0.5)) continue; // 前面就是斷口或台階的盡頭
+                if (route.slabs.some((q) => s > q.s0 && s < q.s1 && (Math.abs(q.l0 - edge) < 0.6 && q.left || Math.abs(q.r0 - edge) < 0.6 && q.right)) || route.sweepers.some((q) => Math.abs(q.s - s) < q.long + 6) || route.blocks.some((q) => Math.abs(q.s - s) < q.long + 3)) continue;
+                go(s, edge - way * 2.6, 2, way * 5, () => true);
+                sides++;
+                if (!c.grounded || !c.hasCart || (at.d - edge) * way < 0 && c.y < course.path.at(at.s).y - course.path.at(s).y + low + (high - low) * 0.8) bad.push(`${route.name} ${s} 側面 ${edge}，高 ${(high - low).toFixed(1)}`);
+            }
+        }
+        check(`跳不過去的地方：${bad.join('、')}`, !bad.length);
+        return `正面 ${fronts} 處、側面 ${sides} 處`;
+    },
+
+    用跳的闖不過機關() {
+        let tried = 0;
+        const hit: string[] = [];
+        for (const route of ROUTES) {
+            const g = new Stage(2, 0, route), { match } = g, { course } = match, [c] = match.carts, [at] = match.spots;
+            /** 在 s 前面 lead 公尺起跳，站到了 past 公尺後面就是闖過去了。 */
+            const go = (s: number, d: number, v: number, lead: number, past: number, done: number, open: () => boolean) => {
+                const from = s - lead - v * TUNE.jumpWind - 1.5;
+                if (course.top(from, d) === null) return false;
+                match.place([{ s: from, d }, { s: from - 45, d: 0 }], Math.max(0, route.stops.filter((q) => q.s <= from).length - 1), done);
+                g.run(0.1).speed(0, v);
+                tried++;
+                let jumped = false;
+                for (let n = 0; n < 130 && c.role === Role.DRIVE && !open(); n++) {
+                    g.step((i) => { const act = !i && !jumped && at.s > s - lead - v * TUNE.jumpWind; jumped ||= act; return i ? { brake: true } : { y: 1, act, hold: jumped }; });
+                    if (jumped && n > 30 && c.grounded && at.s > s + past) return !open();
+                }
+                return false;
+            };
+            const all = (name: string, s: number, ds: number[], past: number, done: number, open: () => boolean) => { if ([14, 20, 27].some((v) => [0.6, 2.5, 5, 8].some((lead) => ds.some((d) => go(s, d, v, lead, past, done, open))))) hit.push(`${route.name} ${name} ${s.toFixed(0)}`); };
+            for (const b of route.blocks) if ([Prop.SHUTTER, Prop.FLAP, Prop.BRICK].includes(b.look)) all(Prop[b.look], b.s, [b.d, b.d + b.wide * 0.7], b.long + 1.5, b.until >= 0 ? b.until : route.tasks.filter((k) => k.to < b.s).length, () => !course.blocks(b));
+            route.tasks.forEach((k, n) => { // 橋還沒放下來、渡台還沒過去的缺口
+                const solid = (s: number) => range(29).some((d) => course.top(s, d - 14) !== null);
+                for (let s = k.from; s < Math.max(k.to, k.end) + 10; s += 0.5) {
+                    course.done = n;
+                    if (!solid(s) || solid(s + 0.5)) continue;
+                    let far = 0.5;
+                    while (far < 80 && !solid(s + far)) far += 0.5;
+                    all(k.name, s + 0.25, [-3, 3], far, n, () => match.mine.done > n);
+                    s += far;
+                }
+            });
+        }
+        check(`闖得過去的地方：${hit.join('、')}`, !hit.length);
+        return `試了 ${tried} 次`;
     },
 
     絞盤要每個人都拉緊() {

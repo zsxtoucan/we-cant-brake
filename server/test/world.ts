@@ -41,6 +41,7 @@ export class Human {
     private last = 0;
     private turn = 0;
     private grip = 0;
+    private press = 0;
     private mood: 'road' | 'chase' | 'wild' = 'wild';
     constructor(private readonly me: number, private readonly rnd: () => number) {
         this.bot = new Bot(me, Math.round(rnd() * 8 - 4) / 5, 13.2 + rnd() * 2.2);
@@ -83,7 +84,9 @@ export class Human {
         }
         const dir = rnd() < 0.5 ? -1 : 1, punch = match.grapple.aim(this.me, dir) >= 0 && rnd() < 0.1 ? dir : 0; // 看到人就丟鉤子，按住一陣子再放開
         if (punch) this.grip = now + 300 + rnd() * 3500;
-        return { ...d, punch, pull: now < this.grip, act: rnd() < 0.08 && !!match.crew.option(this.me), retry: false };
+        const act = rnd() < 0.08 && !!match.crew.option(this.me);
+        if (act) this.press = now + 30 + rnd() ** 2 * 700; // 空白鍵有時候輕點、有時候按住
+        return { ...d, punch, pull: now < this.grip, act, hold: now < this.press, retry: false };
     }
 }
 

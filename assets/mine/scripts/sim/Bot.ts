@@ -453,7 +453,7 @@ export class Bot {
     /** 前面有要跳的台階、矮欄、缺口：到了起跳的地方就跳。 */
     private bound(match: Match, out: Drive) {
         const me = match.carts[this.me], at = match.spots[this.me], v = me.vx * at.fx + me.vz * at.fz;
-        if (!me.grounded) return;
+        if (!me.grounded) { out.hold ||= me.jumpWait > 0 && me.vy > 0; return; } // 一律跳到最高
         for (const { s, long, l, r } of match.route.hops) {
             const far = s - at.s;
             if (far < -0.3 || far > 9 || at.d < l - 0.6 || at.d > r + 0.6) continue;

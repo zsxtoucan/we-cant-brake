@@ -6,8 +6,8 @@ import { TUNE } from './Tuning';
 // 往下的台階直接衝出去就會飛；往上的要跳，旁邊都留一條斜坡，慢，但是一定上得去。
 
 const { NONE, SOFT, LOW } = Rail;
-/** 上層棧道比下層高幾公尺；掉下來剛好落在下層的路上 */
-const UPPER = 3.4;
+/** 上層棧道比下層高幾公尺：掉下來剛好落在下層的路上，從下層也跳得回去 */
+const UPPER = 2.4;
 
 export function highs(b: Builder) {
     b.area('丘陵礦場', 1, 0);

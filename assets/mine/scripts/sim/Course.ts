@@ -121,8 +121,9 @@ export class Course {
     pass = -1;
     /** 現在移動的這台正跳在半空中，搆得到台階的邊就翻上去。由 Match 在推每一台車之前填入 */
     climb = false;
-    /** 往台階翻的方向（沿著路往前是 1、往後是 -1、沒有在翻是 0），以及這一小步抬過了沒有 */
+    /** 往台階翻的方向：沿著路往前是 1、往後是 -1，往右是 1、往左是 -1，沒有在翻是 0；以及這一小步抬過了沒有 */
     private toward = 0;
+    private aside = 0;
     private lifted = false;
     /** 每組線路有沒有通電、每段崩落的路開始了沒有、已經崩到哪個里程、每座天秤橋往右歪多少（弧度） */
     readonly live: boolean[] = [];
@@ -295,6 +296,7 @@ export class Course {
         this.soft = this.lip = false;
         this.hit = null;
         this.toward = this.climb ? Math.sign(m.vx * spot.fx + m.vz * spot.fz) : 0;
+        this.aside = this.climb ? Math.sign(m.vx * spot.rx + m.vz * spot.rz) : 0;
         for (const b of near.slabs) if (this.there(b)) this.slab(b, spot, m.y);
         for (const b of near.boxes) if (this.blocks(b.block)) this.box(b, m);
         const { deep, nx, ny, nz } = this;
@@ -330,12 +332,12 @@ export class Course {
         const span = b.s1 - b.s0, u = clamp(spot.s, this.from(b), b.s1), t = (u - b.s0) / span, ds = spot.s - u, x = this.shift(b), l = b.l0 + (b.l1 - b.l0) * t + x, r = b.r0 + (b.r1 - b.r0) * t + x;
         const grade = spot.grade + (b.h1 - b.h0) / span, q = 1 / Math.sqrt(1 + grade * grade), tilt = this.tilt(b), base = spot.y - spot.grade * ds + b.h0 + (b.h1 - b.h0) * t - (clamp(spot.d, l, r) - x) * tilt;
         const slopeL = (b.l1 - b.l0) / span, slopeR = (b.r1 - b.r0) / span, guard = b.guard >= 0 && this.raised >> b.guard & 1 ? Rail.LOW : Rail.NONE, left = b.left || guard, right = b.right || guard;
-        const reach = ds * this.toward < 0 && y > base - REACH_UP;
+        const e = spot.d < l ? spot.d - l : spot.d > r ? spot.d - r : 0, reach = y > base - REACH_UP && (ds ? ds * this.toward < 0 : e * this.aside < 0 && !(e < 0 ? left : right)); // 正面，或沒有護欄的側面
         for (const [height, radius] of HULL) {
             const dy = y + height - base, a = ds && (ds + grade * dy) * q, v = (dy - grade * ds) * q;
             if (Math.abs(a) > radius || v > radius + 7 || v < -THICK - radius) continue;
-            const e = spot.d < l ? spot.d - l : spot.d > r ? spot.d - r : 0, w = v > 0 ? v : v < -THICK ? v + THICK : 0;
-            if (reach && a) { // 搆到台階的邊：不擋，往上抬
+            const w = v > 0 ? v : v < -THICK ? v + THICK : 0;
+            if (reach) { // 搆到台階的邊：不擋，往上抬
                 if (!this.lifted && Math.abs(a) <= radius && Math.abs(e) <= radius && Math.abs(w) <= radius && this.deep < LIFT) { this.deep = LIFT; this.nx = this.nz = 0; this.ny = 1; this.soft = this.lip = false; this.hit = null; this.lifted = true; }
                 continue;
             }

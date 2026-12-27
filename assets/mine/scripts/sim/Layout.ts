@@ -478,7 +478,7 @@ export class Builder implements Route {
     /** 接力加速門：第一台車撞開閘門會慢下來，後面的車趁門開著、加速地板通電時衝過去。 */
     flap(at: number, half: number, speed = 18) {
         const group = this.group(3.2);
-        this.block(Prop.FLAP, this.zero + at, 0, half, 2.4, 0.3, { power: group });
+        this.block(Prop.FLAP, this.zero + at, 0, half, 3.6, 0.3, { power: group });
         this.boost(at + 2, 12, -half, half, speed, 0, group);
     }
 
@@ -514,7 +514,7 @@ export class Builder implements Route {
     /** 接下來鋪的路會崩落，直到 solid。gather 是門前要集合的長度，0 是有人開上去就開始。 */
     crumble(delay: number, speed: number, back = 6, gather = 0) {
         this.fall = this.falls.push({ s0: this.s, s1: this.s, delay, speed, back, gather }) - 1;
-        if (gather) this.block(Prop.SHUTTER, this.s - 0.5, 0, this.wide / 2 - 0.2, 2.2, 0.3, { fall: this.fall });
+        if (gather) this.block(Prop.SHUTTER, this.s - 0.5, 0, this.wide / 2 - 0.2, 3.6, 0.3, { fall: this.fall });
     }
 
     /** 雙人動力門：感應帶在 at，門在 far 公尺後。 */
