@@ -256,6 +256,14 @@ export class Carpenter {
         for (const h of [1.18, 0.55]) this.stripes(back(h, r, -0.16), back(h, l, -0.16), 0.46, 0.12, [-at.f[0], -at.f[1], -at.f[2]], frame);
     }
 
+    /** 跳得過去的矮欄：兩根矮柱撐一道薄荷綠的圓木，下面掛一道警示板。 */
+    hurdle(at: Line, l: number, r: number, tall: number) {
+        const { frame } = this, n = Math.max(2, Math.round((r - l) / 3.6) + 1);
+        for (let i = 0; i < n; i++) { const d = l + 0.2 + (r - l - 0.4) * i / (n - 1); this.bar(frame.wood, spot(at, d, -0.05), spot(at, d, tall - 0.12), 0.3, 0.3, { up: at.f }); }
+        this.bar(frame.paint, spot(at, l, tall - 0.13), spot(at, r, tall - 0.13), 0.42, 0.26, { up: at.u, col: MINT, edge: lift(MINT, 0.45), round: 0.12 });
+        this.stripes(spot(at, r, tall * 0.42), spot(at, l, tall * 0.42), 0.42, 0.34, [-at.f[0], -at.f[1], -at.f[2]], frame);
+    }
+
     /** 橋下的護網：一格一格的繩子。 */
     net(lines: Line[], half: number, drop: number) {
         const g = this.floor.paint, o = { col: ROPE, round: 0.02, caps: false };

@@ -87,8 +87,8 @@ export class Guide {
         this.bend[r] = (path.at(s + 2).yaw - path.at(Math.max(0, s - 2)).yaw) / 4;
         for (let c = 0; c < COLS; c++) {
             const d = c - SIDE, top = course.top(s, d);
-            open[c] = top !== null && course.top(s, d - 1.4) !== null && course.top(s, d + 1.4) !== null;
-            this.rough[r * COLS + c] = top !== null && Math.abs(top - base) > 0.45 ? 1 : 0;
+            open[c] = top !== null && [-1.4, 1.4].every((side) => { const by = course.top(s, d + side); return by !== null && Math.abs(by - top) < 0.6; }); // 旁邊高低差太多，是另一條路
+            this.rough[r * COLS + c] = top !== null && base - top > 0.45 ? 1 : 0;
         }
         for (const b of route.slabs) if (s >= b.s0 && s <= b.s1) {
             if (b.ice > 0.5) this.ice[r] = 1;
@@ -98,7 +98,7 @@ export class Guide {
         }
         for (const b of route.blocks) {
             const near = b.long + (b.spring ? 2.2 : 1.4), wide = b.wide + (b.spring ? 1.6 : 1.35);
-            if (b.look !== Prop.WALL && b.look !== Prop.FLAP && b.look !== Prop.BRICK && b.look !== Prop.SHUTTER && Math.abs(b.s - s) < near && course.blocks(b)) for (let c = 0; c < COLS; c++) if (Math.abs(c - SIDE - b.d) < wide) open[c] = false;
+            if (b.look !== Prop.WALL && b.look !== Prop.FLAP && b.look !== Prop.BRICK && b.look !== Prop.SHUTTER && b.look !== Prop.HURDLE && Math.abs(b.s - s) < near && course.blocks(b)) for (let c = 0; c < COLS; c++) if (Math.abs(c - SIDE - b.d) < wide) open[c] = false;
         }
         for (let c = 0; c < COLS; c++) {
             let n = 0;
@@ -107,6 +107,10 @@ export class Guide {
         }
         for (const b of route.slabs) if (b.look === Look.RAMP && b.h1 > 1 && s >= b.s0 && s < b.s1 + 7) for (let c = Math.ceil(b.l1 + 2) + SIDE; c <= Math.floor(b.r1 - 2) + SIDE; c++) {
             this.leap[r * COLS + c] = this.rough[r * COLS + c] = 1;
+            this.clear[r * COLS + c] ||= 2;
+        }
+        for (const { s: from, long, l, r: right } of route.hops) if (long && s > from - 5 && s < from + long + 1) for (let c = Math.ceil(l + 1.4) + SIDE; c <= Math.floor(right - 1.4) + SIDE; c++) { // 要自己跳的缺口
+            this.leap[r * COLS + c] = 1;
             this.clear[r * COLS + c] ||= 2;
         }
     }
@@ -242,6 +246,7 @@ export class Bot {
             this.jam = !work.busy(this.me) && me.speed < 0.6 && !out.brake && Math.hypot(out.x, out.y) > 0.3 ? this.jam + dt : 0; // 被停著的車擋住：倒退一下再繞過去
             if (this.jam > 1.6) { this.jam = 0; this.back = 0.8; }
         } else this.cruise(match, dt, out);
+        this.bound(match, out);
         this.rope(match, dt, out);
         return out;
     }
@@ -443,6 +448,18 @@ export class Bot {
         if (this.jam > 1.6) { this.jam = 0; this.back = 0.8; }
         if (waiting || at.s > this.gain + 1 || at.s < this.gain - 9) { this.gain = at.s; this.idle = this.fails = 0; }
         else if ((this.idle += dt) > 5) { this.idle = 0; this.hug = 5; this.fails++; } // 例如天秤橋：旁邊那一塊翹得比較高，怎麼擠都上不去
+    }
+
+    /** 前面有要跳的台階、矮欄、缺口：到了起跳的地方就跳。 */
+    private bound(match: Match, out: Drive) {
+        const me = match.carts[this.me], at = match.spots[this.me], v = me.vx * at.fx + me.vz * at.fz;
+        if (!me.grounded) return;
+        for (const { s, long, l, r } of match.route.hops) {
+            const far = s - at.s;
+            if (far < -0.3 || far > 9 || at.d < l - 0.6 || at.d > r + 0.6) continue;
+            if (far < (long ? 0.4 + v * 0.1 : 1.2 + Math.max(0, v) * 0.27) && (!long || v > 2.5) && match.crew.option(this.me)?.kind === 'leap') out.act = true;
+            return;
+        }
     }
 
     /**
@@ -653,6 +670,7 @@ export class Bot {
     /** 照現在的速度，第 i 位再過 time 秒就沒有路了。 */
     private doomed(match: Match, i: number, time: number) {
         const { x, y, z, vx, vz, at, speed } = match.carts[i];
+        if (match.route.hops.some((h) => h.long > 0 && at > h.s - 2 - speed * time && at < h.s + h.long + 1)) return false; // 前面是要跳過去的缺口
         return speed > 3 && match.course.ground(x + vx * time, y + 1, z + vz * time, 4, at) === null;
     }
 

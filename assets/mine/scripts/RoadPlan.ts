@@ -59,8 +59,6 @@ export function lineAt(path: Path, s: number, h: number, slope: number, origin: 
  */
 export class RoadPlan {
     readonly count: number;
-    /** 每一區從哪裡開始 */
-    readonly starts: number[];
     private readonly slabs: Slab[];
     private readonly cells: Slab[][] = [];
     private readonly arches: number[] = [];
@@ -71,7 +69,6 @@ export class RoadPlan {
 
     constructor(private readonly course: Course, readonly route: Route) {
         this.count = Math.ceil(course.path.length / CHUNK);
-        this.starts = route.areas.map((a) => a.s);
         this.slabs = route.slabs.filter((b) => b.look !== Look.LEAF && b.look !== Look.RAFT); // 斷橋與渡台由 GateView 搭
         for (const b of this.slabs) for (let k = Math.max(0, Math.floor((b.s0 - 1) / CELL)); k <= Math.floor((b.s1 + 1) / CELL); k++) (this.cells[k] ??= []).push(b);
         for (let s = 0; s <= course.path.length; s += STEP) {
@@ -81,7 +78,7 @@ export class RoadPlan {
         const dice = new Dice(41), busy = [...route.tasks.map((t) => (t.job === Job.WINCH ? [t.to - 15, t.to + 20] : t.job === Job.FERRY ? [t.start - 12, t.end + 10] : [t.start - 4, t.end + 4])), ...route.sweepers.map((q) => [q.s - 4, q.s + 4]), ...route.blasts.filter((q) => q.kind === Harm.CRUSHER || q.kind === Harm.ICICLE).map((q) => [q.s - 4, q.s + 4]), ...route.duos.map((q) => [q.s - 3, q.s + 30]), ...route.leashes.map((q) => [q.from - 4, q.start + 4])];
         for (let s = 9; s < course.path.length - 20; s += dice.range(19, 27)) {
             const here = this.near(s).filter((b) => b.s0 < s + 3 && b.s1 > s - 3);
-            if (here.length && here.every((b) => b.look === Look.DECK && b.s0 < s - 1 && b.s1 > s + 1 && b.fall < 0) && !busy.some(([a, b]) => s > a && s < b) && !route.depots.some((d) => Math.abs(d.s - s) < 5)) this.arches.push(s);
+            if (here.length && here.every((b) => b.look === Look.DECK && Math.max(b.h0, b.h1) < 1 && b.s0 < s - 1 && b.s1 > s + 1 && b.fall < 0) && !busy.some(([a, b]) => s > a && s < b) && !route.depots.some((d) => Math.abs(d.s - s) < 5)) this.arches.push(s);
         }
         for (const s of this.arches) {
             const { frame } = this.theme(s), [l, r] = this.outer(s);
@@ -104,7 +101,7 @@ export class RoadPlan {
     }
 
     theme(s: number): Theme {
-        return THEMES[themeAt(this.starts, s)];
+        return THEMES[themeAt(this.route.areas, s)];
     }
 
     /** 里程 s 兩側最外面的邊緣；那裡是空隙就用附近的寬度。 */
@@ -163,9 +160,10 @@ export class RoadPlan {
         for (const s of this.arches) if (inside(s)) this.arch(chunk, s, theme);
         yield;
         this.furniture(chunk, inside, theme);
+        this.hops(chunk, inside);
         yield;
         yield* this.hazards(chunk, inside, theme);
-        yield* decorate(this, this.course.path, this.route, chunk, from, themeAt(this.starts, from + CHUNK / 2));
+        yield* decorate(this, this.course.path, this.route, chunk, from, themeAt(this.route.areas, from + CHUNK / 2));
         return chunk;
     }
 
@@ -193,7 +191,7 @@ export class RoadPlan {
 
     private style(b: Slab, theme: Theme): Floor {
         if (b.ice > 0) return ICY;
-        return b.look === Look.DECK || b.look === Look.RAMP ? theme.deck ?? PLANKS : theme.bridge ?? BOARDS;
+        return b.look === Look.DECK || b.look === Look.RAMP || b.look === Look.STEP ? theme.deck ?? PLANKS : theme.bridge ?? BOARDS;
     }
 
     private *deck(b: Slab, pick: ReturnType<RoadPlan['pick']>, inside: (s: number) => boolean, from: number, theme: Theme) {
@@ -217,6 +215,7 @@ export class RoadPlan {
             const { work, zero } = pick(s + back * 0.3), line = this.line(s + back * 0.27, at.h, at.slope, zero);
             work.stripes(spot(line, at.l + 0.05, 0.015), spot(line, at.r - 0.05, 0.015), 0.5, 0.06, line.u);
         }
+        if (b.look === Look.STEP) this.riser(b, pick, inside);
         if (b.reach) { this.floe(b, pick(b.s0), style); return; }
         for (let s = Math.ceil(Math.max(b.s0 + 1, from) / LEG) * LEG - LEG / 2; s < b.s1 - 0.6; s += LEG) {
             if (s < b.s0 + 0.6 || !inside(s)) continue;
@@ -236,6 +235,28 @@ export class RoadPlan {
             }
             for (const d of [at.l + 0.12, at.r - 0.12]) work.bar(work.frame.paint, spot(line, d, -0.4), [spot(line, d)[0], spot(line, d)[1] + 17, spot(line, d)[2]], 0.09, 0.09, { up: line.f, col: [1, 0.91, 0.72], round: 0.03, caps: false }); // 會搖的橋、深淵裡的橋是吊著的
             work.bar(work.floor.wood, spot(line, at.l, -0.42), spot(line, at.r, -0.42), 0.36, 0.3, { up: line.f });
+        }
+    }
+
+    /** 台階立起來的那一面釘滿警示斜紋，遠遠就看得出有多高；往下的那一面，邊緣也貼一條。 */
+    private riser(b: Slab, pick: ReturnType<RoadPlan['pick']>, inside: (s: number) => boolean) {
+        for (const [s, back, high] of [[b.s0, 1, b.h0], [b.s1, -1, b.h1]]) {
+            if (high < 0.3 || !inside(s + back * 0.3)) continue;
+            const at = lane(b, s), { work, zero } = pick(s + back * 0.3), face = this.line(s - back * 0.02, at.h, 0, zero), edge = this.line(s + back * 0.27, at.h, at.slope, zero), out: Vec = [-back * face.f[0], 0, -back * face.f[2]];
+            const [p, q] = back > 0 ? [at.r - 0.05, at.l + 0.05] : [at.l + 0.05, at.r - 0.05];
+            work.stripes(spot(face, p, -high / 2 - 0.02), spot(face, q, -high / 2 - 0.02), high - 0.06, 0.1, out);
+            if (back < 0) work.stripes(spot(edge, at.l + 0.05, 0.015), spot(edge, at.r - 0.05, 0.015), 0.5, 0.06, edge.u);
+        }
+    }
+
+    /** 要跳的地方前面，地上漆兩排往前的箭頭。 */
+    private hops({ work, origin }: Chunk, inside: (s: number) => boolean) {
+        for (const { s, l, r } of this.route.hops) for (const back of [2, 4.4]) {
+            const from = s - back, b = this.near(from).find((q) => { const at = lane(q, from), mid = (l + r) / 2; return q.s0 < from - 0.5 && q.s1 > from && mid > at.l && mid < at.r; });
+            if (!b || !inside(from) || b.reach || b.fall >= 0 || b.sway || b.power >= 0) continue; // 會動的路面不漆，箭頭才不會浮在半空
+            const at = lane(b, from), wide = Math.min(r, at.r) - Math.max(l, at.l) - 1.4, n = Math.max(1, Math.floor(wide / 2.6)), mid = (Math.min(r, at.r) + Math.max(l, at.l)) / 2;
+            const near = this.line(from - 0.5, lane(b, from - 0.5).h + 0.012, at.slope, origin), far = this.line(from + 0.4, lane(b, from + 0.4).h + 0.012, at.slope, origin);
+            for (let i = 0; i < n; i++) work.chevron(near, far, mid + (i - (n - 1) / 2) * 2.6, 0.85);
         }
     }
 
@@ -270,6 +291,7 @@ export class RoadPlan {
             let p = at(s0), q = at(s1);
             if (p.gap < 0.3 && q.gap < 0.3) continue;
             work.bar(work.floor.of(coat), spot(p.line, p.d, -0.37), spot(q.line, q.d, -0.37), 0.3, 0.52, { caps: i === 0 || i === n - 1 || b.fall >= 0, col: wooden ? work.under : [tone[0] * 0.72, tone[1] * 0.74, tone[2] * 0.78] });
+            if (b.look === Look.STEP && lane(b, (s0 + s1) / 2).h > 0.5) work.bar(work.floor.wood, spot(p.line, p.d, -0.8), spot(q.line, q.d, -0.8), 0.26, 0.4, { col: work.under }); // 台階側面多一道板子，才不會看穿過去
             if (rail === Rail.NONE) {
                 const a = spot(p.line, p.d, 0.01), c = spot(q.line, q.d, 0.01);
                 if (b.look === Look.BRIDGE || b.look === Look.FLOE) work.trim(a, c, p.line.u); else work.stripes(side < 0 ? c : a, side < 0 ? a : c, 0.34, 0.05, p.line.u);
@@ -335,8 +357,9 @@ export class RoadPlan {
         for (const b of route.blocks) {
             if (!inside(b.s)) continue;
             if (b.look === Prop.CRATE) this.put(chunk, 'Crate', b.s, b.d, b.h, b.turn, b.wide * 2);
-            else if (b.look === Prop.BARRIER) work.barrier(this.line(b.s, 0, 0, origin), b.d - b.wide, b.d + b.wide);
-            else if (b.look === Prop.SPRING) this.put(chunk, 'Bumper', b.s, b.d, 0, b.turn, 1);
+            else if (b.look === Prop.BARRIER) work.barrier(this.line(b.s, b.h, 0, origin), b.d - b.wide, b.d + b.wide);
+            else if (b.look === Prop.HURDLE) work.hurdle(this.line(b.s, b.h, 0, origin), b.d - b.wide, b.d + b.wide, b.tall + 0.18);
+            else if (b.look === Prop.SPRING) this.put(chunk, 'Bumper', b.s, b.d, b.h, b.turn, 1);
             else if (b.look === Prop.DIVIDER) divider(work, this.line(b.s - b.long, 0, 0, origin), this.line(b.s + b.long, 0, 0, origin), b.d, b.tall);
             else if (b.look === Prop.PILLAR) {
                 if (b.s === TUNE.startPost && b.d === 0) {
@@ -434,13 +457,13 @@ export class RoadPlan {
         if (to - from < 0.05) return;
         const m = q.kind === Flow.BOOST && q.group >= 0 ? this.mover(chunk, Motion.BOOST, from, 0, null, q.group, theme) : null, work = m?.work ?? chunk.work, zero: Vec = m ? [chunk.origin[0] + m.line.at[0], chunk.origin[1] + m.line.at[1], chunk.origin[2] + m.line.at[2]] : chunk.origin;
         const pad = q.kind === Flow.BOOST, speed = Math.hypot(q.along, q.side) || 3, ex = q.side / speed, ey = q.along || q.side ? q.along / speed : 1, long = pad ? 3.5 : speed * BEAT * (q.kind === Flow.STREAM ? 2.4 : 1), soft = q.kind === Flow.STREAM ? 1.6 : 0;
-        const n = Math.max(1, Math.ceil((to - from) / 1.5)), at = (i: number) => from + (to - from) * i / n, lines = Array.from({ length: n + 1 }, (_, i) => this.line(at(i), 0, 0, zero));
+        const n = Math.max(1, Math.ceil((to - from) / 1.5)), at = (i: number) => from + (to - from) * i / n, mid = (q.l + q.r) / 2, high = (s: number) => { const b = this.near(s).find((p) => { const { l, r } = lane(p, s); return s >= p.s0 && s <= p.s1 && mid >= l && mid <= r; }); return b ? lane(b, s).h : 0; }, lines = Array.from({ length: n + 1 }, (_, i) => this.line(at(i), high(at(i)), 0, zero));
         const span = (i: number): [number, number][] => { // 只鋪在路面上，靠近頭尾與兩側時淡掉
             const s = at(i), [l, r] = this.outer(s), a = Math.max(q.l, l + 0.3), b = Math.min(q.r, r - 0.3), k = soft ? Math.min(1, (s - q.s0) / 3, (q.s1 - s) / 3) : 1;
             return soft ? [[a, k * 0.25], [a + soft, k], [b - soft, k], [b, k * 0.25]] : [[a, 1], [b, 1]];
         };
         const wide = pad || q.kind === Flow.BELT ? 2.3 : 5.5;
         ribbon(work.floor.of(FLOWS[q.kind]), lines, span, q.kind === Flow.STREAM ? 0.07 : 0.035, (i, d) => { const s = at(i); return [(d * ey - s * ex) / wide, -(s * ey + d * ex) / long]; });
-        if (pad || q.kind === Flow.BELT) for (const s of [q.s0, q.s1]) if (inside(s)) { const line = this.line(s, 0, 0, chunk.origin), [l, r] = this.outer(s); chunk.work.bar(chunk.work.floor.steel, spot(line, Math.max(q.l, l + 0.3), 0.04), spot(line, Math.min(q.r, r - 0.3), 0.04), 0.3, 0.14, { col: STEEL, round: 0.05 }); }
+        if (pad || q.kind === Flow.BELT) for (const s of [q.s0, q.s1]) if (inside(s)) { const line = this.line(s, high(s), 0, chunk.origin), [l, r] = this.outer(s); chunk.work.bar(chunk.work.floor.steel, spot(line, Math.max(q.l, l + 0.3), 0.04), spot(line, Math.min(q.r, r - 0.3), 0.04), 0.3, 0.14, { col: STEEL, round: 0.05 }); }
     }
 }

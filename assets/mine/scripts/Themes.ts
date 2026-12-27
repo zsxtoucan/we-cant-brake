@@ -1,5 +1,5 @@
 import { Coat, Floor, rgb, Vec } from './Carpenter';
-import { EXIT } from './sim/Layout';
+import { Area, EXIT } from './sim/Layout';
 
 /** 橫跨路面的支架是哪一種：木架、石拱、鋼架、只有兩側的燈柱。 */
 export enum Frame { TIMBER, VAULT, GANTRY, POST }
@@ -73,18 +73,18 @@ export const THEMES: readonly Theme[] = [
 /** 交界前後各幾公尺慢慢換成下一區的天空與光 */
 const FADE = 30;
 
-/** 里程 s 是第幾個樣子；starts 是每一區從哪裡開始。 */
-export function themeAt(starts: readonly number[], s: number) {
+/** 里程 s 是第幾個樣子；areas 是這條路線的每一區。 */
+export function themeAt(areas: readonly Area[], s: number) {
     let k = 0;
-    while (k < starts.length - 1 && s >= starts[k + 1]) k++;
-    return s >= EXIT ? THEMES.length - 1 : k;
+    while (k < areas.length - 1 && s >= areas[k + 1].s) k++;
+    return s >= EXIT ? THEMES.length - 1 : areas[k].look;
 }
 
 /** 里程 s 的天空、霧與光：前後兩區照比例混合。 */
-export function airAt(starts: readonly number[], s: number): Air {
-    const a = THEMES[themeAt(starts, s - FADE)].air, b = THEMES[themeAt(starts, s + FADE)].air;
+export function airAt(areas: readonly Area[], s: number): Air {
+    const a = THEMES[themeAt(areas, s - FADE)].air, b = THEMES[themeAt(areas, s + FADE)].air;
     if (a === b) return a;
-    const edge = [...starts.slice(1), EXIT].reduce((near, q) => (Math.abs(q - s) < Math.abs(near - s) ? q : near)), t = Math.max(0, Math.min(1, (s - edge) / FADE / 2 + 0.5)), k = t * t * (3 - 2 * t), out = { ...a } as unknown as Record<string, number | number[]>;
+    const edge = [...areas.slice(1).map((q) => q.s), EXIT].reduce((near, q) => (Math.abs(q - s) < Math.abs(near - s) ? q : near)), t = Math.max(0, Math.min(1, (s - edge) / FADE / 2 + 0.5)), k = t * t * (3 - 2 * t), out = { ...a } as unknown as Record<string, number | number[]>;
     for (const key of Object.keys(b)) {
         const from = out[key], to = (b as unknown as typeof out)[key];
         out[key] = typeof from === 'number' ? from + ((to as number) - from) * k : from.map((v, i) => v + ((to as number[])[i] - v) * k);

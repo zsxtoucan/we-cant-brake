@@ -12,7 +12,7 @@ import { Cruise, Match, SEATS } from '../../assets/mine/scripts/sim/Match';
 import { Refuse } from '../../assets/mine/scripts/sim/Hook';
 import { Flow, Harm, Job } from '../../assets/mine/scripts/sim/Layout';
 import { OWN } from '../../assets/mine/scripts/sim/Rescue';
-import { ROUTE, ROUTES, TRIAL } from '../../assets/mine/scripts/sim/Route';
+import { HIGHS, ROUTE, ROUTES, TRIAL } from '../../assets/mine/scripts/sim/Route';
 import { DT, TUNE } from '../../assets/mine/scripts/sim/Tuning';
 import { Phase } from '../../assets/mine/scripts/sim/Work';
 import { packInputs, snapDrive, unpackInputs } from '../../assets/mine/scripts/net/Protocol';
@@ -210,6 +210,8 @@ const CASES: Record<string, () => string | void> = {
         const { match } = g, [a, b] = match.carts, start = a.y;
         check('平地可以跳', match.crew.option(0)?.kind === 'leap');
         g.step((i) => ({ act: !i }));
+        check('先蹲一下', a.reach > 0 && a.grounded);
+        g.run(TUNE.jumpWind);
         check('跳起來保有慣性，旁邊的人不會跳', a.vy > 5 && !a.grounded && a.speed > 11 && b.grounded && !b.jumpWait);
         g.run(0.29);
         check('跳高約一公尺', a.y - start > 0.88 && a.y - start < 1.22);
@@ -218,15 +220,19 @@ const CASES: Record<string, () => string | void> = {
         check('半空不能二段跳', a.vy < vy);
         g.run(0.4);
         check('著地之後稍等才能再跳', a.grounded && a.jumpWait > 0 && match.crew.option(0)?.kind !== 'leap');
-        g.run(0.24).step((i) => ({ act: !i }));
+        g.run(0.24).step((i) => ({ act: !i })).run(TUNE.jumpWind);
         check('冷卻完可再跳', a.vy > 5);
+        // 蹲下去的那一瞬間衝出邊緣也還跳得起來
+        const gap = HIGHS.hops.find((h) => h.long >= 6)!, edge = new Stage(1, 0, HIGHS).put([gap.s - 0.5, (gap.l + gap.r) / 2]).speed(0, 16);
+        edge.step(() => ({ act: true })).run(TUNE.jumpWind + DT);
+        check('踩著邊緣起跳', edge.match.carts[0].vy > 5 && edge.match.spots[0].s > gap.s);
     },
 
     大球一起跳() {
         for (const who of [0, 1, 2]) {
             const s = FLAT - 42, g = new Stage(2).put([s, -1.2], [s, 1.2]).couple(0, 1).run(0.45);
             const [a, b] = g.match.carts;
-            g.step((i) => ({ act: i === who || who === 2 }));
+            g.step((i) => ({ act: i === who || who === 2 })).run(TUNE.jumpWind);
             check('任一人或兩人一起按，兩邊只跳一次', a.vy > 5 && a.vy <= TUNE.jumpSpeed && Math.abs(a.vy - b.vy) < 0.02 && b.jumpWait === a.jumpWait);
             g.run(0.3);
             check('大球一起騰空', !a.grounded && !b.grounded && g.match.pair(0)?.locked);
@@ -252,7 +258,7 @@ const CASES: Record<string, () => string | void> = {
     },
 
     起跑分組與解扣() {
-        for (const route of [ROUTE, TRIAL]) for (const n of [2, 3, 4, 5, 6]) {
+        for (const route of ROUTES) for (const n of [2, 3, 4, 5, 6]) {
             const g = new Stage(n, 0, route), { match } = g, groups = ['', '', '01', '012', '01 23', '01 234', '01 23 45'][n];
             check('出發直接扣好 ' + n, ropes(g) === groups);
             g.until('每組都離開起跑繩 ' + n, () => !match.tie.lines.length && match.roster.every((i) => match.spots[i].s > TUNE.startFree), 32, (i) => g.think(i));
@@ -403,6 +409,62 @@ const CASES: Record<string, () => string | void> = {
     試玩路線亂開加上隨機進出() {
         const games = 24, took = range(games).map((k) => stress(500 + k + EXTRA, 2 + k % 5, 0, Infinity, 0.002, TRIAL)); // 平均八秒就有人離開或加入
         return `${games} 場都走完，共 ${(took.reduce((a, b) => a + b) / 60).toFixed(0)} 分鐘`;
+    },
+
+    高低礦坑亂開加上隨機進出() {
+        const games = 12, took = range(games).map((k) => stress(800 + k + EXTRA, 2 + k % 5, 0, Infinity, 0.001, HIGHS)); // 平均十幾秒就有人離開或加入
+        return `${games} 場都走完，共 ${(took.reduce((a, b) => a + b) / 60).toFixed(0)} 分鐘`;
+    },
+
+    高低礦坑走完() {
+        return [2, 3, 4, 5, 6].map((n) => {
+            const g = new Stage(n, 0, HIGHS), { match } = g, took = g.until(`${n} 個人走完`, () => match.shared === match.last, 600, (i) => g.think(i));
+            check(`${n} 人時機關都完成、沒有全隊重來`, match.mine.done === HIGHS.tasks.length && match.team.resets < 2);
+            return `${n} 人 ${(took / 60).toFixed(1)} 分（掉 ${match.team.falls}）`;
+        }).join('、');
+    },
+
+    障礙和台階之間塞得過一顆球() {
+        const tight: string[] = [];
+        for (const route of ROUTES) {
+            const { course } = new Match(route), solid = [Prop.CRATE, Prop.BARRIER, Prop.HURDLE, Prop.PILLAR, Prop.SPRING];
+            for (const b of route.blocks) if (solid.includes(b.look)) for (const way of [-1, 1]) for (const d of [b.d - b.wide + 0.6, b.d, b.d + b.wide - 0.6]) {
+                const here = course.top(b.s + way * (b.long + 0.1), d);
+                for (let far = 0.3; here !== null && far < 2.6; far += 0.2) {
+                    const top = course.top(b.s + way * (b.long + far), d);
+                    if (top !== null && top - here > 0.6) { tight.push(`${route.name} ${b.s.toFixed(0)}/${d.toFixed(1)}`); break; }
+                }
+            }
+        }
+        check(`會卡住球的地方：${[...new Set(tight)].join('、')}`, !tight.length);
+    },
+
+    台階與斷口() {
+        const hop = (long: number, from: number, to = Infinity) => HIGHS.hops.find((h) => (long ? h.long > 0 : !h.long && h.high === from) && h.s > (long ? from : 0) && h.s < to)!;
+        const go = (s: number, d: number, back: number, v: number, jump: (at: number) => boolean, sec = 1.6) => { // 從前面 back 公尺用這個速度衝過去，第一次到起跳點就跳
+            const g = new Stage(1, 0, HIGHS), { match } = g;
+            let done = false;
+            g.put([s - back, d]).speed(0, v);
+            while (g.t < sec && (match.spots[0].s < s + 12 || sec > 2)) g.step(() => { const act = !done && jump(match.spots[0].s - s); done ||= act; return { y: 1, act }; });
+            return { g, c: match.carts[0], s: match.spots[0].s - s };
+        };
+        const up = hop(0, 1.2), mid = (up.l + up.r) / 2, never = () => false, wall = go(up.s, mid, 12, 14, never), over = go(up.s, mid, 12, 14, (at) => at > -5);
+        check(`台階沒跳會被擋下來，但不會解體（停在 ${wall.s.toFixed(1)}）`, wall.g.count(Fx.BONK) > 0 && !wall.g.count(Fx.WRECK) && wall.s < 0 && wall.c.hasCart);
+        check(`跳上去（到 ${over.s.toFixed(1)}，${over.c.speed.toFixed(1)} m/s）`, over.s > 8 && over.c.speed > 11 && !over.g.count(Fx.BONK));
+        const slow = go(up.s, mid, 1.6, 0, (at) => at > -1.5);
+        check(`貼著台階原地跳也上得去（到 ${slow.s.toFixed(1)}）`, slow.s > 2);
+        const ramp = go(up.s, up.r + 2.5, 12, 14, never);
+        check(`旁邊的斜坡不用跳（到 ${ramp.s.toFixed(1)}）`, ramp.s > 8 && !ramp.g.count(Fx.BONK));
+        const bar = hop(0, 0.6), hit = go(bar.s, 0, 12, 14, never), leap = go(bar.s, 0, 12, 14, (at) => at > -5);
+        check('矮欄沒跳會彈回來，不會解體', hit.g.count(Fx.BONK) > 0 && !hit.g.count(Fx.WRECK) && hit.s < 0);
+        check(`跳過矮欄（到 ${leap.s.toFixed(1)}）`, leap.s > 8 && !leap.g.count(Fx.BONK) && leap.c.speed > 11);
+        const gap = HIGHS.hops.find((h) => h.long >= 6)!, d = (gap.l + gap.r) / 2, fall = go(gap.s, d, 12, 16, never, 3), fly = go(gap.s, d, 12, 16, (at) => at > -2.6);
+        check(`大斷口不跳會掉下去（低 ${(fly.c.y - fall.c.y).toFixed(1)} 公尺）`, fall.g.count(Fx.PLUNGE) > 0 || fly.c.y - fall.c.y > 2);
+        check(`跳得過去（到 ${fly.s.toFixed(1)}，要過 ${gap.long}）`, fly.s > gap.long + 4 && !fly.g.count(Fx.PLUNGE) && !fly.g.count(Fx.BONK) && fly.c.hasCart);
+        // 往下的台階衝出去會騰空，落地不會壞
+        const down = HIGHS.segments[1].s + 20, dive = go(down, 0, 14, 15, never);
+        check(`往下衝會飛起來，不會壞（到 ${dive.s.toFixed(1)}）`, dive.s > 6 && !dive.g.count(Fx.WRECK) && !dive.c.flip && dive.c.hasCart);
+        return `跳上 1.2 公尺的台階還有 ${over.c.speed.toFixed(0)} m/s、跳過 ${gap.long} 公尺的斷口`;
     },
 
     絞盤要每個人都拉緊() {
@@ -1844,12 +1906,12 @@ const CASES: Record<string, () => string | void> = {
         const wide = (s: number) => ROUTE.slabs.filter((b) => b.s0 <= s && b.s1 > s && !b.left && !b.right && b.look === Look.DECK && b.after < 0 && b.until < 0).length;
         check('起跑線兩側有護欄', wide(10) === 0 && wide(30) === 0);
         check('洞口外面是草地，兩側有護欄', range(10).every((k) => wide(end - 8 * k) === 0));
-        for (const r of [ROUTE, TRIAL]) for (const [k, b] of r.slabs.entries()) check(`${r.name}第 ${k} 塊路面的長度 ${(b.s1 - b.s0).toFixed(2)}`, b.s1 - b.s0 > 0.4 && [b.l0, b.l1, b.r0, b.r1, b.h0, b.h1].every(Number.isFinite));
+        for (const r of ROUTES) for (const [k, b] of r.slabs.entries()) check(`${r.name}第 ${k} 塊路面的長度 ${(b.s1 - b.s0).toFixed(2)}`, b.s1 - b.s0 > 0.4 && [b.l0, b.l1, b.r0, b.r1, b.h0, b.h1].every(Number.isFinite));
         return `完整路線 ${(share(ROUTE) * 100).toFixed(0)}%、試玩路線 ${(share(TRIAL) * 100).toFixed(0)}%`;
     },
 
     開出路的盡頭也算得出高度() {
-        for (const r of [ROUTE, TRIAL]) { const { path } = new Match(r).course; for (const s of [-60, -1, 0, path.length, path.length + 1, path.length + 60]) check(`${r.name} 里程 ${s.toFixed(0)}`, Object.values(path.at(s)).every(Number.isFinite)); }
+        for (const r of ROUTES) { const { path } = new Match(r).course; for (const s of [-60, -1, 0, path.length, path.length + 1, path.length + 60]) check(`${r.name} 里程 ${s.toFixed(0)}`, Object.values(path.at(s)).every(Number.isFinite)); }
     },
 
     一踩油門就衝出去() {
@@ -1909,6 +1971,8 @@ const CASES: Record<string, () => string | void> = {
         };
         const { path } = new Stage(2).match.course, { near, list } = apart(path), short = new Stage(2, 0, TRIAL).match.course.path;
         check(`試玩路線 ${short.length.toFixed(0)} 公尺，不同路段最近 ${apart(short).near.toFixed(0)} 公尺`, TRIAL.stops[TRIAL.stops.length - 1].s === 1000 && apart(short).near > 60);
+        const tall = new Stage(2, 0, HIGHS).match.course.path;
+        check(`高低礦坑 ${tall.length.toFixed(0)} 公尺，不同路段最近 ${apart(tall).near.toFixed(0)} 公尺`, Math.abs(tall.length - 2400) < 1 && HIGHS.segments.length === 8 && HIGHS.segments.every((q, k) => q.s === k * 300) && apart(tall).near > 60);
         check(`整條 ${path.length.toFixed(0)} 公尺`, Math.abs(path.length - 14400) < 1 && ROUTE.segments.length === 48 && ROUTE.areas.length === 8);
         check('沒有離原點太遠', list.every((p) => Math.abs(p.x) < 9000 && Math.abs(p.z) < 9000 && Math.abs(p.y) < 160));
         check(`不同路段最近 ${near.toFixed(0)} 公尺`, near > 60);
@@ -2022,6 +2086,7 @@ const CASES: Record<string, () => string | void> = {
             return m;
         };
         for (const n of [2, 3, 4]) watch(new Stage(n, 0, TRIAL), 300);
+        watch(new Stage(4, 0, HIGHS), 600);
         const rules = watch(new Stage(4), 5400), missed = ROUTES.flatMap((r) => r.areas.map((q) => q.name)).filter((name) => !seen.has(name));
         check(`沒出現的礦區名稱：${missed.join('、')}`, !missed.length);
         check('每一種機關都要有進度', ROUTES.flatMap((r) => r.tasks).every((t) => jobs.has(t.name)));

@@ -1,4 +1,5 @@
 import { Builder, Route } from './Layout';
+import { highs } from './Highs';
 import { crystalCave, oldMine } from './Mines1';
 import { factory, iceCave, lavaPit } from './Mines2';
 import { abyss, collapse, waterway } from './Mines3';
@@ -10,17 +11,20 @@ function dig(name: string, version: string, ...areas: ((b: Builder) => void)[]):
     const b = new Builder(name, version);
     for (const area of areas) area(b);
     b.wall(b.s - 0.4, b.wide / 2);
+    b.settle();
     b.expose();
     b.stops[b.stops.length - 1].name = '終點';
     return b;
 }
 
 /** 14.4 公里的八個礦區 */
-export const ROUTE = dig('八個礦區', 'eight-mines-2', oldMine, crystalCave, iceCave, waterway, factory, lavaPit, abyss, collapse);
+export const ROUTE = dig('八個礦區', 'eight-mines-3', oldMine, crystalCave, iceCave, waterway, factory, lavaPit, abyss, collapse);
 /** 1 公里試玩路線 */
-export const TRIAL = dig('試玩路線', 'trial-7', trial);
+export const TRIAL = dig('試玩路線', 'trial-8', trial);
+/** 2.4 公里的高低礦坑：丘陵、台階、斷口、上下兩層 */
+export const HIGHS = dig('高低礦坑', 'highs-1', highs);
 /** 房主可以選的路線；順序就是編號 */
-export const ROUTES: readonly Route[] = [ROUTE, TRIAL];
+export const ROUTES: readonly Route[] = [ROUTE, TRIAL, HIGHS];
 /** 連線時核對：能選的路線兩邊都要一樣 */
 export const MAPS = ROUTES.map((r) => r.version).join('+');
 

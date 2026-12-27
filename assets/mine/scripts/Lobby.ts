@@ -9,7 +9,7 @@ import { CODE, IDLE_MINUTES, Phase, Result, RoomInfo, Score, tally } from './net
 import { readCode, RoomLink, SeatKey, Trouble } from './net/RoomLink';
 import { platform } from './Platform';
 import { Cruise, SEATS } from './sim/Match';
-import { ROUTE, ROUTES, startsOf, STARTS, TRIAL } from './sim/Route';
+import { HIGHS, ROUTE, ROUTES, startsOf, STARTS, TRIAL } from './sim/Route';
 const { ccclass, property } = _decorator;
 
 enum Page { HOME, ROOM, DIALOG, PLAY, MENU, SOLO }
@@ -34,15 +34,13 @@ const ACTS = [Input.EventType.KEY_DOWN, Input.EventType.MOUSE_MOVE, Input.EventT
 
 /** 名單上有人與沒有人的字色 */
 
-/** 可以從哪裡出發：哪一條路線（ROUTES 的編號）的第幾個存點。1 公里試玩路線排在最前面，接著是完整路線的每一段。選單裡換的是這張表的編號 */
+/** 可以從哪裡出發：哪一條路線（ROUTES 的編號）的第幾個存點。最前面是 1 公里試玩路線，再來是高低礦坑，接著是完整路線的每一段。選單裡換的是這張表的編號 */
 interface Place { route: number; stop: number }
-const PLACES = [TRIAL, ROUTE].reduce<Place[]>((list, q) => list.concat(startsOf(q).map((stop) => ({ route: ROUTES.indexOf(q), stop }))), []);
+const SHORT = [TRIAL, HIGHS], PLACES = [...SHORT, ROUTE].reduce<Place[]>((list, q) => list.concat(startsOf(q).map((stop) => ({ route: ROUTES.indexOf(q), stop }))), []);
 const placeOf = (route: number, stop: number) => PLACES.findIndex((p) => p.route === route && p.stop === stop);
-/** 試玩路線多長 m */
-const LENGTH = TRIAL.stops[TRIAL.stops.length - 1].s;
-/** 從那裡出發是第幾段（0 起算）、第幾區（試玩路線整條算一區，是 -1）。 */
+/** 從那裡出發是第幾段（0 起算）、第幾區（兩條短路線各算一區，是 -2 和 -1）。 */
 const segmentOf = ({ route, stop }: Place) => ROUTES[route].segments.findIndex((q) => q.s > ROUTES[route].stops[stop].s - 20);
-const areaOf = (p: Place) => (ROUTES[p.route] === TRIAL ? -1 : ROUTE.areas.filter((q) => q.s <= ROUTE.segments[segmentOf(p)].s + 1).length - 1);
+const areaOf = (p: Place) => (ROUTES[p.route] !== ROUTE ? SHORT.indexOf(ROUTES[p.route]) - SHORT.length : ROUTE.areas.filter((q) => q.s <= ROUTE.segments[segmentOf(p)].s + 1).length - 1);
 const startName = (place: number) => {
     const p = PLACES[place], route = ROUTES[p.route], stop = route.stops[p.stop], k = segmentOf(p);
     if (route.wells.some((w) => stop.name === w.name)) return `${stop.s} m　${stop.name}`;
@@ -50,8 +48,8 @@ const startName = (place: number) => {
     return `第 ${k + 1} 段　${route.segments[k].name}`;
 };
 const areaName = (place: number) => {
-    const k = areaOf(PLACES[place]);
-    return k < 0 ? `${TRIAL.name}　${km(LENGTH, 0)} 公里` : `第 ${k + 1} 區　${ROUTE.areas[k].name}　${stars(ROUTE.areas[k].level)}`;
+    const k = areaOf(PLACES[place]), { name, stops } = ROUTES[PLACES[place].route], long = stops[stops.length - 1].s;
+    return k < 0 ? `${name}　${km(long, long % 1000 ? 1 : 0)} 公里` : `第 ${k + 1} 區　${ROUTE.areas[k].name}　${stars(ROUTE.areas[k].level)}`;
 };
 
 /** 選前一段或後一段出發，到底就停住；換區會跳到那一區的第一段。 */

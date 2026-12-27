@@ -2,13 +2,13 @@ import { Bot } from '../../assets/mine/scripts/sim/Bot';
 import { IDLE, Role } from '../../assets/mine/scripts/sim/Cart';
 import { Fx } from '../../assets/mine/scripts/sim/Events';
 import { Match, SEATS } from '../../assets/mine/scripts/sim/Match';
-import { ROUTE, TRIAL } from '../../assets/mine/scripts/sim/Route';
+import { HIGHS, ROUTE, TRIAL } from '../../assets/mine/scripts/sim/Route';
 import { DT } from '../../assets/mine/scripts/sim/Tuning';
 
 // 量每一段路有多難：node build/track.mjs [第幾段～第幾段] [人數]
-// 環境變數 TRIAL=1 改量 1 公里試玩路線；AT=1 會多列出每件事在這一段的第幾公尺、離中心線多遠；TRACE=秒 會每隔幾秒列出大家在哪裡、多快。「會開的」是一般電腦駕駛一起走完這一段要幾秒、出幾次事；「只踩油門」是照著路線轉向、但從不煞車也不等時機的車，平均每台出幾次事。後面那個太少，就是還能一路踩到底。「要慢下來」是會開的車自己一個人走，在第幾公尺慢到時速多少。
+// 環境變數 TRIAL=1 改量 1 公里試玩路線、HIGHS=1 改量高低礦坑；AT=1 會多列出每件事在這一段的第幾公尺、離中心線多遠；TRACE=秒 會每隔幾秒列出大家在哪裡、多快。「會開的」是一般電腦駕駛一起走完這一段要幾秒、出幾次事；「只踩油門」是照著路線轉向、但從不煞車也不等時機的車，平均每台出幾次事。後面那個太少，就是還能一路踩到底。「要慢下來」是會開的車自己一個人走，在第幾公尺慢到時速多少。
 
-const WAY = process.env.TRIAL ? TRIAL : ROUTE;
+const WAY = process.env.HIGHS ? HIGHS : process.env.TRIAL ? TRIAL : ROUTE;
 const [from, to = from] = (process.argv[2] ?? `1~${WAY.segments.length}`).split(/[~-]/).map(Number), players = Number(process.argv[3] ?? 4);
 const LIMIT = 300, TRACE = Number(process.env.TRACE ?? 0), HARD = [Fx.HANG, Fx.PLUNGE, Fx.WRECK, Fx.BONK, Fx.BLAST, Fx.SWEPT, Fx.SPRING, Fx.ROLLED, Fx.WRONG, Fx.SHUT, Fx.SUNK, Fx.RESET];
 const range = (n: number) => Array.from({ length: n }, (_, i) => i), name = (f: Fx) => Fx[f];

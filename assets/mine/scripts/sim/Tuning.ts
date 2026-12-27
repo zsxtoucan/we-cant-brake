@@ -73,6 +73,8 @@ export const TUNE = {
     gravity: 20,
     /** 踩球跳躍的垂直初速 m/s 和兩次起跳的最短間隔。平路約跳高 1 m、滯空 0.64 秒。 */
     jumpSpeed: 6.4,
+    /** 按下空白鍵先蹲幾秒才離地：很短，但夠讓隊友的電腦同時看到你起跳 */
+    jumpWind: 3 / RATE,
     jumpCooldown: 0.9,
     /** 掉到比附近的路面低這麼多還沒有人處理，就由安全繩帶回來 */
     killHeight: -24,

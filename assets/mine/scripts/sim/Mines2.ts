@@ -10,6 +10,7 @@ export function iceCave(b: Builder) {
     /** 一段冰面。 */
     const ice = (len: number, w = {}) => b.run(len, { ice: 1, ...w });
     b.area('地下冰窟', 3);
+    b.roll = 1.5;
     b.rails(SOFT);
 
     b.segment('冰封坡道');
@@ -28,8 +29,8 @@ export function iceCave(b: Builder) {
     b.pillar(166, 0, 1.4);
     b.barrier(186, -7, 0.5);
     b.run(14);
-    ice(50, { rise: -2, wide: 20 });
-    b.barrier(222, -0.5, 10);
+    b.steps(5, 10, -0.8, { ice: 1, wide: 20 }); // 結冰的梯田：每一階都滑出去
+    b.barrier(225, -0.5, 10);
     b.barrier(246, -10, 0.5);
     b.run(40, { turn: 20, wide: 24 });
     b.close();
@@ -90,7 +91,7 @@ export function iceCave(b: Builder) {
     b.close();
 
     b.segment('漂浮冰塊');
-    b.run(30, { wide: 14 });
+    b.run(30, { wide: 14, hill: 0 });
     b.sign(20, 6, Mark.SLOW);
     b.floes(6, 12, 9.8, 3, 5.6, { ice: 0.6 });
     b.run(19.9);
@@ -126,6 +127,7 @@ export function iceCave(b: Builder) {
 /** 6 熔岩礦坑：定時噴發的岩漿、踏板伸出來的橋、沒有護欄的彎、一座座跳島。 */
 export function lavaPit(b: Builder) {
     b.area('熔岩礦坑', 5);
+    b.roll = 1.8;
     b.rails(LOW);
 
     b.segment('噴發口');
@@ -254,9 +256,11 @@ export function lavaPit(b: Builder) {
     b.ferry('熔岩渡台', 36, 14, 14, 44, [{ share: 1 / 4, time: 3.6 }, { share: 1 / 4, time: 3.6 }, { share: 1 / 4, time: 3.2 }, { share: 1 / 4, time: 3.2 }]);
     b.wide = 14;
     b.rails(LOW);
-    b.run(52, { wide: 18 });
-    b.blast(Harm.LAVA, 214, 0, 8, 1.6, 0.3, { live: 1.5, period: 3.6 });
-    b.slalom(226, 2, 14, 9, 7);
+    b.run(26, { wide: 18, hill: 0 });
+    b.blast(Harm.LAVA, 210, 0, 8, 1.6, 0.3, { live: 1.5, period: 3.6 });
+    b.trench(6); // 等岩漿停了再衝，跳過斷口
+    b.run(20);
+    b.barrier(243, -9, 1.5);
     b.run(50, { wide: 24 });
     b.close();
 }
@@ -264,6 +268,7 @@ export function lavaPit(b: Builder) {
 /** 5 巨型工廠：輸送帶、壓碎機、大齒輪、要有人報路的壓碎機長廊。 */
 export function factory(b: Builder) {
     b.area('巨型工廠', 4);
+    b.roll = 1.2;
     b.rails(LOW);
 
     b.segment('輸送帶');
@@ -279,7 +284,7 @@ export function factory(b: Builder) {
     }
     b.run(20);
     b.sign(104, 0, Mark.MERGE);
-    b.run(40);
+    b.run(40, { hill: 0 });
     b.shuffle(112, 36, 9);
     b.run(26, { turn: -66, wide: 13 });
     b.rails(NONE);
@@ -314,7 +319,7 @@ export function factory(b: Builder) {
     b.segment('齒輪大廳');
     b.run(30, { wide: 20 });
     b.run(26, { wide: 27 });
-    b.run(124);
+    b.run(124, { hill: 0 });
     for (const [i, turn] of [0.62, -0.72, 0.8, -0.9].entries()) { // 會轉的地板把人往旁邊帶，中間是軸心
         const at = 70 + i * 28;
         b.spin(at, 0, 12.5, turn);
@@ -362,7 +367,7 @@ export function factory(b: Builder) {
     b.belt(126, 12, -4.2, 4.2, 0, 4);
     b.run(20, { wide: 18 });
     b.sign(154, 0, Mark.MERGE);
-    b.run(60);
+    b.run(60, { hill: 0 });
     b.shuffle(166, 46, 9, 2.4, Harm.STEAM); // 沒亮燈的車道會噴蒸氣
     b.run(30, { turn: 66, wide: 20 });
     b.depot(258, -8);
@@ -385,9 +390,9 @@ export function factory(b: Builder) {
     b.winch('工廠大門', 36, 18, 10);
     b.wide = 20;
     b.rails(LOW);
-    b.run(46, { turn: 30 });
+    b.run(46, { turn: 30, hill: 0 });
     b.cross(208, 3, 9);
-    b.barrier(236, -4, 4);
+    b.hurdle(238, -9.6, 9.6);
     b.run(50, { wide: 24 });
     b.close();
 }

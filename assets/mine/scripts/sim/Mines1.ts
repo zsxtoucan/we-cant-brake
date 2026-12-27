@@ -24,6 +24,7 @@ export function testTrack(b: Builder) {
     b.barrier(140, -7, 0.5);
     b.run(40, { wide: 16 });
     b.sign(168, 0, Mark.MERGE);
+    b.hurdle(164, -4.6, 4.6); // 第一道矮欄：跳過去，或從兩邊繞
     b.crumble(2, 8.4, 3, 34);
     b.bridge(60, 9);
     b.pile(208, 3, 1);
@@ -42,6 +43,7 @@ export function testTrack(b: Builder) {
 export function oldMine(b: Builder) {
     b.area('廢棄礦場', 1);
     testTrack(b);
+    b.roll = 1.6;
 
     b.segment('漏斗彎與慢車道');
     b.run(40, { rise: -2, wide: 20 });
@@ -101,9 +103,8 @@ export function oldMine(b: Builder) {
     b.run(15, { wide: 8 });
     b.bridge(30, 7.4, { sway: 0.08 });
     b.run(15, { wide: 20 });
-    b.run(50, { turn: -30, wide: 22 });
-    b.pillar(238, 1, 1.3);
-    b.barrier(250, -11, 1);
+    b.run(22, { turn: -30 });
+    b.steps(2, 14, 1.2, { slope: 6, wide: 22 }); // 第一次要跳上去的台階，右邊有斜坡
     b.depot(266, 7);
     b.run(20, { wide: 24 });
     b.close();
@@ -112,7 +113,7 @@ export function oldMine(b: Builder) {
     b.rails(LOW);
     b.run(30, { wide: 16 });
     b.barrier(18, -9, 1);
-    b.run(40, { left: NONE, right: NONE, wide: 13 });
+    b.steps(4, 10, -1, { left: NONE, right: NONE, wide: 13 }); // 一階一階飛下去
     b.pile(36, 3.5);
     b.pile(48, -3, 3);
     b.pile(60, 2.4);
@@ -167,7 +168,7 @@ export function oldMine(b: Builder) {
     b.close();
 
     b.segment('岩柱分岔');
-    b.run(30, { wide: 22 });
+    b.run(30, { wide: 22, hill: 0 });
     b.pile(14, -3, 3);
     b.sign(24, 0, Mark.MERGE);
     b.lanes(20, {}, { from: [-11, -0.01], to: [-15, -6], right: NONE }, { from: [-0.01, 11], to: [6, 15], left: NONE });
@@ -210,6 +211,7 @@ function tilting(b: Builder, len: number, wide: number, rise: number, sway: numb
 /** 2 水晶礦洞：會把車彈開的水晶、加速地板、搖晃的橋、渡台。 */
 export function crystalCave(b: Builder) {
     b.area('水晶礦洞', 2);
+    b.roll = 1.8;
 
     b.segment('搖晃配重橋');
     b.run(40, { turn: -25, wide: 20 });
@@ -221,10 +223,10 @@ export function crystalCave(b: Builder) {
     b.run(40, { turn: 30 });
     b.springs(9, [98, -6.5], [98, 0], [98, 6.5], [109, -3.3], [109, 3.3], [120, -6.5], [120, 0], [120, 6.5]);
     tilting(b, 60, 8, 3, 0.1, false);
-    b.run(40, { turn: -20 });
+    b.steps(2, 20, 1.2, { turn: -20, slope: 6, side: -1 });
     b.pile(150, 1.9, 1);
     b.pile(168, -1.9, 1);
-    b.springs(9, [206, 4], [216, -2], [226, 5]);
+    b.springs(9, [204, -8], [222, -5.4]); // 斜坡上有水晶：想省事就跳上去
     b.barrier(244, -1, 11);
     b.depot(238, -8);
     b.run(40, { wide: 24 });
@@ -319,8 +321,9 @@ export function crystalCave(b: Builder) {
     b.barrier(56, -1.5, 9);
     b.run(30, { rise: -3.6, wide: 8, left: NONE, right: NONE });
     b.pile(84, 2.4, 1);
-    b.run(40, { wide: 22 });
-    b.springs(9, [112, -4], [112, 4], [123, 0], [134, -5], [134, 5]);
+    b.run(40, { wide: 22, hill: 0 });
+    b.hurdle(114, -6.4, 6.4);
+    b.hurdle(133, -9.6, 9.6);
     b.sign(138, 8, Mark.SLOW);
     b.run(45, { rise: -5.4, turn: 21, wide: 14 });
     b.boost(144, 10, -8, 0, 18);

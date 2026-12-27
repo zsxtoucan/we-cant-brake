@@ -7,11 +7,11 @@ import { TUNE } from './Tuning';
 /** 路邊的護欄：沒有、軟護欄（很高，飛起來也接得住，會把車彈回來）、矮木欄（被撞飛會越過去）。 */
 export enum Rail { NONE, SOFT, LOW }
 
-/** 路面的外觀：一般路面、窄橋、跳台、機關放下來的橋、渡台、浮在水上或冰上的台子、接力機關的通道。規則不看它。 */
-export enum Look { DECK, BRIDGE, RAMP, LEAF, RAFT, FLOE, PASS }
+/** 路面的外觀：一般路面、窄橋、跳台、機關放下來的橋、渡台、浮在水上或冰上的台子、接力機關的通道、台階。規則不看它。 */
+export enum Look { DECK, BRIDGE, RAMP, LEAF, RAFT, FLOE, PASS, STEP }
 
-/** 障礙的外觀：木箱、路障、岩柱、看不見的牆、彈射水晶、車道分隔欄、撞得開的閘門、要合力撞垮的牆、會升起來的門。 */
-export enum Prop { CRATE, BARRIER, PILLAR, WALL, SPRING, DIVIDER, FLAP, BRICK, SHUTTER }
+/** 障礙的外觀：木箱、路障、岩柱、看不見的牆、彈射水晶、車道分隔欄、撞得開的閘門、要合力撞垮的牆、會升起來的門、要跳過去的矮欄。 */
+export enum Prop { CRATE, BARRIER, PILLAR, WALL, SPRING, DIVIDER, FLAP, BRICK, SHUTTER, HURDLE }
 
 /** 一塊路面：從 s0 到 s1，左右邊緣與高低都是直線漸變。 */
 export interface Slab {
@@ -63,6 +63,8 @@ const HULL = [[0.5, 0.5], [1.5, CART_RADIUS]];
 /** 路面厚度、護欄厚度、護欄高度（依 Rail）、軟護欄把車彈回來的比例 */
 export const THICK = 0.5, FENCE = 0.3, FENCE_TALL = [0, 7, 1.15];
 const BOUNCE = 0.45;
+/** 跳起來搆台階：腳離台階頂不到 REACH_UP 公尺就翻得上去；每一小步最多抬高 LIFT 公尺 */
+const REACH_UP = 0.62, LIFT = 0.07;
 /** 搖晃的橋：來回一次幾秒 */
 export const SWAY_TIME = 4.2;
 
@@ -117,6 +119,11 @@ export class Course {
     open = false;
     /** 現在移動的這台車過得了哪幾段短繩的門（位元）。平常全部算開著；由 Match 在推每一台車之前填入 */
     pass = -1;
+    /** 現在移動的這台正跳在半空中，搆得到台階的邊就翻上去。由 Match 在推每一台車之前填入 */
+    climb = false;
+    /** 往台階翻的方向（沿著路往前是 1、往後是 -1、沒有在翻是 0），以及這一小步抬過了沒有 */
+    private toward = 0;
+    private lifted = false;
     /** 每組線路有沒有通電、每段崩落的路開始了沒有、已經崩到哪個里程、每座天秤橋往右歪多少（弧度） */
     readonly live: boolean[] = [];
     readonly begun: boolean[] = [];
@@ -130,6 +137,8 @@ export class Course {
     impact = 0;
     struck: Block | null = null;
     awayX = 0; awayZ = 0;
+    /** 剛才撞上的是台階、斷口對岸的路面側面，不是護欄或障礙 */
+    ledge = false;
     /** 量地圖時把會動的東西都當作停在正中間：不漂、不晃、路沒有崩、要通電的橋不在 */
     private still = false;
     private readonly cells: Cell[] = [];
@@ -138,6 +147,9 @@ export class Course {
     private deep = 0;
     private nx = 0; private ny = 0; private nz = 0;
     private soft = false;
+    /** 正在算的、最深的那個接觸是不是路面本身 */
+    private deck = false;
+    private lip = false;
     private hit: Block | null = null;
     private slabUnder: Slab | null = null;
 
@@ -263,11 +275,13 @@ export class Course {
         const h = dt / SUBSTEPS;
         this.sprung = this.struck = null;
         this.impact = 0;
+        this.ledge = false;
         for (let i = 0; i < SUBSTEPS; i++) {
             m.vy -= TUNE.gravity * h;
             m.x += m.vx * h;
             m.y += m.vy * h;
             m.z += m.vz * h;
+            this.lifted = false;
             for (let k = 0; k < 6 && this.push(m); k++);
         }
         this.track(m);
@@ -278,8 +292,9 @@ export class Course {
         const spot = this.track(m), near = this.near(spot.s);
         this.deep = 1e-7;
         this.nx = this.ny = this.nz = 0;
-        this.soft = false;
+        this.soft = this.lip = false;
         this.hit = null;
+        this.toward = this.climb ? Math.sign(m.vx * spot.fx + m.vz * spot.fz) : 0;
         for (const b of near.slabs) if (this.there(b)) this.slab(b, spot, m.y);
         for (const b of near.boxes) if (this.blocks(b.block)) this.box(b, m);
         const { deep, nx, ny, nz } = this;
@@ -304,7 +319,7 @@ export class Course {
                 const left = Math.max(0, 1 + into * TUNE.scrape / Math.max(speed, 1e-6));
                 m.vx *= left;
                 m.vz *= left;
-                if (!this.soft && -into > this.impact) { this.impact = -into; this.struck = hit; this.awayX = nx; this.awayZ = nz; }
+                if (!this.soft && -into > this.impact) { this.impact = -into; this.struck = hit; this.awayX = nx; this.awayZ = nz; this.ledge = this.lip; }
             }
         }
         return true;
@@ -315,11 +330,18 @@ export class Course {
         const span = b.s1 - b.s0, u = clamp(spot.s, this.from(b), b.s1), t = (u - b.s0) / span, ds = spot.s - u, x = this.shift(b), l = b.l0 + (b.l1 - b.l0) * t + x, r = b.r0 + (b.r1 - b.r0) * t + x;
         const grade = spot.grade + (b.h1 - b.h0) / span, q = 1 / Math.sqrt(1 + grade * grade), tilt = this.tilt(b), base = spot.y - spot.grade * ds + b.h0 + (b.h1 - b.h0) * t - (clamp(spot.d, l, r) - x) * tilt;
         const slopeL = (b.l1 - b.l0) / span, slopeR = (b.r1 - b.r0) / span, guard = b.guard >= 0 && this.raised >> b.guard & 1 ? Rail.LOW : Rail.NONE, left = b.left || guard, right = b.right || guard;
+        const reach = ds * this.toward < 0 && y > base - REACH_UP;
         for (const [height, radius] of HULL) {
             const dy = y + height - base, a = ds && (ds + grade * dy) * q, v = (dy - grade * ds) * q;
             if (Math.abs(a) > radius || v > radius + 7 || v < -THICK - radius) continue;
             const e = spot.d < l ? spot.d - l : spot.d > r ? spot.d - r : 0, w = v > 0 ? v : v < -THICK ? v + THICK : 0;
+            if (reach && a) { // 搆到台階的邊：不擋，往上抬
+                if (!this.lifted && Math.abs(a) <= radius && Math.abs(e) <= radius && Math.abs(w) <= radius && this.deep < LIFT) { this.deep = LIFT; this.nx = this.nz = 0; this.ny = 1; this.soft = this.lip = false; this.hit = null; this.lifted = true; }
+                continue;
+            }
+            this.deck = true;
             if (Math.abs(e) <= radius && Math.abs(w) <= radius) this.touch(spot, radius, a, e, w, e < 0 ? slopeL : slopeR, grade * q, q, tilt, false, v);
+            this.deck = false;
             if (left) this.fence(spot, radius, a, spot.d - (l + FENCE / 2), v, slopeL, grade * q, q, left);
             if (right) this.fence(spot, radius, a, spot.d - (r - FENCE / 2), v, slopeR, grade * q, q, right);
         }
@@ -342,6 +364,7 @@ export class Course {
         this.ny = (along * sin + up * cos - across * tilt) * l;
         this.nz = (spot.fz * (along * cos - up * sin) + spot.rz * right) * l;
         this.soft = soft;
+        this.lip = this.deck;
         this.hit = null;
     }
 
@@ -368,7 +391,7 @@ export class Course {
             this.nx = b.outX(du, dw);
             this.ny = dv;
             this.nz = b.outZ(du, dw);
-            this.soft = false;
+            this.soft = this.lip = false;
             this.hit = b.block;
         }
     }

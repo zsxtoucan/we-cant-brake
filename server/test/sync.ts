@@ -23,6 +23,8 @@ run('不同幀率', () => report('不同幀率：30、144、60', all(3, LINES.�
 // 1 公里試玩路線：兩人短繩、護網、分成兩條的礦道
 run('試玩路線四人', () => judge(report('試玩路線四人，台灣一般網路', all(4, LINES.台灣一般網路), seconds, games, seed, undefined, 1)));
 run('試玩路線滿房', () => judge(report('試玩路線滿房，大廳順暢時', all(6, LINES.大廳順暢時), seconds, games, seed, undefined, 1), 7));
+// 高低礦坑：台階、矮欄、斷口與上下兩層，一直在跳
+run('高低礦坑四人', () => judge(report('高低礦坑四人，台灣一般網路', all(4, LINES.台灣一般網路), seconds, games, seed, undefined, 2)));
 run('生命繩', () => {
     for (const [line, most] of [['台灣一般網路', 0.01], ['水豚大廳', 0.05]] as const) if (tug(line, LINES[line], games, seed) > most) { failed++; console.log(`   ✗ 超過標準：最多 ${most * 100}%`); }
 });

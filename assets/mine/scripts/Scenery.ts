@@ -1,6 +1,6 @@
 import { _decorator, Camera, Color, Component, DirectionalLight, director, gfx, MeshRenderer, SphereLight, utils, Vec4 } from 'cc';
 import type { Vec } from './Carpenter';
-import type { Route } from './sim/Layout';
+import type { Area, Route } from './sim/Layout';
 import { Air, airAt } from './Themes';
 const { ccclass, property } = _decorator;
 
@@ -24,7 +24,7 @@ export class Scenery extends Component {
     cameras: Camera[] = [];
 
     /** 每一區從哪裡開始 */
-    private starts: number[] = [0];
+    private areas: Area[] = [];
     /** 現在是哪一種天氣；和上一幀相同就不用重設 */
     private air: Air | null = null;
     private readonly tint = new Color();
@@ -39,12 +39,12 @@ export class Scenery extends Component {
 
     /** 換了路線：照新的礦區換天氣。 */
     open({ areas }: Route) {
-        this.starts = areas.map((a) => a.s);
+        this.areas = areas;
     }
 
     /** s 是畫面看著的里程。 */
     present(s: number) {
-        const air = airAt(this.starts, s);
+        const air = airAt(this.areas, s);
         if (air === this.air) return;
         this.air = air;
         const { ambient, fog } = director.getScene()!.globals, { tint } = this, sky = this.sky.sharedMaterial!, light = (v: Vec) => new Vec4(v[0], v[1], v[2], 0) as unknown as Color;

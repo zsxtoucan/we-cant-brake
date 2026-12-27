@@ -288,15 +288,28 @@ export class Rescue {
         return !late && this.canLeap(i) ? does('leap', i) : null;
     }
 
-    private canLeap(i: number) {
+    /** late 是已經蹲下去、正要離地：剛好衝出邊緣也還跳得起來。 */
+    private canLeap(i: number, late = false) {
         const { match } = this, bond = match.pair(i);
         if (bond && (!bond.locked || bond.free || bond.tug > 0.05)) return false;
         const ready = (j: number) => {
             const c = match.carts[j];
-            return c.role === Role.DRIVE && c.hasCart && c.grounded && !c.frozen && !c.jumpWait && !c.kick && !c.bounced
-                && !c.flip && !c.tip && !c.reach && !match.work.busy(j) && this.pulling(j) < 0 && this.holding(j) < 0;
+            return (c.role === Role.DRIVE && c.hasCart || c.role === Role.FOOT) && (c.grounded || late && c.vy > -2) && !c.frozen && !c.jumpWait && !c.kick && !c.bounced
+                && !c.flip && !c.tip && (late || !c.reach) && !match.work.busy(j) && this.pulling(j) < 0 && this.holding(j) < 0;
         };
         return ready(i) && (!bond || ready(bond.left === i ? bond.right : bond.left));
+    }
+
+    /** 先蹲一下，大球兩個人一起蹲。 */
+    private crouch(i: number) {
+        const { match } = this, bond = match.pair(i);
+        for (const j of bond ? [bond.left, bond.right] : [i]) {
+            const c = match.carts[j];
+            c.reach = TUNE.jumpWind;
+            c.reachFor = KINDS.indexOf('leap');
+            c.reachSide = 0;
+            c.reachAt = j;
+        }
     }
 
     /** 兩人同時按也只起跳一次。只改垂直速度，前進慣性、空中轉向和繩子仍由原本物理處理。 */
@@ -327,7 +340,7 @@ export class Rescue {
         const { match, men } = this, c = match.carts[i];
         if (c.reach > 0 || men[i].hop > 0) return;
         const o = this.option(i);
-        if (o?.kind === 'leap') { this.leap(i); return; }
+        if (o?.kind === 'leap') { this.crouch(i); return; }
         if (o) {
             const no = o.side ? match.hooks.refuse(i) : 0;
             if (no) { match.fx(Fx.NOFLING, i, o.target, no); return; } // 按著左右是要甩車；後面沒有車、或後車剛復活，就只提示
@@ -341,7 +354,9 @@ export class Rescue {
 
     /** 預備動作做完：還做得到同一件事才生效；中途被撞、被載走就作罷，不改做別的。 */
     grasp(i: number) {
-        const { match } = this, { carts, hooks } = match, c = carts[i], o = this.option(i, true, c.reachSide, c.reachAt);
+        const { match } = this, { carts, hooks } = match, c = carts[i];
+        if (KINDS[c.reachFor] === 'leap') { c.reach = 0; if (this.canLeap(i, true)) this.leap(i); return; }
+        const o = this.option(i, true, c.reachSide, c.reachAt);
         c.reach = 0;
         if (o?.kind !== KINDS[c.reachFor] || o.target !== c.reachAt && o.kind !== 'hop' && o.kind !== 'call') return;
         if (o.kind === 'rescue') this.hold(i, o.target);

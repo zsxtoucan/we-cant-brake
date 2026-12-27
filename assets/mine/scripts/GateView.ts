@@ -149,7 +149,7 @@ export class GateView extends Component {
     }
 
     private theme(task: Task): Theme {
-        return THEMES[themeAt(this.match.route.areas.map((a) => a.s), task.from)];
+        return THEMES[themeAt(this.match.route.areas, task.from)];
     }
 
     /** 一條繩子，分成幾節。 */
@@ -444,7 +444,7 @@ export class GateView extends Component {
      * 門上的燈是自己這一組：到了幾個人就亮幾盞，扣上就全綠。終點地上的綠條，開過去繩子就解開。
      */
     private *leash(rig: Rig, q: Leash, k: number): Generator<void, Step> {
-        const { path } = this.match.course, half = q.wide / 2, theme = THEMES[themeAt(this.match.route.areas.map((a) => a.s), q.from)], o = path.place(q.start, 0, 0), origin: Vec = [o.x, o.y, o.z], frame = rig.group(rig.node, ...origin), work = new Carpenter(9800 + k, theme.wood), at = lineAt(path, q.start, 0, 0, origin);
+        const { path } = this.match.course, half = q.wide / 2, theme = THEMES[themeAt(this.match.route.areas, q.from)], o = path.place(q.start, 0, 0), origin: Vec = [o.x, o.y, o.z], frame = rig.group(rig.node, ...origin), work = new Carpenter(9800 + k, theme.wood), at = lineAt(path, q.start, 0, 0, origin);
         gantry(work, at, -half - 0.8, half + 0.8, 4, theme.stone, 6);
         pairSign(work, at, 8);
         yield* rig.build(work, frame);

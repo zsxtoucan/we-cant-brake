@@ -8,6 +8,7 @@ const { NONE, SOFT, LOW } = Rail;
 /** 4 地下水道：會把車沖走的水流、浮橋、漩渦、水閘。 */
 export function waterway(b: Builder) {
     b.area('地下水道', 3);
+    b.roll = 1.5;
     b.rails(LOW);
 
     b.segment('橫流淺灘');
@@ -75,7 +76,7 @@ export function waterway(b: Builder) {
     b.segment('漩渦廣場');
     b.run(30, { turn: 20, wide: 22 });
     b.run(20, { wide: 28 });
-    b.run(110);
+    b.run(110, { hill: 0 });
     b.spin(68, 0, 13.5, 0.78);
     b.pillar(68, 0, 2.4);
     b.springs(8, [83, -5], [83, 5]);
@@ -91,7 +92,7 @@ export function waterway(b: Builder) {
     b.stream(184, 34, -6.5, 6.5, 3, 5);
     b.barrier(194, -6.5, -0.5);
     b.pillar(208, 2.5, 1.4);
-    b.run(30, { turn: 45, wide: 20 });
+    b.steps(2, 15, 1.2, { turn: 45, slope: 5, wide: 20 });
     b.depot(258, -8);
     b.run(50, { wide: 24 });
     b.close();
@@ -143,6 +144,7 @@ export function waterway(b: Builder) {
 /** 7 深淵礦坑：幾乎沒有護欄；連續斷層、會傾斜的橋、全隊串在同一條繩子上。 */
 export function abyss(b: Builder) {
     b.area('深淵礦坑', 6);
+    b.roll = 1.6;
 
     b.segment('懸空棧道');
     b.rails(NONE);
@@ -177,7 +179,9 @@ export function abyss(b: Builder) {
     b.sign(24, 0, Mark.JUMP);
     b.rails(NONE);
     b.leap(5, 22);
-    b.leap(5.5, 22);
+    b.run(8); // 第二道沒有跳台，要自己跳
+    b.trench(6.5);
+    b.run(21);
     b.run(19.5, { turn: 46 });
     b.sign(114, -5, Mark.RIGHT);
     // 左、右輪流斷掉半邊
@@ -207,8 +211,8 @@ export function abyss(b: Builder) {
     b.barrier(142, 0.2, 4.7);
     b.barrier(157, -4.7, -0.2);
     b.run(20, { turn: -74, wide: 13 });
-    b.run(60, { wide: 20 });
-    b.springs(8, [204, -4], [204, 4], [216, 0], [228, -5], [228, 5]);
+    b.run(18, { wide: 20 });
+    b.steps(3, 14, 1.2, { slope: 6, side: -1 });
     b.depot(258, 8);
     b.run(50, { wide: 24 });
     b.close();
@@ -294,6 +298,7 @@ export function abyss(b: Builder) {
 /** 8 礦坑崩塌：路會從後面垮掉、落石、失控的巨型礦車，最後一起搭升降機離開。 */
 export function collapse(b: Builder) {
     b.area('礦坑崩塌', 7);
+    b.roll = 1.8;
 
     b.segment('崩塌開始');
     b.run(30, { wide: 18 });
@@ -313,7 +318,7 @@ export function collapse(b: Builder) {
     b.run(20, { wide: 18 });
     b.pillar(160, 0, 1.5);
     b.crumble(4, 9.4);
-    b.run(50, { rise: -4, right: NONE });
+    b.steps(5, 10, -0.8, { right: NONE }); // 邊崩邊一階一階往下飛
     b.slalom(180, 3, 15, 9, 7);
     b.solid();
     b.run(30, { wide: 20 });

@@ -261,7 +261,7 @@ const CASES: Record<string, () => Promise<string | void>> = {
     async 房主換路線() {
         const { a, b, done } = await pair(false), rules = (pc: Pc) => pc.link.predictor!.match, [, second] = startsOf(TRIAL), size = rules(a).size, on = (pc: Pc, route: number) => pc.info.route === route && rules(pc).route === [ROUTE, TRIAL][route];
         b.link.start(second, 1);
-        for (const choice of [{ route: 2, stop: 0 }, { route: -1, stop: 0 }, { route: '1', stop: 0 }, { route: 1, stop: second + 1 }, { route: 1, stop: 40 }, { route: 1 }, { stop: second }]) a.raw.send('start', choice);
+        for (const choice of [{ route: 3, stop: 0 }, { route: -1, stop: 0 }, { route: '1', stop: 0 }, { route: 1, stop: second + 1 }, { route: 1, stop: 40 }, { route: 1 }, { stop: second }]) a.raw.send('start', choice);
         await wait(100);
         check('只有房主能換，而且只能選有的路線與段落', [a, b].every((pc) => on(pc, 0) && pc.info.start === 0));
         a.link.start(second, 1);

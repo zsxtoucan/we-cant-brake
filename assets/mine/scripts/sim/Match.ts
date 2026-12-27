@@ -521,8 +521,10 @@ export class Match {
             if (c.role !== Role.RIDE) c.steer(dt);
             if (free(c)) {
                 course.pass = this.tie.passes(i);
+                course.climb = c.jumpWait > 0 && !c.grounded;
                 course.move(c, dt);
                 course.pass = -1;
+                course.climb = false;
                 if (course.sprung) this.spring(i);
                 else if (c.role === Role.DRIVE && c.flip <= 0 && (course.impact > TUNE.bonkSpeed || course.impact > 1.5 && course.struck?.look === Prop.FLAP || course.impact > TUNE.ramSpeed && course.struck?.look === Prop.BRICK)) this.bonk(i);
             } else if (c.role === Role.HANG || c.role === Role.DIP) course.track(c);
@@ -608,7 +610,7 @@ export class Match {
 
     /** 正面撞上路障、岩柱或牆：彈回來；全速撞上去整台車就解體。撞得開的閘門與要合力撞垮的牆另外算。 */
     private bonk(i: number) {
-        const c = this.carts[i], { impact, struck, awayX, awayZ } = this.course, bond = this.pair(i);
+        const c = this.carts[i], { impact, struck, awayX, awayZ, ledge } = this.course, bond = this.pair(i);
         if (struck?.look === Prop.FLAP) {
             const g = this.gangs[struck.power];
             if (g.halt <= 0) this.fx(Fx.FLAP, i, -1, struck.power, impact, c.x - awayX, c.y + 1, c.z - awayZ, 0.4);
@@ -621,7 +623,7 @@ export class Match {
         c.vx += awayX * impact * TUNE.bonkBack;
         c.vz += awayZ * impact * TUNE.bonkBack;
         c.vy = Math.max(c.vy, 2);
-        const padded = struck?.look === Prop.SHUTTER && (this.gongs.some((g) => g.gate.group === struck.power) || this.wells.some((w) => w.shaft.group === struck.power));
+        const padded = ledge || struck?.look === Prop.HURDLE || struck?.look === Prop.SHUTTER && (this.gongs.some((g) => g.gate.group === struck.power) || this.wells.some((w) => w.shaft.group === struck.power));
         if (impact > TUNE.smashSpeed && !padded && !this.work.calm(c) && struck?.look !== Prop.BRICK) { this.crew.wreck(i, impact); return; }
         c.knock(0.3, 0.45, 0.35, false);
         c.measure();

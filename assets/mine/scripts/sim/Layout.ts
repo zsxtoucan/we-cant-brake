@@ -85,8 +85,11 @@ export interface Sign { s: number; d: number; mark: Mark }
 
 export interface Segment { s: number; name: string }
 
-/** 礦區：從哪裡開始、名稱、難度 1～7。外觀在 Themes 裡，順序相同。 */
-export interface Area { s: number; name: string; level: number }
+/** 礦區：從哪裡開始、名稱、難度 1～7，用 Themes 裡的第幾種外觀。 */
+export interface Area { s: number; name: string; level: number; look: number }
+
+/** 要跳的地方：往上的台階、整條斷開的缺口、矮欄。s 是起跳前最後站得住的里程，long 是缺口多長（台階與矮欄是 0），high 是要跳多高；左右從 l 到 r。電腦駕駛照著起跳，畫面照著畫箭頭。 */
+export interface Hop { s: number; long: number; l: number; r: number; high: number }
 
 export interface Route extends RoadData {
     name: string;
@@ -115,11 +118,14 @@ export interface Route extends RoadData {
     nets: Net[];
     leashes: Leash[];
     signs: Sign[];
+    hops: Hop[];
 }
 
 export interface Way {
     /** 總共轉幾度（往右為正）、升高幾公尺 */
     turn?: number; rise?: number;
+    /** 中間隆起幾公尺（負的是凹下去），頭尾的高度不變；長的路會自動分成好幾個。0 是要平的，不填就看這一區的 roll */
+    hill?: number;
     /** 結尾的寬度；不填就和前面一樣 */
     wide?: number;
     left?: Rail; right?: Rail;
@@ -131,7 +137,14 @@ export interface Way {
 /** 一條路上並排的其中一條：開頭的左右邊緣、結尾的左右邊緣。 */
 export interface Lane extends Way { from: [number, number]; to: [number, number] }
 
+/** 台階：count 階、每階長 len、一階高 high（負的是往下）。slope 是旁邊留一條幾公尺寬的斜坡，給不想跳、沒有球的人走；在 side 那一側（-1 左、1 右）。 */
+export interface Stairs extends Way { slope?: number; side?: -1 | 1 }
+
 const { NONE, SOFT, LOW } = Rail;
+/** 一個丘陵大約幾公尺長；一般路面超過 ROLL 公尺才會自動起伏，每段最後 REST 公尺是平的，存點與出發的地方才停得住 */
+const HILL = 30, ROLL = 24, REST = 58;
+/** 台階比這個高，就一定要跳才上得去 */
+const MUST = 0.9;
 /** 起跑線後面幾公尺兩側有護欄；路面切開時，一塊最短幾公尺 */
 const SAFE_START = 40, PIECE = 3;
 /** 走出洞口的地方：最後一座升降機到頂之後 */
@@ -162,6 +175,7 @@ export class Builder implements Route {
     readonly nets: Net[] = [];
     readonly leashes: Leash[] = [];
     readonly signs: Sign[] = [];
+    readonly hops: Hop[] = [];
     scales = 0;
     trial = 0;
     /** 鋪到哪裡、目前多寬、兩側的護欄、多滑 */
@@ -170,6 +184,9 @@ export class Builder implements Route {
     left = SOFT;
     right = SOFT;
     ice = 0;
+    /** 這一區的一般路面自動起伏幾公尺；0 是平的 */
+    roll = 0;
+    private swells = 0;
     /** 接下來的路屬於第幾段崩落；-1 是不會崩 */
     fall = -1;
     /** 升起護欄的橋有幾座 */
@@ -186,8 +203,9 @@ export class Builder implements Route {
 
     // ---------- 路面 ----------
 
-    area(name: string, level: number) {
-        this.areas.push({ s: this.s, name, level });
+    /** look 是用 Themes 裡的第幾種外觀；不填就照順序。 */
+    area(name: string, level: number, look = this.areas.length) {
+        this.areas.push({ s: this.s, name, level, look });
     }
 
     /** 新的一段。 */
@@ -215,17 +233,71 @@ export class Builder implements Route {
         });
     }
 
-    /** 只有路線、沒有路面。 */
-    gap(len: number, { turn = 0, rise = 0 }: Way = {}) {
-        this.bends.push({ len, turn, rise });
+    /** 只有路線、沒有路面。hill 會把這一節拆成一上一下，轉的角度平均分給每一節。 */
+    gap(len: number, { turn = 0, rise = 0, hill = 0 }: Way = {}) {
+        const n = hill ? Math.max(1, Math.round(len / HILL)) * 2 : 1;
+        for (let k = 0; k < n; k++) this.bends.push({ len: len / n, turn: turn / n, rise: rise / n + (k % 2 ? -hill : hill) });
         this.s += len;
+    }
+
+    /** 沒有指定的一般路面，夠長又不太陡就自動起伏，一個隆起、一個凹下。 */
+    private swell(len: number, { hill, rise = 0, ice = this.ice }: Way) {
+        if (hill !== undefined) return hill;
+        if (!this.roll || len < ROLL || ice || this.fall >= 0 || Math.abs(rise) / len > 0.09 || this.at + len > SEGMENT - REST) return 0;
+        return this.swells++ % 2 ? -this.roll : this.roll;
     }
 
     /** 一整片路面，寬度慢慢變成 wide。 */
     run(len: number, w: Way = {}) {
         const a = this.wide / 2, b = (this.wide = w.wide ?? this.wide) / 2, s = this.s;
-        this.gap(len, w);
+        this.gap(len, { ...w, hill: this.swell(len, w) });
         this.slab(s, this.s, [-a, a], [-b, b], w);
+    }
+
+    /**
+     * 台階。路線本身是平順的斜坡，每一階是架在上面的平台，所以旁邊留下來的斜坡和台階頭尾一定接得上。
+     * 往下的直接衝出去就會飛起來；往上的要跳才上得去，沒跳會被彈回來。
+     */
+    steps(count: number, len: number, high: number, { slope = 0, side = 1, turn = 0, wide = this.wide, ...w }: Stairs = {}) {
+        const a = this.wide / 2, b = wide / 2, up = Math.max(0, high), down = Math.max(0, -high);
+        for (let k = 0; k < count; k++) {
+            const s = this.s, at = (n: number) => a + (b - a) * n / count, [p, q] = [at(k), at(k + 1)], cut = (x: number): [number, number] => (side > 0 ? [-x, x - slope] : [slope - x, x]);
+            this.gap(len, { turn: turn / count, rise: high });
+            this.slab(s, this.s, cut(p), cut(q), { ...w, h0: up, h1: down, look: Look.STEP, ...slope ? side > 0 ? { right: NONE } : { left: NONE } : {} });
+            if (slope) this.slab(s, this.s, side > 0 ? [p - slope, p] : [-p, slope - p], side > 0 ? [q - slope, q] : [-q, slope - q], { ...w, ...side > 0 ? { left: NONE } : { right: NONE } });
+            if (high > MUST) this.hops.push({ s, long: 0, l: cut(p)[0], r: cut(p)[1], high });
+        }
+        this.wide = wide;
+    }
+
+    /** 整條路斷開 len 公尺，沒有跳台：要自己跳過去。 */
+    trench(len: number, w: Way = {}) {
+        this.hop(len);
+        this.gap(len, w);
+    }
+
+    /** 記下從這裡開始有 len 公尺要跳過去；預設是整條路寬。 */
+    hop(long: number, l = -this.wide / 2, r = this.wide / 2) {
+        this.hops.push({ s: this.s, long, l, r, high: 0 });
+    }
+
+    /** 矮欄，從 a 到 b；跳得過去，直接撞上去會被彈回來。 */
+    hurdle(at: number, a: number, b: number) {
+        const s = this.zero + at, high = 0.6;
+        this.block(Prop.HURDLE, s, (a + b) / 2, (b - a) / 2, high, 0.3);
+        this.hops.push({ s, long: 0, l: a, r: b, high });
+    }
+
+    /** 路障、木箱、水晶放在台階或高架路上時，跟著墊高到那裡的路面。鋪完才呼叫。 */
+    settle() {
+        for (const b of this.blocks) if (b.look === Prop.CRATE || b.look === Prop.BARRIER || b.look === Prop.SPRING || b.look === Prop.HURDLE) {
+            let top = 0;
+            for (const { s0, s1, l0, l1, r0, r1, h0, h1 } of this.slabs) {
+                const t = (b.s - s0) / (s1 - s0), mix = (p: number, q: number) => p + (q - p) * t;
+                if (t >= 0 && t <= 1 && b.d >= mix(l0, l1) && b.d <= mix(r0, r1)) top = mix(h0, h1) || top;
+            }
+            b.h += top;
+        }
     }
 
     /** 固定寬度的橋，不影響前後的路寬。 */
@@ -270,7 +342,7 @@ export class Builder implements Route {
         ];
         const kept = (a: number, b: number, side: number) => zones.some((z) => z.from < b - 0.01 && z.to > a + 0.01 && (z.side === 0 || z.side === side)), all = this.slabs.splice(0);
         for (const b of all) {
-            const plain = (b.look === Look.DECK || b.look === Look.RAMP) && b.after < 0 && b.until < 0 && b.guard < 0 && b.power < 0 && !b.reach;
+            const plain = (b.look === Look.DECK || b.look === Look.RAMP || b.look === Look.STEP) && b.after < 0 && b.until < 0 && b.guard < 0 && b.power < 0 && !b.reach;
             if (!plain || !b.left && !b.right) { this.slabs.push(b); continue; }
             const cuts = [b.s0], movable = b.look === Look.DECK && !b.sway && b.fall < 0 && b.lean < 0;
             if (movable) for (const s of zones.reduce<number[]>((o, z) => o.concat(z.from, z.to), []).sort((p, q) => p - q)) if (s > cuts[cuts.length - 1] + PIECE && s < b.s1 - PIECE) cuts.push(s);
@@ -462,7 +534,7 @@ export class Builder implements Route {
     /** 橋下開閘：plaza 公尺的煞車區，中間是往下的緩坡和井口，兩側的橋面繞得過去，盡頭是要拉下拉桿才開的門。 */
     well(name: string, plaza: number, side: number) {
         const from = this.s, half = 3.8, edge = this.wide / 2, drop = 0.7, left: Lane = { from: [-edge, -half], to: [-edge, -half], right: LOW }, right: Lane = { from: [half, edge], to: [half, edge], left: LOW };
-        this.run(plaza);
+        this.run(plaza, { hill: 0 });
         const slope = this.s;
         this.lanes(4, {}, left, { from: [-half, half], to: [-half, half], h1: -drop, left: NONE, right: NONE }, right);
         const lip = this.s;
@@ -483,7 +555,7 @@ export class Builder implements Route {
     /** 兩人短繩：開進 long 公尺長的停車區就和隊友扣成一組，不必停下來；body 是綁著走的路，走完自動解開。 */
     leash(name: string, long: number, body: () => void) {
         const from = this.s, { wide } = this;
-        this.run(long);
+        this.run(long, { hill: 0 });
         const start = this.s;
         this.wall(start - 0.5, wide / 2 + 1, { leash: this.leashes.length });
         body();
@@ -498,8 +570,8 @@ export class Builder implements Route {
 
     /** 雙絞盤廣場：兩側是工作位，盡頭是吊起來的橋，完成後才放下。 */
     winch(name: string, plaza: number, gap: number, leaf: number) {
-        const index = this.tasks.length, from = this.s;
-        this.run(plaza - 8);
+        const index = this.tasks.length, from = this.s, hill = 0;
+        this.run(plaza - 8, { hill });
         const s = this.s - 3, side = this.wide / 2 - 3.4;
         this.run(8, { wide: leaf + 1 }); // 兩側護欄收到橋頭，才不會從橋的兩邊掉下去
         this.task(Job.WINCH, name, from, { s, side });
@@ -515,7 +587,7 @@ export class Builder implements Route {
             this.slab(s, this.s, [-wide / 2, wide / 2], [-wide / 2, wide / 2], { look: Look.RAFT, left: SOFT, right: SOFT, after, until });
             return s + long / 2;
         };
-        if (plaza) { this.run(plaza - 12); this.run(12, { wide }); } // 收到和渡台一樣寬，才不會從旁邊掉下去
+        if (plaza) { this.run(plaza - 12, { hill: 0 }); this.run(12, { wide }); } // 收到和渡台一樣寬，才不會從旁邊掉下去
         const start = dock(-1, index);
         this.wall(this.s - 0.4, wide / 2, { until: index });
         this.gap(1); // 坡度只在懸空的地方改變，兩邊的碼頭才是平的
@@ -534,8 +606,8 @@ export class Builder implements Route {
 
     /** 接力：左組在這一岸按住，右組穿過 gap 公尺長的通道到對岸按住，換左組過去。 */
     relay(name: string, pass: Pass, plaza: number, gap: number, wide: number, shore: number, w: Way = {}) {
-        const index = this.tasks.length, from = this.s, full = this.wide, side = full / 2 - 3.4;
-        this.run(plaza - 8);
+        const index = this.tasks.length, from = this.s, full = this.wide, side = full / 2 - 3.4, hill = 0;
+        this.run(plaza - 8, { hill });
         const s = this.s - 3;
         this.run(8, { wide: wide + 1 });
         const start = this.s;
@@ -545,32 +617,32 @@ export class Builder implements Route {
         this.door(end + 0.5, wide / 2 + 1, index);
         this.run(8, { wide: full });
         const far = this.s + 4;
-        this.run(shore - 8);
+        this.run(shore - 8, { hill });
         this.task(Job.RELAY, name, from, { s, side, wide, start, end, far, pass });
     }
 
     /** 報路：一組在觀察台看哪一條車道安全、打信號；另一組照著信號穿過一排排壓碎機，再交換。 */
     scout(name: string, plaza: number, rows: number, shore: number) {
-        const index = this.tasks.length, from = this.s, full = this.wide, side = full / 2 - 3.4, wide = 17, STEP = 15;
-        this.run(plaza - 8);
+        const index = this.tasks.length, from = this.s, full = this.wide, side = full / 2 - 3.4, wide = 17, STEP = 15, hill = 0;
+        this.run(plaza - 8, { hill });
         const s = this.s - 3;
         this.run(8, { wide });
         const start = this.s, list = Array.from({ length: rows }, (_, i) => start + 12 + i * STEP);
         this.door(start - 0.5, wide / 2 + 1, index);
         for (const at of list) for (const d of [-2.85, 2.85]) this.block(Prop.DIVIDER, at, d, 0.22, 1.3, 2.6);
-        this.run(12 + rows * STEP - 3);
+        this.run(12 + rows * STEP - 3, { hill });
         const end = this.s;
         this.door(end + 0.5, wide / 2 + 1, index);
         this.run(8, { wide: full });
         const far = this.s + 4;
-        this.run(shore - 8);
+        this.run(shore - 8, { hill });
         this.task(Job.SCOUT, name, from, { s, side, wide, start, end, far, rows: list });
     }
 
     /** 合力撞牆：long 公尺的助跑道盡頭有一道牆，要好幾個人在短時間內各撞一下才會垮。 */
     ram(name: string, long: number) {
         const index = this.tasks.length, from = this.s, { wide } = this;
-        this.run(long);
+        this.run(long, { hill: 0 });
         const start = this.s;
         this.block(Prop.BRICK, start - 1, 0, wide / 2 - 0.2, 5, 0.6, { until: index });
         this.wall(start - 1, wide / 2 + 1, { h: 4.5, until: index });
@@ -580,7 +652,7 @@ export class Builder implements Route {
     /** 共用安全繩：全員在台子上扣好繩子才出發，body 是串著繩子要走的路。 */
     rope(name: string, long: number, body: () => void) {
         const index = this.tasks.length, from = this.s, { wide } = this;
-        this.run(long);
+        this.run(long, { hill: 0 });
         const start = this.s;
         this.door(start - 0.5, wide / 2 + 1, index);
         body();
