@@ -2,7 +2,6 @@ import { randomBytes } from 'node:crypto';
 import { matchMaker } from '@colyseus/core';
 import * as sdk from '@colyseus/sdk';
 import { IDLE, Role } from '../../assets/mine/scripts/sim/Cart';
-import { Cruise } from '../../assets/mine/scripts/sim/Match';
 import { MAPS, ROUTE, startsOf, TRIAL } from '../../assets/mine/scripts/sim/Route';
 import { HERE, packInputs, Phase, PROTOCOL, RoomInfo, Wire } from '../../assets/mine/scripts/net/Protocol';
 import { HubSdk } from '../../assets/mine/scripts/net/HubSdk';
@@ -245,7 +244,7 @@ const CASES: Record<string, () => Promise<string | void>> = {
     async 從後面的段落開始() {
         const { a, b, done } = await pair(false), fourth = ROUTE.stops.findIndex((s) => s.name === '第 4 段');
         b.link.start(fourth);
-        for (const stop of [4, 99, -1, ROUTE.stops.length - 1, 'x']) a.raw.send('start', { route: 0, stop });
+        for (const stop of [ROUTE.stops.findIndex((s, k) => k > 0 && !s.name), 99, -1, ROUTE.stops.length - 1, 'x']) a.raw.send('start', { route: 0, stop });
         a.raw.send('start');
         await wait(100);
         check('只有房主能選，而且只能選有名字的段落', a.info.start === 0);
@@ -286,21 +285,11 @@ const CASES: Record<string, () => Promise<string | void>> = {
         done(); late.close();
     },
 
-    async 自動滑行由房主決定() {
-        const { a, b, done } = await pair(false), pace = (pc: Pc) => pc.link.predictor!.match.pace.cruise;
-        b.link.cruise(Cruise.OFF);
-        for (const cruise of [3, -1, 0.5, '1', null]) a.raw.send('cruise', { cruise });
-        a.raw.send('cruise');
-        await wait(100);
-        check('只有房主能選，而且只能選那三種', a.info.cruise === Cruise.TRIAL);
-        a.link.cruise(Cruise.ALL);
-        await until('大家都看到', () => [a, b].every((pc) => pc.info.cruise === Cruise.ALL));
+    async 全程都會自己往前滑() {
+        const { a, b, done } = await pair(false), cart = (pc: Pc) => pc.link.predictor!.match.carts[0];
+        for (const cruise of [0, 1, 2, false, null]) a.raw.send('cruise', { cruise }); // 舊版的選項：不理它
         await launch([a, b]);
-        await until('兩邊的規則一起換', () => [a, b].every((pc) => pace(pc) === Cruise.ALL));
-        a.link.cruise(Cruise.OFF);
-        await wait(100);
-        check('開始之後不能改', a.info.cruise === Cruise.ALL && [a, b].every((pc) => pace(pc) === Cruise.ALL));
-        const cart = (pc: Pc) => pc.link.predictor!.match.carts[0];
+        check('兩邊都開著', [a, b].every((pc) => pc.link.predictor!.match.pace.cruise));
         a.drive.y = 1;
         await until('開出起點的停車區', () => !cart(a).at || !a.link.predictor!.match.parking(cart(a).at + 1), 8000);
         a.drive.y = 0;

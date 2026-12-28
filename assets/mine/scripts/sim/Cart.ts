@@ -32,8 +32,8 @@ export interface Drive {
 }
 
 /** 這一步腳下的路與外在條件，由裁判填：往前進方向每公尺下降多少、落後時的追趕加成（1 是沒有）、翻車前的預告至少幾秒、多滑（0～1）、側向抓地剩幾成（頭上載著人）、在不會翻車的地方、要不要自動滑行、是不是被前車拖著、道路的方向。 */
-export interface Footing { down: number; boost: number; wind: number; ice: number; hold: number; safe: boolean; cruise: boolean; towed: boolean; fx: number; fz: number }
-const FLAT: Footing = { down: 0, boost: 1, wind: 0, ice: 0, hold: 1, safe: false, cruise: false, towed: false, fx: 0, fz: -1 };
+export interface Footing { down: number; boost: number; wind: number; ice: number; hold: number; safe: boolean; /** 會自己往前滾；踩住煞車能完全停下來 */ cruise: boolean; halt: boolean; towed: boolean; fx: number; fz: number }
+const FLAT: Footing = { down: 0, boost: 1, wind: 0, ice: 0, hold: 1, safe: false, cruise: false, halt: false, towed: false, fx: 0, fz: -1 };
 
 /** 什麼都沒按。 */
 export const IDLE: Readonly<Drive> = { x: 0, y: 0, yaw: 0, wheel: false, brake: false, punch: 0, pull: false, act: false, retry: false, hold: false, turbo: false };
@@ -185,6 +185,7 @@ export class Cart {
         this.heading = yaw;
         this.aimed = false;
         this.swing = this.reach = this.ex = this.shy = 0;
+        this.rest = TUNE.cruiseRest; // 先看清楚前面，再開始自己滾
         this.respawns++;
     }
 
@@ -214,7 +215,7 @@ export class Cart {
         this.bounced = Math.max(0, this.bounced - dt);
         if (this.role === Role.FOOT) { this.walk(dt, road.ice); return; }
         const back = this.wishX * this.vx + this.wishZ * this.vz < -0.5 * this.speed * Math.hypot(this.wishX, this.wishZ) && this.speed > 1.5; // 往回拉和踩煞車一樣，停下來之後才會倒車
-        this.braking = this.wantBrake || back && this.grounded || road.cruise && this.rest <= 0 && this.wishX * road.fx + this.wishZ * road.fz < -0.5;
+        this.braking = this.wantBrake || back && this.grounded || road.cruise && !road.halt && this.rest <= 0 && this.wishX * road.fx + this.wishZ * road.fz < -0.5;
         this.burn(dt);
         this.roll(dt, road);
         this.measure();
@@ -309,8 +310,8 @@ export class Cart {
     }
 
     /** 自動滑行：沿著路的方向把速度帶回 least 以上。只慢慢推，不直接改成那個速度；橫向滑動照舊。 */
-    private carry(least: number, dt: number, { fx, fz }: Footing) {
-        const add = clamp(least - this.vx * fx - this.vz * fz, 0, TUNE.cruisePush * dt);
+    private carry(least: number, dt: number, { fx, fz, down }: Footing) {
+        const add = clamp(least - this.vx * fx - this.vz * fz, 0, (TUNE.cruisePush + Math.max(0, -down) * TUNE.gravity) * dt); // 上坡要多推一點，不然停在坡上就起不來
         this.vx += fx * add;
         this.vz += fz * add;
     }
@@ -333,7 +334,7 @@ export class Cart {
         }
         this.mode = this.bounced > 0 ? Mode.BUMPED : !this.grounded ? Mode.AIR : this.braking ? Mode.BRAKE : thrust > 0.05 ? Mode.GAS : speed > 0.1 ? Mode.COAST : Mode.IDLE;
         const dead = this.stall > 0;
-        this.jam = road.cruise && speed < 1.2 ? this.jam + dt : 0;
+        this.jam = road.cruise && this.rest <= 0 && !this.braking && speed < 1.2 ? this.jam + dt : 0; // 滾了卻沒動，是頂到東西：歇一下再試，不要一直頂
         if (this.kick > 0 || !this.grounded || dead || this.jam > TUNE.cruiseJam) this.rest = TUNE.cruiseRest;
         else this.rest = Math.max(0, this.rest - dt);
         if (this.kick > 0) { this.settle(0, dt); return; }
@@ -346,7 +347,7 @@ export class Cart {
         if (rolling) coast = Math.min(coast, TUNE.cruiseEase);
         if (road.towed) coast = Math.min(coast, TUNE.hookRoll);
         if (this.braking || thrust < 0.05 || dead) {
-            const least = rolling ? this.braking ? TUNE.cruiseLeast : TUNE.cruiseSpeed : 0;
+            const least = !rolling || this.braking && road.halt ? 0 : this.braking ? TUNE.cruiseLeast : TUNE.cruiseSpeed;
             const loss = this.braking ? (this.hold > TUNE.tapTime ? TUNE.slideBrake : TUNE.tapBrake) * less(TUNE.iceBrake) : coast * less(TUNE.iceCoast) * (dead ? 0.6 : 1); // 熄火：沒有動力，只能滑行
             this.slow(Math.min(loss * grip, Math.max(0, speed - least) / dt), dt);
             this.measure();

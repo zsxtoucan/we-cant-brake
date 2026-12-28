@@ -183,10 +183,8 @@ export const TUNE = {
     partPush: 3,
     partRoom: 1.7,
     partRest: 1.25,
-    /** 被採礦機掃到時往旁邊、往前後、往上飛的速度 m/s */
-    sweepSide: 8.5,
-    sweepBack: 4,
-    sweepUp: 6.5,
+    /** 圓鋸和刺離地多高以內才碰得到 m：跳起來就過得去；比看到的矮一點，擦邊算你過 */
+    trapLow: 0.8,
     /** 採礦機來回一次的秒數；踏板放開後再停幾秒 */
     sweepTime: 4.6,
     haltTime: 2.5,
@@ -194,7 +192,7 @@ export const TUNE = {
     plateRadius: 1.9,
 
     // ---------- 自動滑行 ----------
-    /** 放開油門時維持的速度、踩著煞車或往回拉時最低的速度 m/s；太慢時沿著路慢慢推多大力、太快時慢慢降多快 m/s² */
+    /** 全程都會自己往前滾。放開油門時維持的速度、在一般道路上踩著煞車或往回拉時最低的速度 m/s；太慢時沿著路慢慢推多大力、太快時慢慢降多快 m/s² */
     cruiseSpeed: 8,
     cruiseLeast: 5,
     cruisePush: 3,

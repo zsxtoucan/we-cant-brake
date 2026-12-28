@@ -1,4 +1,4 @@
-import { Cruise, SEATS } from '../../assets/mine/scripts/sim/Match';
+import { SEATS } from '../../assets/mine/scripts/sim/Match';
 import { MAPS, ROUTES, startsOf } from '../../assets/mine/scripts/sim/Route';
 import { ASLEEP, CODE, HERE, IDLE_MINUTES, JoinOptions, packPing, Phase, PROTOCOL, RoomInfo, SeatInfo, SeatNote, TAKEN, tally, unpackPing, Wire } from '../../assets/mine/scripts/net/Protocol';
 import { Authority } from './Authority';
@@ -57,7 +57,6 @@ export class RoomCore {
     /** 哪一條路線、從第幾個存點出發、要不要自動滑行，房主選的 */
     private route = 0;
     private start = 0;
-    private cruise = Cruise.TRIAL;
     /** 線上的人等斷線的人（剛建好時是等房主）到什麼時候；0 是不用等 */
     private hold = performance.now() + RoomCore.times.hold;
     private asking = false;
@@ -213,12 +212,11 @@ export class RoomCore {
 
     /** 一般訊息：準備、要不要繼續等、切到別的分頁、還有人在操作。 */
     message(line: Line, type: string, message: unknown) {
-        const i = this.seatOf(line), seat = this.seats[i], m = message as { on?: unknown; wait?: unknown; stop?: unknown; route?: unknown; cruise?: unknown } | null | undefined;
+        const i = this.seatOf(line), seat = this.seats[i], m = message as { on?: unknown; wait?: unknown; stop?: unknown; route?: unknown } | null | undefined;
         if (!seat) return;
         if (type === 'ready') this.ready(i, m?.on === true);
         else if (type === 'verdict') this.verdict(i, m?.wait === true);
         else if (type === 'start') this.choose(i, m?.route, m?.stop);
-        else if (type === 'cruise') this.steer(i, m?.cruise);
         else if (type === 'away') {
             seat.away = m?.on === true;
             this.tell();
@@ -245,7 +243,6 @@ export class RoomCore {
             this.phase = Phase.PLAYING;
             this.result = null;
             this.gone = '';
-            this.authority.match.pace.cruise = this.cruise;
             this.authority.begin(performance.now(), RoomCore.times.countdown, taken, this.start, this.route);
         }
         this.tell();
@@ -257,13 +254,6 @@ export class RoomCore {
         this.route = route as number;
         this.start = stop as number;
         this.gather();
-        this.tell();
-    }
-
-    /** 房主選要不要自動滑行；開始之後就不能改，大家才在比同一種開法。 */
-    private steer(i: number, cruise: unknown) {
-        if (i !== this.host || this.phase !== Phase.LOBBY || cruise !== Cruise.OFF && cruise !== Cruise.TRIAL && cruise !== Cruise.ALL) return;
-        this.cruise = cruise;
         this.tell();
     }
 
@@ -339,7 +329,7 @@ export class RoomCore {
     private tell() {
         this.nextTell = performance.now() + PINGS;
         const seats = this.seats.map((s) => s && { name: s.name, ready: s.ready, online: s.online, away: s.away, ping: s.ping });
-        const info: RoomInfo = { code: this.code, phase: this.phase, host: this.host, judge: this.judge, seats, route: this.route, start: this.start, cruise: this.cruise, hold: this.hold, asking: this.asking, result: this.result, gone: this.gone };
+        const info: RoomInfo = { code: this.code, phase: this.phase, host: this.host, judge: this.judge, seats, route: this.route, start: this.start, hold: this.hold, asking: this.asking, result: this.result, gone: this.gone };
         this.each((s) => s.line.send('room', info));
     }
 }

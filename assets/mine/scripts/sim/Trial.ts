@@ -1,5 +1,5 @@
 import { Rail } from './Course';
-import { Arm, Builder, Mark } from './Layout';
+import { Arm, Builder, Harm, Mark } from './Layout';
 import { testTrack } from './Mines1';
 import { TUNE } from './Tuning';
 
@@ -10,16 +10,22 @@ const { NONE } = Rail;
 
 /** 沒有護欄的彎橋，寬 WIDE；底下整段是護網，掉下去等一下就彈回來 */
 const WIDE = 7.4;
+/** 停不下來的陷阱：斧刃、大木槌、圓鋸，還有輪流伸出來的地刺 */
+const AXE = { look: Arm.AXE, wide: 0.8, time: 3.2 }, LOG = { look: Arm.LOG, wide: 1.5, time: 3.4 }, SAW = { look: Arm.SAW, wide: 1.1, time: 2.8 }, SPIKE = { period: 2.9, live: 1.1, long: 1.3 };
 
 export function trial(b: Builder) {
     b.area('廢棄礦場', 1);
     testTrack(b);
+    b.wave(Harm.SPIKE, 124, 2, 7, 6, 0.4, SPIKE);
+    b.sweeper(152, 5.6, 0.3, -1, LOG);
+    for (const i of [0, 1, 2]) b.sweeper(246 + i * 7, 5.4 + i * 0.4, i * 0.38, -1, SAW);
 
     b.segment('漏斗彎與第一條短繩');
     b.run(44, { turn: 42, rise: -2.5, wide: 17 }); // 漏斗彎：軟護欄把散開的車隊收回來，還留著超車的空間
     b.barrier(20, -11.5, -2);
     b.barrier(38, 1.5, 9);
     b.run(36, { turn: -36, rise: -2, wide: 13 });
+    b.sweeper(48, 6, 0.6, -1, AXE);
     b.pile(58, -4.5, 3);
     b.sign(70, -7, Mark.SLOW);
     b.stop(76);
@@ -67,8 +73,7 @@ export function trial(b: Builder) {
     b.sign(214, 0, Mark.MERGE);
     b.wide = 18;
     b.run(40, { turn: 20, wide: 22 });
-    b.pile(256, -5, 3);
-    b.pile(266, 5, 3);
+    b.wave(Harm.SPIKE, 275, 1, 7, 10, 0.4, SPIKE);
     b.run(20, { wide: 26 });
     b.close();
 
@@ -78,5 +83,6 @@ export function trial(b: Builder) {
     b.well('橋下開閘', 30, -1);
     b.run(64, { wide: 20 });
     b.depot(62, 7);
+    for (const i of [0, 1]) b.sweeper(76 + i * 8, 7.8, i * 0.45, -1, { ...SAW, time: 3.4 });
     b.stop(100, '終點');
 }

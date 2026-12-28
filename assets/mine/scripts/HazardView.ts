@@ -1,11 +1,12 @@
 import { _decorator, Component, Material, MeshRenderer, Node } from 'cc';
+import { axeHead, ballThorns, bed, malletHead, sawDisc } from './Blades';
 import { Carpenter } from './Carpenter';
 import { depthBoard, door, gongFace, leverArm, wellFrame } from './Mason';
 import { Stock } from './MeshKit';
 import { Actor, Nearby, Rig, stand, Step } from './Nearby';
 import { Role } from './sim/Cart';
 import { Block, Prop } from './sim/Course';
-import { Arm, Blast, Current, Flow, Harm } from './sim/Layout';
+import { Arm, Blast, Current, Flow, Harm, ropeOf } from './sim/Layout';
 import type { Match } from './sim/Match';
 import { Spot } from './sim/Path';
 import { TUNE } from './sim/Tuning';
@@ -16,8 +17,8 @@ const { ccclass, property } = _decorator;
 const LEAD = 1.1;
 /** 壓碎機、冰柱平常掛多高；冰柱與落石掉下來的加速度、落石從多高掉 */
 const PRESS = 5.6, HUNG = 8.2, TIP = 2.7, FALLING = 30, DROP = 14;
-/** 鐵球的吊索多長 */
-const ROPE = 9;
+/** 斧刃的中心、大木槌的中心離地多高 */
+const AXE = 1.72, MALLET = 1.12;
 /** 門打開要多少時間：線路剛通電到規則認為打開，正好滑到底 */
 const OPEN = 0.5;
 /** 雙鑼的拉環：頂端離地多高、在門前幾公尺（要和 sim/Gong 的位置對得上） */
@@ -77,7 +78,7 @@ export class HazardView extends Component {
     private list(): Actor[] {
         const { route } = this.match, at = (s: number, far: number, make: Actor['make']): Actor => ({ s0: s - far, s1: s + far, make });
         return [
-            ...route.blasts.map((q) => at(q.s, q.long, (rig) => this.blast(rig, q))),
+            ...route.blasts.filter((q) => q.kind !== Harm.THORN).map((q) => at(q.s, q.long, (rig) => this.blast(rig, q))),
             ...route.sweepers.map((q, k) => at(q.s, 2, (rig) => this.sweeper(rig, k))),
             ...route.currents.filter((q) => q.kind === Flow.SPIN).map((q) => ({ s0: q.s0, s1: q.s1, make: (rig: Rig) => this.disc(rig, q) })),
             ...route.plates.map((q, k) => { const end = this.wired(k); return { s0: Math.min(q.s, end) - 2, s1: Math.max(q.s, end) + 2, make: (rig: Rig) => this.plate(rig, k) }; }),
@@ -99,6 +100,7 @@ export class HazardView extends Component {
     private *blast(rig: Rig, q: Blast): Generator<void, Step> {
         const { path } = this.match.course, { wide, long, kind, period, live } = q, rest = period - live;
         if (long > LANE) return yield* this.lane(rig, q);
+        if (kind === Harm.SPIKE) return yield* this.spikes(rig, q);
         stand(rig.node, path, q.s, q.d, 0, true);
         const mark = rig.add('Warn', rig.node, 0, 0.02, 0), jets = kind === Harm.LAVA || kind === Harm.STEAM, n = Math.max(1, Math.round(wide / 1.25));
         const parts = jets ? Array.from({ length: n }, (_, i) => rig.add(kind === Harm.LAVA ? 'Jet' : 'Steam', rig.node, wide * ((i + 0.5) / n * 2 - 1), 0, 0)) : [rig.add(kind === Harm.CRUSHER ? 'Crusher' : kind === Harm.ICICLE ? 'IceSpikes' : 'Boulder')], [body] = parts;
@@ -171,16 +173,48 @@ export class HazardView extends Component {
 
     // ---------- 來回掃的機器 ----------
 
+    /** 地刺：要出來之前先露一點尖端，發作的那一刻剛好全部伸出來。 */
+    private *spikes(rig: Rig, { s, d, h, wide, long, phase, period, live, ...q }: Blast): Generator<void, Step> {
+        const work = new Carpenter(7), all = { s, d, h, wide, long, phase, period, live, ...q };
+        stand(rig.node, this.match.course.path, s, d, h, true);
+        bed(work.frame.steel, wide, long, 1, (x, z) => [x, 0, -z], [0, 1, 0]);
+        const bank = rig.group();
+        yield* rig.build(work, bank);
+        const mark = rig.add('Warn', rig.node, 0, 0.03, 0);
+        yield;
+        return () => {
+            const t = this.match.blast(all, -this.late), near = t < 0 ? smooth(1 + t / LEAD) : 1, back = 1 - smooth((t + period - live) / 0.22);
+            const up = t >= 0 ? 1 : t > -0.1 ? 1 + t * 7 : Math.max(back, t > -LEAD ? 0.2 + 0.07 * Math.sin(this.clock * 40) : 0);
+            bank.active = up > 0.02;
+            if (bank.active) bank.setScale(1, up, 1);
+            mark.active = near > 0.02;
+            if (mark.active) mark.setScale(wide * 2 * near, 1, long * 2 * near);
+        };
+    }
+
     private *sweeper(rig: Rig, k: number): Generator<void, Step> {
-        const q = this.match.route.sweepers[k], { path } = this.match.course, digger = q.look === Arm.DIGGER, body = rig.add(digger ? 'Sweeper' : q.look === Arm.BALL ? 'WreckBall' : 'WaterWheel'), drills = digger ? ['DrillL', 'DrillR'].map((n) => body.getChildByName(n)!) : [], lamp = digger ? body.getChildByName('Lamp')! : null;
+        const q = this.match.route.sweepers[k], { path } = this.match.course, rope = ropeOf(q);
+        if (q.look >= Arm.LOG) {
+            const work = new Carpenter(k), low = q.look === Arm.SAW, tall = q.look === Arm.LOG ? MALLET : AXE;
+            if (low) sawDisc(work); else if (q.look === Arm.LOG) malletHead(work, rope); else axeHead(work, rope);
+            const head = rig.group();
+            yield* rig.build(work, head);
+            return () => {
+                const { d, up } = this.match.sweeper(k, -this.late);
+                stand(rig.node, path, q.s, d, q.h + (low ? 0.03 : tall + up));
+                head.setRotationFromEuler(0, 0, low ? -d / 1.1 * DEG - this.clock * 900 % 360 : Math.asin((d - q.d) / rope) * DEG);
+            };
+        }
+        const digger = q.look === Arm.DIGGER, body = rig.add(digger ? 'Sweeper' : q.look === Arm.BALL ? 'WreckBall' : 'WaterWheel'), drills = digger ? ['DrillL', 'DrillR'].map((n) => body.getChildByName(n)!) : [], lamp = digger ? body.getChildByName('Lamp')! : null;
+        const barbs = rig.group();
+        if (q.look === Arm.BALL) { const work = new Carpenter(k); ballThorns(work, 1.42); yield* rig.build(work, barbs); }
         let turn = 0;
         yield;
         return (dt) => {
-            const { match, clock } = this, { d } = match.sweeper(k, -this.late), rate = 1 - match.gangs[q.group].stop, stopped = rate < 0.1;
+            const { match, clock } = this, { d, up } = match.sweeper(k, -this.late), rate = 1 - match.gangs[q.group].stop, stopped = rate < 0.1;
             if (q.look === Arm.BALL) { // 吊在高處的鐵球：支點不動，左右擺
-                const angle = Math.asin(Math.max(-0.9, Math.min(0.9, d / ROPE)));
-                stand(rig.node, path, q.s, d, 1.62 + ROPE * (1 - Math.cos(angle)));
-                body.setRotationFromEuler(0, 0, angle * DEG);
+                stand(rig.node, path, q.s, d, 1.62 + up);
+                for (const part of [body, barbs]) part.setRotationFromEuler(0, 0, Math.asin(d / rope) * DEG);
                 return;
             }
             if (!digger) {

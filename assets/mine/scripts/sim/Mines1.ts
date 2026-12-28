@@ -36,7 +36,6 @@ export function testTrack(b: Builder) {
     b.depot(262, 8);
     b.pile(272, -7, 3);
     b.close();
-    b.trial = b.s;
 }
 
 /** 1 廢棄礦場：點煞、慣性、路障、沒有護欄的木橋、採礦機。 */
@@ -83,6 +82,8 @@ export function oldMine(b: Builder) {
     b.close();
 
     b.segment('短木橋');
+    b.quiet(-100, 20); // 練習場擺在這裡和前一段的尾巴
+    b.quiet(80, 138);
     b.run(30, { wide: 20 });
     b.pile(14, 4);
     b.pile(22, -4, 3);

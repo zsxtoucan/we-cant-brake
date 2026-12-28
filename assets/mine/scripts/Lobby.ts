@@ -8,7 +8,7 @@ import { CORAL, CREAM, MINT, ORANGE, paintButton, paintCard, paintField, PLUM, s
 import { CODE, IDLE_MINUTES, Phase, Result, RoomInfo, Score, tally } from './net/Protocol';
 import { readCode, RoomLink, SeatKey, Trouble } from './net/RoomLink';
 import { platform } from './Platform';
-import { Cruise, SEATS } from './sim/Match';
+import { SEATS } from './sim/Match';
 import { HIGHS, ROUTE, ROUTES, startsOf, STARTS, TRIAL } from './sim/Route';
 const { ccclass, property } = _decorator;
 
@@ -55,10 +55,6 @@ const areaName = (place: number) => {
 /** 選前一段或後一段出發，到底就停住；換區會跳到那一區的第一段。 */
 const nextStart = (place: number, by: number) => Math.max(0, Math.min(PLACES.length - 1, place + by));
 const nextArea = (place: number, by: number) => { const k = PLACES.findIndex((p) => areaOf(p) === areaOf(PLACES[place]) + by); return k < 0 ? place : k; };
-
-/** 自動滑行的選項，順序和 Cruise 相同 */
-const CRUISES = ['關閉', '只在練習區', '全程'];
-const cruiseName = (cruise: Cruise) => `自動滑行　${CRUISES[cruise]}`;
 
 /** 上次在完整路線上走到第幾個存點；地圖換過就不算，沒有是 0。 */
 function lastTrip() {
@@ -155,12 +151,6 @@ export class Lobby extends Component {
     areaLess: Label = null!;
     @property(Label)
     areaMore: Label = null!;
-    @property({ type: Label, tooltip: '要不要自動滑行' })
-    cruise: Label = null!;
-    @property(Label)
-    cruiseLess: Label = null!;
-    @property(Label)
-    cruiseMore: Label = null!;
     @property({ type: Label, tooltip: '準備；房主是開始' })
     ready: Label = null!;
     @property(Label)
@@ -186,12 +176,6 @@ export class Lobby extends Component {
     zoneLess: Label = null!;
     @property(Label)
     zoneMore: Label = null!;
-    @property({ type: Label, tooltip: '單機：要不要自動滑行' })
-    glide: Label = null!;
-    @property(Label)
-    glideLess: Label = null!;
-    @property(Label)
-    glideMore: Label = null!;
     @property({ type: Label, tooltip: '單機：第二位玩家用同一個鍵盤；用手指玩時不顯示' })
     second: Label = null!;
     @property(Label)
@@ -289,17 +273,15 @@ export class Lobby extends Component {
         const step = <T>(page: Page, less: Label, more: Label, now: () => T, next: (value: T, by: number) => T, set: (value: T) => void) => {
             for (const [label, by] of [[less, -1], [more, 1]] as const) add(label, page, () => PLUM, () => set(next(now(), by)), () => next(now(), by) !== now());
         };
-        const nextCruise = (value: Cruise, by: number) => Math.max(Cruise.OFF, Math.min(Cruise.ALL, value + by)) as Cruise, nextMen = (value: number, by: number) => Math.max(LEAST, Math.min(SEATS, value + by));
+        const nextMen = (value: number, by: number) => Math.max(LEAST, Math.min(SEATS, value + by));
         const there = () => placeOf(info().route, info().start), choose = (k: number) => link.start(PLACES[k].stop, PLACES[k].route), solo = () => placeOf(practice.route, practice.stop), plan = (k: number) => { Object.assign(practice, PLACES[k]); };
         step(Page.ROOM, this.areaLess, this.areaMore, there, nextArea, choose);
         step(Page.ROOM, this.fromLess, this.fromMore, there, nextStart, choose);
-        step(Page.ROOM, this.cruiseLess, this.cruiseMore, () => info().cruise, nextCruise, (cruise) => link.cruise(cruise));
         add(this.main, Page.DIALOG, () => (me()?.ready ? MINT : ORANGE), () => (this.done ? this.replay() : info().phase === Phase.FINISHED ? go() : link.verdict(info().asking)), () => !!this.done || info().phase !== Phase.FINISHED || can());
         add(this.side, Page.DIALOG, () => CORAL, () => (this.done ? this.home() : this.judging() ? link.verdict(false) : link.leave()), () => true);
         step(Page.SOLO, this.menLess, this.menMore, () => practice.players, nextMen, (players) => { practice.players = players; });
         step(Page.SOLO, this.zoneLess, this.zoneMore, solo, nextArea, plan);
         step(Page.SOLO, this.stopLess, this.stopMore, solo, nextStart, plan);
-        step(Page.SOLO, this.glideLess, this.glideMore, () => practice.cruise, nextCruise, (cruise) => { practice.cruise = cruise; });
         add(this.second, Page.SOLO, () => (practice.botOn ? PLUM : MINT), () => { practice.botOn = !practice.botOn; }, () => true);
         add(this.begin, Page.SOLO, () => ORANGE, () => { this.setup = false; this.alone = true; if (platform.touch) practice.botOn = true; this.match.open(practice, -1); this.sync(); }, () => true);
         add(this.cancel, Page.SOLO, () => PLUM, () => { this.setup = false; this.sync(); }, () => true);
@@ -500,8 +482,7 @@ export class Lobby extends Component {
         const place = placeOf(info.route, info.start);
         setText(this.area, areaName(place));
         setText(this.from, startName(place));
-        setText(this.cruise, cruiseName(info.cruise));
-        for (const label of [this.areaLess, this.areaMore, this.fromLess, this.fromMore, this.cruiseLess, this.cruiseMore]) label.node.active = host;
+        for (const label of [this.areaLess, this.areaMore, this.fromLess, this.fromMore]) label.node.active = host;
         const wait = host ? this.waiting(info) : '', ready = info.seats[me]?.ready;
         this.ready.color = wait ? CREAM : this.buttonInk;
         setText(this.ready, host ? wait || `開始（${count} 人）` : ready ? '取消準備' : '準備');
@@ -609,11 +590,10 @@ export class Lobby extends Component {
 
     /** 單機練習的設定：幾個人、從哪一段出發、第二位玩家。 */
     private plan() {
-        const { players, route, stop, botOn, cruise } = this.match.practice, place = placeOf(route, stop), { touch } = platform, own = touch || botOn ? 1 : 2;
+        const { players, route, stop, botOn } = this.match.practice, place = placeOf(route, stop), { touch } = platform, own = touch || botOn ? 1 : 2;
         setText(this.men, `${players} 個人　${own === 1 ? '你' : '兩位玩家'}${players > own ? `＋${players - own} 位電腦隊友` : ''}`);
         setText(this.zone, areaName(place));
         setText(this.stop, startName(place));
-        setText(this.glide, cruiseName(cruise));
         this.second.node.active = !touch;
         setText(this.second, `第二位玩家（同一個鍵盤）：${botOn ? '沒有' : '有'}`);
     }

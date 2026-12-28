@@ -4,7 +4,7 @@ import { Fx, GameEvent, RESET_ASKED, RESET_FELL } from './Events';
 import { Hooks } from './Hook';
 import { GongGame } from './Gong';
 import { Grapple } from './Grapple';
-import { Blast, Current, Flow, Harm, Plate, Route } from './Layout';
+import { Arm, Blast, Current, deadly, Flow, Harm, Plate, ropeOf, Route, thorny } from './Layout';
 import { Spot } from './Path';
 import { Rescue } from './Rescue';
 import { load, save, sizeOf, wipe } from './State';
@@ -65,15 +65,15 @@ export class Bond {
     }
 }
 
-/** 自動滑行：關閉、只在試車道、全程。 */
-export enum Cruise { OFF, TRIAL, ALL }
+/** 停車區：不是、會自己滾但踩住煞車停得住、不會自己滾（要大家停下來合作的地方）。 */
+enum Halt { NONE, HOLD, REST }
 
 /** 這一場的設定，跟著快照傳給每台電腦；重來時保留。 */
 export class Pace {
     /** 現在的前搖秒數，由伺服器依房間的延遲決定 */
     wind = TUNE.windup;
-    /** 自動滑行（Cruise） */
-    cruise = Cruise.TRIAL;
+    /** 放開油門時會自己往前滾。全程都是；單機停著等人的時候才關掉 */
+    cruise = true;
 }
 
 /** 全隊共用的計時與統計，過關畫面用。 */
@@ -117,6 +117,9 @@ export class Gang {
     /** 還要停幾秒 */
     halt = 0;
 }
+
+/** 不屬於任何一組線路的機器：從來不停 */
+const FREE = new Gang();
 
 /** 一段會崩落的路：開始之後過了幾秒，0 是還沒有人來；門前全員到齊、倒數了幾秒；掉下去過幾個人。 */
 export class Slide {
@@ -180,8 +183,8 @@ export class Match {
     readonly under: (Slab | null)[] = this.carts.map(() => null);
     private readonly zones: Zone[] = [];
     /** 可以完全停下來的地方 */
-    private readonly quiet: boolean[] = [];
-    private readonly road: Footing = { down: 0, boost: 1, wind: 0, ice: 0, hold: 1, safe: false, cruise: false, towed: false, fx: 0, fz: -1 };
+    private readonly quiet: Halt[] = [];
+    private readonly road: Footing = { down: 0, boost: 1, wind: 0, ice: 0, hold: 1, safe: false, cruise: false, halt: false, towed: false, fx: 0, fz: -1 };
     private readonly parts: object[];
     readonly size: number;
 
@@ -223,30 +226,40 @@ export class Match {
         route.sweepers.forEach((q, k) => into(q.s - q.long - 1, q.s + q.long + 1, (z) => z.sweepers.push(k)));
         route.blasts.forEach((q, k) => into(q.s - q.long - 1, q.s + q.long + 1, (z) => z.blasts.push(k)));
         for (const q of route.currents) into(q.s0, q.s1, (z) => z.currents.push(q));
-        const calm = (from: number, to: number) => { for (let k = Math.max(0, Math.floor(from / QUIET)); k <= Math.floor(to / QUIET); k++) this.quiet[k] = true; };
+        const calm = (from: number, to: number, halt = Halt.HOLD) => { for (let k = Math.max(0, Math.floor(from / QUIET)); k <= Math.floor(to / QUIET); k++) this.quiet[k] = Math.max(this.quiet[k] ?? 0, halt); };
         for (const q of route.stops) calm(q.s - 30, q.s + 12);
         for (const q of route.depots) calm(q.s - 10, q.s + 6);
-        for (const q of route.tasks) calm(q.from - 24, q.to + 12);
+        for (const q of route.tasks) calm(q.from - 24, q.to + 12, Halt.REST);
         for (const q of route.plates) calm(q.s - 10, q.s + 6);
         for (const q of route.sweepers) calm(q.s - 18, q.s + 3);
-        for (const q of route.blasts) if (q.kind !== Harm.ROLLER) calm(q.s - q.long - 16, q.s + q.long + 2);
+        for (const q of route.blasts) if (q.kind !== Harm.ROLLER && q.kind !== Harm.THORN) calm(q.s - q.long - 16, q.s + q.long + 2);
         for (const q of route.falls) calm(q.s0 - Math.max(26, q.gather + 8), q.s0);
         for (const q of route.duos) calm(q.s - 40, q.s + 30);
-        for (const q of route.gongs) calm(q.s - q.long - 14, q.s);
-        for (const q of route.wells) calm(q.from - 20, q.gate);
-        for (const q of route.leashes) calm(q.from - 16, q.start + 4);
+        for (const q of route.gongs) calm(q.s - q.long - 14, q.s, Halt.REST);
+        for (const q of route.wells) calm(q.from - 20, q.gate, Halt.REST);
+        for (const q of route.leashes) calm(q.from - 16, q.start + 4, Halt.REST);
         for (const q of route.slabs) if (q.reach > 0 || q.power >= 0 || q.lean >= 0) calm(q.s0 - 16, q.s1);
     }
 
-    /** 里程 s 是停車區：存點、維修站、機關、定時的危險與會動的路前面。自動滑行時，只有這裡能完全停下來。 */
-    parking(s: number) {
-        return !!this.quiet[Math.max(0, Math.floor(s / QUIET))];
+    /** 里程 s 附近的停車區。 */
+    private quietAt(s: number) {
+        return this.quiet[Math.max(0, Math.floor(s / QUIET))] ?? Halt.NONE;
     }
 
-    /** 第 i 位現在會自動往前滑：開在一般道路上，附近沒有人等著救。 */
+    /** 里程 s 是停車區：存點、維修站、機關、定時的危險與會動的路前面。只有這裡踩住煞車能完全停下來。 */
+    parking(s: number) {
+        return this.quietAt(s) > Halt.NONE;
+    }
+
+    /** 里程 s 要大家停下來合作，車子不會自己滾。 */
+    resting(s: number) {
+        return this.quietAt(s) === Halt.REST;
+    }
+
+    /** 第 i 位現在會自己往前滾：全程都是，除了要停下來合作的地方，以及附近有人等著救的時候。 */
     rolls(i: number) {
-        const { spots, carts, crew, roster, pace, route, work, tie } = this, { s } = spots[i];
-        return pace.cruise > Cruise.OFF && (pace.cruise === Cruise.ALL || s < route.trial) && !this.parking(s) && (!tie.on(i) || tie.starting(i)) && !work.calm(carts[i]) && crew.pulling(i) < 0 && !roster.some((j) => carts[j].role === Role.HANG && Math.abs(spots[j].s - s) < 30);
+        const { spots, carts, crew, roster, pace, work, tie } = this, { s } = spots[i];
+        return pace.cruise && !this.resting(s) && (!tie.on(i) || tie.starting(i)) && !work.calm(carts[i]) && crew.pulling(i) < 0 && !roster.some((j) => carts[j].role === Role.HANG && Math.abs(spots[j].s - s) < 30);
     }
 
     /** 第 i 位腳下的路。回傳的是同一個物件，下一次呼叫就會被蓋掉。 */
@@ -260,6 +273,7 @@ export class Match {
         road.hold = 1 - Math.max(...this.body(i).map((c) => c.loose)) * (1 - road.ice);
         road.safe = this.work.calm(this.carts[i]);
         road.cruise = this.rolls(i);
+        road.halt = this.parking(at.s) || this.roster.some((j) => this.carts[j].role === Role.FOOT && Math.abs(this.spots[j].s - at.s) < 30); // 有人徒步在等：停得下來，他才上得了車
         road.fx = at.fx;
         road.fz = at.fz;
         return road;
@@ -332,6 +346,12 @@ export class Match {
         return (k - (n - 1) / 2) * Math.min(3.8, 13.6 / Math.max(1, n - 1));
     }
 
+    /** 里程 s 夠寬，全隊排得下一排。 */
+    private fits(s: number) {
+        const edge = -this.slot(0) + 1.2;
+        return this.course.top(s, -edge) !== null && this.course.top(s, edge) !== null;
+    }
+
     /** 把第 i 位連同新車放到路上某個地方。 */
     put(i: number, s: number, d: number) {
         const { course, carts } = this, top = course.top(s, d), at = course.path.at(s), yaw = at.yaw, p = course.path.place(s, d, top === null ? 0 : top - at.y);
@@ -355,7 +375,8 @@ export class Match {
             const s = route.stops[shared].s, mid = Math.floor((this.roster.length - 1) / 2);
             // 直接練雙鑼時由中央往兩邊排，前兩位各在一側的拉環前面。
             const rank = this.gongs.some((g) => g.near(s)) ? mid + (k % 2 ? (k + 1) / 2 : -k / 2) : k;
-            this.put(i, s, this.slot(rank));
+            if (this.fits(s)) this.put(i, s, this.slot(rank));
+            else this.put(i, s - (k >> 1) * 3.6, k % 2 ? 2 : -2);
             c.cooldown = c.retry = 0;
             c.immune = 0.6;
         });
@@ -912,7 +933,7 @@ export class Match {
         hold(b, cx + rx * half - b.x, cz + rz * half - b.z);
         const carry = (low: Cart, high: Cart) => { // 一台懸空、比隊友低時，由車鉤吊住
             const dy = high.y - low.y;
-            if (!low.grounded && dy > 0.2) low.vy = Math.max(low.vy, high.vy + dy * 8);
+            if (!low.grounded && dy > 0.2) low.vy = Math.max(low.vy, high.vy + (high.grounded ? dy * 8 : 0)); // 兩台都懸空就一起飛，不能互相越拉越高
         };
         carry(a, b);
         carry(b, a);
@@ -1073,10 +1094,10 @@ export class Match {
         return this.route.falls.findIndex((q, k) => this.slides[k].t > 0 && s > q.s0 - 1.5 && s < Math.min(q.s1 + 1.5, this.course.fronts[k] + 4));
     }
 
-    /** 第 k 台採礦機離中心線多遠、往右移動多快。later 是看幾秒以後。 */
+    /** 第 k 台來回掃的機器離中心線多遠、往右移動多快；吊著的擺到兩邊會升高 up 公尺。later 是看幾秒以後。 */
     sweeper(k: number, later = 0) {
-        const { reach, phase, time, group } = this.route.sweepers[k], g = this.gangs[group], turn = ((this.mine.clock + later * (1 - g.stop) - g.lag) / time + phase) * Math.PI * 2;
-        return { d: reach * Math.sin(turn), v: reach * Math.cos(turn) * (1 - g.stop) * Math.PI * 2 / time };
+        const q = this.route.sweepers[k], { d, reach, phase, time, group } = q, rope = ropeOf(q), g = this.gangs[group] ?? FREE, turn = ((this.mine.clock + later * (1 - g.stop) - g.lag) / time + phase) * Math.PI * 2, off = reach * Math.sin(turn);
+        return { d: d + off, up: rope && rope - Math.sqrt(rope * rope - off * off), v: reach * Math.cos(turn) * (1 - g.stop) * Math.PI * 2 / time };
     }
 
     /** 定時的危險發作幾秒了；還沒發作是負的，代表還有幾秒。later 是看幾秒以後。 */
@@ -1091,23 +1112,31 @@ export class Match {
         return far > 0 && far < s1 - s0 ? s0 + far : -1;
     }
 
-    /** 被採礦機掃到、被岩漿噴到就飛出去；停著的機器只是擋路。 */
+    /** 離地 up 公尺，碰不碰得到路上的危險；low 是很矮、跳得過去的。 */
+    private meets(up: number, low = false) {
+        return up > -1 && up < (low ? TUNE.trapLow : 2.6);
+    }
+
+    /** 被左右擺的機器敲到、碰到岩漿和刺就沒命；其他定時的危險把人打飛。踩踏板停住的機器只是擋路。 */
     private hazards() {
         const { carts, spots, route } = this;
         for (const i of this.roster) {
-            const c = carts[i], at = spots[i], { sweepers, blasts } = this.zone(at.s);
-            if (c.role !== Role.DRIVE && c.role !== Role.FOOT || c.y - at.y > 2.6 || c.y < at.y - 1) continue;
+            const c = carts[i], at = spots[i], { sweepers, blasts } = this.zone(at.s), up = c.y - at.y;
+            if (c.role !== Role.DRIVE && c.role !== Role.FOOT) continue;
             for (const k of sweepers) {
                 const q = route.sweepers[k], ds = at.s - q.s, deep = q.long + 0.95 - Math.abs(ds);
                 if (deep <= 0) continue;
-                const { d, v } = this.sweeper(k), off = at.d - d, wide = q.wide + 0.95 - Math.abs(off);
-                if (wide <= 0) continue;
-                if (Math.abs(v) <= 1.2) this.shove(i, ds, off, deep, wide);
-                else if (c.immune <= 0) this.toss(i, ds < 0 ? -1 : 1, Math.sign(v), TUNE.sweepBack, TUNE.sweepSide, TUNE.sweepUp, Fx.SWEPT, Math.sign(v));
+                const { d, v, up: lift } = this.sweeper(k), off = at.d - d, wide = q.wide + 0.95 - Math.abs(off);
+                if (wide <= 0 || !this.meets(up - q.h, q.look === Arm.SAW) || lift > up - q.h + 1.9) continue; // 擺到最旁邊時夠高，從底下鑽得過去
+                if (this.gangs[q.group]?.stop > 0.5) this.shove(i, ds, off, deep, wide);
+                else if (c.immune <= 0) {
+                    this.fx(Fx.SWEPT, i, -1, Math.sign(v), 0, c.x, c.y + 1.2, c.z, 0.8);
+                    this.crew.wreck(i, c.speed);
+                }
             }
             for (const k of blasts) {
                 const q = route.blasts[k], ds = at.s - q.s, off = at.d - q.d, deep = q.long + 0.75 - Math.abs(ds), wide = q.wide + 0.75 - Math.abs(off);
-                if (deep <= 0 || wide <= 0) continue;
+                if (deep <= 0 || wide <= 0 || !this.meets(up - q.h, thorny(q.kind))) continue;
                 if (q.kind === Harm.ROLLER) { // 減速滾輪：只是把車拖慢
                     if (this.blast(q) >= 0 && c.grounded && c.speed > TUNE.rollerSpeed && deep > 0.75 && wide > 0.75) {
                         const left = Math.max(TUNE.rollerSpeed / c.speed, 1 - TUNE.rollerDrag * DT / c.speed);
@@ -1120,14 +1149,14 @@ export class Match {
                 if (t < 0) continue;
                 if (!brief || t < SMASH) {
                     if (c.immune > 0) continue;
-                    if (solid && c.role === Role.DRIVE && c.hasCart) this.crew.wreck(i, c.speed); // 被壓碎機壓到，車子就沒了
+                    if (deadly(q.kind) || solid && c.role === Role.DRIVE && c.hasCart) this.crew.wreck(i, c.speed); // 被壓碎機壓到，車子就沒了
                     if (c.role !== Role.DRIVE && c.role !== Role.FOOT) this.fx(Fx.BLAST, i, -1, q.kind, 0, c.x, c.y + 1.2, c.z, 0.8); // 已經彈到隊友頭上
                     else this.toss(i, ds < 0 || brief ? -1 : 1, Math.sign(off || 1), TUNE.blastBack, TUNE.blastSide, TUNE.blastUp, Fx.BLAST, q.kind);
                 } else if (solid) this.shove(i, ds, off, deep, wide);
             }
             for (let k = 0; k < route.giants.length; k++) {
                 const from = this.giant(k);
-                if (from < 0 || Math.abs(at.s - from) > TUNE.giantLong + 1 || Math.abs(at.d) > TUNE.giantWide + 0.9 || c.immune > 0) continue;
+                if (from < 0 || !this.meets(up) || Math.abs(at.s - from) > TUNE.giantLong + 1 || Math.abs(at.d) > TUNE.giantWide + 0.9 || c.immune > 0) continue;
                 this.toss(i, 1, Math.sign(at.d || 1), TUNE.giantPush, 2, 7.5, Fx.ROLLED, k);
                 c.immune = 1.4;
             }

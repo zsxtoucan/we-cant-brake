@@ -23,10 +23,8 @@ const ASKEW = 25;
 const LIFT = 2;
 /** 鏡頭離場邊的牆至少幾公尺；比柱子和路牌更靠內側，它們才不會擋在正前方 */
 const CLEAR = 1.2;
-/** 鏡頭看的是前面幾公尺的路：停著時、時速每 1 m/s 再加多少。先轉進彎裡，才看得到彎道後面 */
-const PEEK = 3, PEEK_SPEED = 0.55;
-/** 開車時鏡頭跟在車頭後面：多快跟上、每秒最多幾度；前面的路彎多少度就先轉過去幾成、最多幾度；被撞飛、翻車時跟得多慢，畫面才不會亂甩 */
-const CHASE = 4.5, CHASE_MOST = 170, PEEK_SHARE = 0.6, PEEK_MOST = 25, CHASE_WILD = 0.8;
+/** 回正時看的是前面幾公尺的路：停著時、時速每 1 m/s 再加多少；前面的路彎多少度就先轉過去幾成、最多幾度，才看得到彎道後面 */
+const PEEK = 3, PEEK_SPEED = 0.55, PEEK_SHARE = 0.6, PEEK_MOST = 25;
 /** 使用者在系統設定裡關掉了動態效果：鏡頭不抖 */
 const CALM = sys.isBrowser && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 /** 不會擋住鏡頭的東西：看不見的牆，以及比視線低的反彈水晶 */
@@ -46,7 +44,7 @@ function visible(collider: Collider, y: number) {
 }
 
 /**
- * 獨立第三人稱鏡頭：開車時跟在車頭後面，徒步、掛著時面向道路，翻車時地平線也不動。滑鼠或 Q／F（光影測試場是 Q／E）轉過去看，不會影響車子往哪裡開。
+ * 獨立第三人稱鏡頭：只跟著人走，朝哪裡看完全由玩家決定，轉彎、被撞、翻車都不會自己轉。滑鼠或 Q／F（光影測試場是 Q／E）轉過去看，C 回到車頭的方向，都不會影響車子往哪裡開。
  * 點一下畫面會鎖定滑鼠（Esc 放開）；不鎖定時可用滑鼠中鍵拖曳。觸控由 TouchPad 呼叫 swipe。
  */
 @ccclass('ChaseCamera')
@@ -100,7 +98,7 @@ export class ChaseCamera extends Component {
     private reach = 0;
     private rise = 0;
     private gaze = 0;
-    /** 鏡頭不去轉它時朝哪裡（度）、坡度、斷口有多近、為了留在路上往旁邊移了幾公尺；都慢慢跟上 */
+    /** 回正時朝哪裡（度）、坡度、斷口有多近、為了留在路上往旁邊移了幾公尺；都慢慢跟上 */
     private base = 0;
     private slope = 0;
     private nearPit = 0;
@@ -251,24 +249,21 @@ export class ChaseCamera extends Component {
         if (this.frozen) return;
         dt = math.clamp(dt, 0.001, 0.05);
         const cart = this.cart.state, at0 = this.cart.node.worldPosition, p = this.here.set(at0.x + home.x, at0.y, at0.z + home.z), k = 1 - Math.exp(-16 * dt), path = this.trail?.course.path, at = path?.at(cart.at + PEEK + cart.speed * PEEK_SPEED, this.spot), ahead = at ? at.yaw * DEG : 0, fresh = this.seenRespawn !== cart.respawns;
-        const road = path ? path.at(cart.at, this.spot).yaw * DEG : 0, driving = this.cart.managed && (cart.role === Role.DRIVE || cart.role === Role.RIDE), wild = cart.bounced > 0 || cart.flip > 0;
-        const front = driving ? cart.heading * DEG + math.clamp(wrap((ahead - road) / DEG) * DEG * PEEK_SHARE, -PEEK_MOST, PEEK_MOST) * Math.max(0, Math.cos(cart.heading - road / DEG)) : ahead;
+        const road = path ? path.at(cart.at, this.spot).yaw * DEG : 0, driving = this.cart.managed && (cart.role === Role.DRIVE || cart.role === Role.RIDE);
+        this.base = driving ? cart.heading * DEG + math.clamp(wrap((ahead - road) / DEG) * DEG * PEEK_SHARE, -PEEK_MOST, PEEK_MOST) * Math.max(0, Math.cos(cart.heading - road / DEG)) : ahead;
         if (fresh) {
             this.seenRespawn = cart.respawns;
-            this.yaw = this.base = front;
+            this.yaw = this.base;
             this.tilt = this.pitch;
             this.focus.set(p);
             this.shift = 0;
             this.pace = cart.speed;
         }
-        const turn = math.clamp(wrap((front - this.base) / DEG) * DEG * (1 - Math.exp(-(!driving ? 6 : wild ? CHASE_WILD : CHASE) * dt)), -CHASE_MOST * dt, CHASE_MOST * dt); // 車頭轉多少，鏡頭就跟著轉多少；玩家自己轉的角度不變
-        this.base += turn;
-        this.yaw += turn;
         this.slope += ((path ? path.at(cart.at, this.spot).grade : 0) - this.slope) * (fresh ? 1 : 1 - Math.exp(-6 * dt));
         const held = (k: KeyCode) => (this.keys.has(k) && !this.remote && !this.hold ? 1 : 0);
         this.yaw += (this.second ? held(KeyCode.KEY_L) - held(KeyCode.KEY_J) : held(this.cart.managed ? KeyCode.KEY_F : KeyCode.KEY_E) - held(KeyCode.KEY_Q)) * 123 * dt; // 遊戲裡 E 是超載，改用 Q／F
         if (this.second) this.tilt = math.clamp(this.tilt + (held(KeyCode.KEY_K) - held(KeyCode.KEY_I)) * 60 * dt, TILT_MIN, TILT_MAX);
-        if (this.recenter) { // 平滑回到正前方
+        if (this.recenter) { // 平滑回到車頭的方向
             const off = this.offset, back = 1 - Math.exp(-7 * dt);
             this.yaw = this.base + off * (1 - back);
             this.tilt += (this.pitch - this.tilt) * back;

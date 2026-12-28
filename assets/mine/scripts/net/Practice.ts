@@ -2,7 +2,7 @@ import { Bot } from '../sim/Bot';
 import { Cart, Drive, IDLE, Role } from '../sim/Cart';
 import { Fx } from '../sim/Events';
 import { Job, Route } from '../sim/Layout';
-import { Cruise, Match } from '../sim/Match';
+import { Match } from '../sim/Match';
 import { ROUTE, ROUTES } from '../sim/Route';
 import { DT, TUNE } from '../sim/Tuning';
 import type { Session, Shown } from './Session';
@@ -31,11 +31,10 @@ export class Practice implements Session {
     view = new View(this.match);
     /** 第二台車由電腦開；關掉就給第二位玩家 */
     botOn = true;
-    /** 連你一共幾個人、哪一條路線（ROUTES 的編號）、從第幾個存點出發、要不要自動滑行 */
+    /** 連你一共幾個人、哪一條路線（ROUTES 的編號）、從第幾個存點出發 */
     players = 4;
     route = 0;
     stop = 0;
-    cruise = Cruise.TRIAL;
     /** 用練習項目跳過路段；這一輪不算冒險進度 */
     drilled = false;
     private bots: Bot[] = [];
@@ -53,7 +52,7 @@ export class Practice implements Session {
 
     frame(_now: number, dt: number, hand: (i: number) => Drive) {
         const { match } = this;
-        match.pace.cruise = this.rest ? Cruise.OFF : this.cruise; // 停著等的時候，車子不能自己滑走
+        match.pace.cruise = !this.rest; // 停著等的時候，車子不能自己滑走
         this.left += Math.min(dt, 0.1);
         for (; this.left >= DT; this.left -= DT) {
             const list = match.carts.map((c, i) => (!c.here ? IDLE : !this.auto(i) ? hand(i) : this.rest ? { ...IDLE, yaw: match.spots[i].yaw } : this.bots[i].think(match, DT)));

@@ -100,6 +100,7 @@ export class Guide {
             const near = b.long + (b.spring ? 2.2 : 1.4), wide = b.wide + (b.spring ? 1.6 : 1.35);
             if (b.look !== Prop.WALL && b.look !== Prop.FLAP && b.look !== Prop.BRICK && b.look !== Prop.SHUTTER && b.look !== Prop.HURDLE && Math.abs(b.s - s) < near && course.blocks(b)) for (let c = 0; c < COLS; c++) if (Math.abs(c - SIDE - b.d) < wide) open[c] = false;
         }
+        for (const q of route.blasts) if (q.kind === Harm.THORN && Math.abs(q.s - s) < q.long + 1.3 && !route.hops.some((h) => h.s === q.s - q.long)) for (let c = 0; c < COLS; c++) if (Math.abs(c - SIDE - q.d) < q.wide + 1.2) open[c] = false; // 刺排旁邊有路就繞；整條路都是刺的要跳
         for (let c = 0; c < COLS; c++) {
             let n = 0;
             while (n < 9 && open[c - n] && open[c + n]) n++;
@@ -332,6 +333,12 @@ export class Bot {
     }
 
     /** 往路上的某個地方開，到了就停。 */
+    /** 停在原地：踩住煞車，不然會自己往前滾。 */
+    private stay(match: Match, out: Drive) {
+        out.x = out.y = 0;
+        out.brake = match.carts[this.me].role === Role.DRIVE;
+    }
+
     private goto(match: Match, s: number, d: number, speed: number, out: Drive) {
         const me = match.carts[this.me], at = match.spots[this.me], p = match.course.path.place(s, d, 0), dx = p.x - me.x, dz = p.z - me.z, far = Math.hypot(dx, dz), k = Math.min(speed, far * 1.8) / Math.max(far, 0.01);
         this.push(match, (dx * at.fx + dz * at.fz) * k, (dx * at.rx + dz * at.rz) * k, out);
@@ -347,7 +354,7 @@ export class Bot {
             if (want > 0.5) { out.x = b / want; out.y = Math.max(0, a / want); }
             if (out.brake) return;
         }
-        if (want < 0.15 && speed < 0.3) return;
+        if (want < 0.15 && speed < 0.3) { out.brake = me.role === Role.DRIVE; return; } // 不踩住就會自己往前滾
         const y = a + (a - v) * 0.5, h = b + (b - w) * 1.6, l = Math.hypot(h, y) || 1, gas = clamp((want - speed) * 1.2 + 0.12, me.role === Role.FOOT ? 0.5 : 0.06, 1);
         out.x = h / l * gas;
         out.y = y / l * gas;
@@ -404,7 +411,7 @@ export class Bot {
             this.push(match, (dx * at.fx + dz * at.fz) / far * speed, (dx * at.rx + dz * at.rz) / far * speed, out);
         };
         if (this.rash) { p(d, 30); out.brake = false; return; }
-        const jump = (far: number) => line.cell.some((k, n) => guide.leap[k] && line.far[n] < far), leap = jump(18);
+        const jump = (far: number) => line.cell.some((k, n) => guide.leap[k] && line.far[n] < far), { hard, soft } = this.threats(match), leap = jump(hard.length ? 8 : 18); // 跳台前面還有陷阱：先閃過去，最後一小段再衝
         let sprint = false;
         limit = leap ? 15 : Math.min(this.limit(guide, line, limit), this.fails > 1 ? 3.5 : 30);
         const slick = guide.ice[row] > 0, stop = slick ? 3.2 : 7, hold = (far: number) => { limit = Math.min(limit, Math.sqrt(2 * stop * Math.max(0, far))); waiting = true; };
@@ -412,7 +419,7 @@ export class Bot {
             const f = route.falls[k], ahead = f.s0 - at.s, { t } = match.slides[k];
             if (ahead < 0 || ahead > Math.max(30, f.gather)) continue;
             if (course.fronts[k] > f.s0 + (f.gather ? 2 : 0)) hold(ahead - 4); // 正在崩，等它長回來
-            else if (f.gather && !t) { const { side, row: rank } = work.group(this.me); if (this.goto(match, f.s0 - 3.4 - rank * 3.4, side * 1.7, 9, out) < 1) out.x = out.y = 0; return; } // 門前排好，等大家到齊
+            else if (f.gather && !t) { const { side, row: rank } = work.group(this.me); if (this.goto(match, f.s0 - 3.4 - rank * 3.4, side * 1.7, 9, out) < 1) this.stay(match, out); return; } // 門前排好，等大家到齊
             else if (f.gather) { limit = Math.max(limit, 15); sprint = true; } // 開始了，全速衝
         }
         for (let k = 0; k < route.duos.length; k++) { // 雙人動力門：在感應帶前等另一個人，一起衝過去
@@ -422,7 +429,7 @@ export class Bot {
             if (this.charge > 0 && ahead > -4) { limit = Math.max(limit, 15); break; }
             if (ahead < 0 && u.first === this.me + 1) { limit = Math.min(limit, 2); break; } // 先通過了，慢下來等人跟上
             if (ahead > 0 && ahead < 16 && (u.t > 0.6 && u.first !== this.me + 1 || mates.length && mates.every((j) => s - spots[j].s < 16))) { this.charge = 2.4; limit = 15; break; }
-            if (this.goto(match, s - 10 - (this.me % 3) * 1.5, side * 2.4, 9, out) < 1.2) out.x = out.y = 0;
+            if (this.goto(match, s - 10 - (this.me % 3) * 1.5, side * 2.4, 9, out) < 1.2) this.stay(match, out);
             return;
         }
         if ((this.hug -= dt) > 0 && [3, 6, 9].every((far) => guide.clear[guide.cell(at.s + far, at.d)] > 0)) d = at.d;
@@ -436,7 +443,7 @@ export class Bot {
             if (!tied && guide.clear[guide.cell(at.s + ds, aside)] > 1 && guide.clear[guide.cell(at.s + 2, aside)] > 1) d = aside;
             else { limit = Math.min(limit, Math.max(1, q.speed + (ds - (tied ? 3.4 : 5)) * 0.8)); waiting ||= q.speed < 1; }
         }
-        const calm = guide.clear[guide.cell(at.s, at.d)] > 3 && !guide.loose[row] && !slick && !jump(36) && !match.zone(at.s).blasts.length, { hard, soft } = this.threats(match);
+        const calm = guide.clear[guide.cell(at.s, at.d)] > 3 && !guide.loose[row] && !slick && !jump(36) && !match.zone(at.s).blasts.length;
         if (!tied && calm && lead > 20) { limit = Math.min(limit, lead > 34 ? 0 : 5); waiting = true; } // 在寬的地方等落後的人
         if (this.detour(match, guide, line, out)) waiting = false;
         else if (!leap && hard.length + soft.length) waiting = this.weave(match, guide, line, Math.max(steady, waiting ? 0 : 2), slick, { hard, soft }, out) || waiting;
@@ -489,6 +496,7 @@ export class Bot {
             for (const k of blasts) if (seen.indexOf(-k - 1) < 0) {
                 const q = route.blasts[k], long = q.long + 1.05, wide = q.wide + 1.05, brief = q.kind === Harm.ICICLE || q.kind === Harm.ROCK;
                 seen.push(-k - 1);
+                if (q.kind === Harm.THORN) continue; // 一直都在：地圖上已經避開，或是要跳
                 if (Math.abs(q.s - at.s - 18) < 24 + q.long) (q.kind === Harm.ROLLER ? soft : hard).push((x, d, t) => {
                     if (Math.abs(x - q.s) >= long || Math.abs(d - q.d) >= wide) return false;
                     const b = match.blast(q, t);
@@ -519,7 +527,7 @@ export class Bot {
                         s += v * 0.1;
                         d += w * 0.1;
                         if (!guide.clear[guide.cell(s, d)]) { cost += 12 + 90 * (1 - n / T); break; }
-                        if (hard.some((h) => h(s, d, t))) { cost += 6 + 90 * (1 - n / T); break; }
+                        if (hard.some((h) => h(s, d, t))) { cost += 30 + 90 * (1 - n / T); break; } // 被打到幾乎都會死，寧可先停下來等
                         if (soft.some((h) => h(s, d, t))) cost += 1.2;
                         if (!met && cars.some((q) => Math.abs(q.s + q.v * t - s) < 2.5 && Math.abs(q.d + q.w * Math.min(t, 0.5) - d) < 2.5)) { met = true; cost += 16 * (1 - n / T); }
                     }
@@ -564,7 +572,7 @@ export class Bot {
         const { route, tie, spots, work } = match, at = spots[this.me], k = route.leashes.findIndex((q) => at.s > q.from - 6 && at.s < q.start - 0.5);
         if (k < 0 || tie.through(this.me, k)) return false;
         const { side, row } = work.group(this.me), { start, wide } = route.leashes[k];
-        if (this.goto(match, start - 3.2 - row * 4, side * Math.min(2.6, wide / 4), 9, out) < 1) out.x = out.y = 0;
+        if (this.goto(match, start - 3.2 - row * 4, side * Math.min(2.6, wide / 4), 9, out) < 1) this.stay(match, out);
         return true;
     }
 

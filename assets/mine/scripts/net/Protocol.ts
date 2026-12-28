@@ -1,10 +1,10 @@
 import { Drive, IDLE } from '../sim/Cart';
 import type { GameEvent } from '../sim/Events';
-import type { Cruise, Match } from '../sim/Match';
+import type { Match } from '../sim/Match';
 import { RATE } from '../sim/Tuning';
 
 /** 封包格式或規則改了就加一；版本不同的電腦不能進同一間房。 */
-export const PROTOCOL = 16;
+export const PROTOCOL = 17;
 /** 一步幾毫秒 */
 export const STEP = 1000 / RATE;
 /** 這麼多步沒收到某位玩家的操作，就當他放開所有按鍵；伺服器與每台電腦用同一個數字 */
@@ -70,10 +70,9 @@ export interface RoomInfo {
     /** 有人斷線太久時由第幾位決定要不要繼續等；通常是房主，房主自己斷線就換別人 */
     judge: number;
     seats: (SeatInfo | null)[];
-    /** 哪一條路線（ROUTES 的編號）、從第幾個存點出發、要不要自動滑行，準備時由房主選 */
+    /** 哪一條路線（ROUTES 的編號）、從第幾個存點出發，準備時由房主選 */
     route: number;
     start: number;
-    cruise: Cruise;
     /** 斷線的座位保留到什麼時候（伺服器時間）；0 是沒有人斷線 */
     hold: number;
     /** 保留時間已過，等房主決定 */

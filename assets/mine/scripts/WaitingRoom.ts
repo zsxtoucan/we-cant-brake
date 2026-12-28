@@ -167,15 +167,14 @@ export class WaitingRoom {
         box(g, 0, bottom + 39, 1234, 162, 27, TRAY);
         const option = (x: number, label: Label, less: Label, more: Label) => {
             const y = bottom + 81;
-            box(g, x, y, 390, 57, 17, INK);
+            box(g, x, y, 586, 57, 17, INK);
             label.node.setPosition(x, y);
-            fit(label, less.node.active ? 246 : 365);
-            less.node.setPosition(x - 160, y);
-            more.node.setPosition(x + 160, y);
+            fit(label, less.node.active ? 442 : 560);
+            less.node.setPosition(x - 258, y);
+            more.node.setPosition(x + 258, y);
         };
-        option(-404, ui.area, ui.areaLess, ui.areaMore);
-        option(0, ui.from, ui.fromLess, ui.fromMore);
-        option(404, ui.cruise, ui.cruiseLess, ui.cruiseMore);
+        option(-306, ui.area, ui.areaLess, ui.areaMore);
+        option(306, ui.from, ui.fromLess, ui.fromMore);
         ui.leave.node.setPosition(-486, bottom);
         ui.roomNote.node.setPosition(-82, bottom);
         fit(ui.roomNote, 540);

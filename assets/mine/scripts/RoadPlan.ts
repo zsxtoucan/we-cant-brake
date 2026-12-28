@@ -1,9 +1,10 @@
+import { bed, deathFrame, deathPlate } from './Blades';
 import { BOARDS, Carpenter, Coat, Dice, Floor, Line, PLANKS, spot, STEEL, Vec } from './Carpenter';
 import { decorate } from './Decor';
 import { divider, frameOff, gantry, lampPost, lintel, mileSign, ribbon, vault } from './Mason';
 import { Course, FENCE, Look, Prop, Rail, Slab } from './sim/Course';
 import { Path, Spot } from './sim/Path';
-import { Arm, Blast, Current, Flow, Harm, Job, Mark, Route } from './sim/Layout';
+import { Arm, Blast, Current, deadly, Flow, Harm, Job, Mark, ropeOf, Route, thorny } from './sim/Layout';
 import { TUNE } from './sim/Tuning';
 import { Frame, ICY, Theme, themeAt, THEMES } from './Themes';
 
@@ -75,7 +76,7 @@ export class RoadPlan {
             const { x, z } = course.path.place(s, 0, 0), [l, r] = this.outer(s);
             this.centers.push({ x, z, half: Math.max(-l, r) });
         }
-        const dice = new Dice(41), busy = [...route.tasks.map((t) => (t.job === Job.WINCH ? [t.to - 15, t.to + 20] : t.job === Job.FERRY ? [t.start - 12, t.end + 10] : [t.start - 4, t.end + 4])), ...route.sweepers.map((q) => [q.s - 4, q.s + 4]), ...route.blasts.filter((q) => q.kind === Harm.CRUSHER || q.kind === Harm.ICICLE).map((q) => [q.s - 4, q.s + 4]), ...route.duos.map((q) => [q.s - 3, q.s + 30]), ...route.leashes.map((q) => [q.from - 4, q.start + 4])];
+        const dice = new Dice(41), busy = [...route.holes.map((q) => [q.s0 - 1.5, q.s1 + 1.5]), ...route.tasks.map((t) => (t.job === Job.WINCH ? [t.to - 15, t.to + 20] : t.job === Job.FERRY ? [t.start - 12, t.end + 10] : [t.start - 4, t.end + 4])), ...route.sweepers.map((q) => [q.s - 4, q.s + 4]), ...route.blasts.filter((q) => q.kind === Harm.CRUSHER || q.kind === Harm.ICICLE).map((q) => [q.s - 4, q.s + 4]), ...route.duos.map((q) => [q.s - 3, q.s + 30]), ...route.leashes.map((q) => [q.from - 4, q.start + 4])];
         for (let s = 9; s < course.path.length - 20; s += dice.range(19, 27)) {
             const here = this.near(s).filter((b) => b.s0 < s + 3 && b.s1 > s - 3);
             if (here.length && here.every((b) => b.look === Look.DECK && Math.max(b.h0, b.h1) < 1 && b.s0 < s - 1 && b.s1 > s + 1 && b.fall < 0) && !busy.some(([a, b]) => s > a && s < b) && !route.depots.some((d) => Math.abs(d.s - s) < 5)) this.arches.push(s);
@@ -113,6 +114,7 @@ export class RoadPlan {
             l = Math.min(l, at.l);
             r = Math.max(r, at.r);
         }
+        for (const q of this.route.holes) if (s > q.s0 && s < q.s1 && q.l < r + 8 && q.r > l - 8) { l = Math.min(l, q.l); r = Math.max(r, q.r); } // 路邊破了洞，還是照原本的邊緣算
         return l > r ? [-8, 8] : [l, r];
     }
 
@@ -210,10 +212,12 @@ export class RoadPlan {
             if (++count % 6 === 0) yield;
         }
         for (const [s, back] of [[b.s0, 1], [b.s1, -1]]) { // 懸空的頭尾貼警示條
-            const at = lane(b, s), mid = (at.l + at.r) / 2;
-            if (!inside(s + back * 0.3) || at.r - at.l < 1 || s < 1 || s > this.course.path.length - 1 || !b.reach && this.covered(s - back * 0.4, mid)) continue;
+            const at = lane(b, s), open: [number, number][] = [];
+            if (!inside(s + back * 0.3) || at.r - at.l < 1 || s < 1 || s > this.course.path.length - 1) continue;
+            for (let d = at.l + 0.25; d < at.r; d += 0.5) if (b.reach || !this.covered(s - back * 0.4, d)) { const last = open[open.length - 1]; if (last && last[1] > d - 0.6) last[1] = d; else open.push([d, d]); } // 只貼前面沒有路的那幾截
+            if (!open.length) continue;
             const { work, zero } = pick(s + back * 0.3), line = this.line(s + back * 0.27, at.h, at.slope, zero);
-            work.stripes(spot(line, at.l + 0.05, 0.015), spot(line, at.r - 0.05, 0.015), 0.5, 0.06, line.u);
+            for (const [l, r] of open) if (r - l > 0.6) work.stripes(spot(line, l - 0.2, 0.015), spot(line, r + 0.2, 0.015), 0.5, 0.06, line.u);
         }
         if (b.look === Look.STEP) this.riser(b, pick, inside);
         if (b.reach) { this.floe(b, pick(b.s0), style); return; }
@@ -414,14 +418,17 @@ export class RoadPlan {
 
     private *hazards(chunk: Chunk, inside: (s: number) => boolean, theme: Theme): Generator<void> {
         const { route } = this, { origin, work } = chunk;
-        for (const q of route.sweepers) if (inside(q.s)) { // 機器的軌道與危險範圍；吊球掛在高高的架子上
-            const reach = q.reach + q.wide, [l, r] = this.outer(q.s);
-            if (q.look === Arm.BALL) gantry(work, this.line(q.s, 0, 0, origin), l - 0.7, r + 0.7, 5, STEEL, 10.5);
-            else for (const ds of [-0.62, 0.62]) { const line = this.line(q.s + ds, 0, 0, origin); work.bar(work.floor.steel, spot(line, -reach, 0.03), spot(line, reach, 0.03), 0.16, 0.1, { col: [0.44, 0.5, 0.62], round: 0.03 }); }
-            for (const ds of [-q.long - 0.75, q.long + 0.75]) { const line = this.line(q.s + ds, 0, 0, origin); work.stripes(spot(line, -reach, 0.012), spot(line, reach, 0.012), 0.32, 0.04, line.u); }
+        const rows = new Set<number>();
+        for (const q of route.sweepers) if (inside(q.s)) { // 機器的軌道與危險範圍；吊著擺的掛在高高的架子上
+            const reach = q.reach + q.wide, [l, r] = this.outer(q.s), near = this.line(q.s - q.long - 0.6, q.h, 0, origin), far = this.line(q.s + q.long + 0.6, q.h, 0, origin), rope = ropeOf(q);
+            if (rope && !rows.has(q.s)) gantry(work, this.line(q.s, q.h, 0, origin), l - 0.7, r + 0.7, 5 + q.h, STEEL, rope + 1.6);
+            rows.add(q.s); // 同一個里程左右兩支，只要一座架子
+            if (q.look === Arm.SAW) deathPlate(work, this.line(q.s - 0.2, q.h, 0, origin), this.line(q.s + 0.2, q.h, 0, origin), q.d - reach, q.d + reach);
+            else if (!rope) for (const ds of [-0.62, 0.62]) { const line = this.line(q.s + ds, 0, 0, origin); work.bar(work.floor.steel, spot(line, -reach, 0.03), spot(line, reach, 0.03), 0.16, 0.1, { col: [0.44, 0.5, 0.62], round: 0.03 }); }
+            deathFrame(work, near, far, Math.max(q.d - reach, l + 0.2), Math.min(q.d + reach, r - 0.2));
         }
         yield;
-        const rows = new Set<number>();
+        rows.clear();
         for (const q of route.blasts) if (inside(q.s)) {
             this.blast(chunk, q, rows, theme);
             yield;
@@ -436,8 +443,11 @@ export class RoadPlan {
 
     /** 定時的危險：地上的警示框、噴口、滾輪，以及把壓碎機與冰柱掛起來的架子。 */
     private blast(chunk: Chunk, q: Blast, rows: Set<number>, theme: Theme) {
-        const { origin, work } = chunk, near = this.line(q.s - q.long, 0, 0, origin), far = this.line(q.s + q.long, 0, 0, origin), hung = q.kind === Harm.CRUSHER || q.kind === Harm.ICICLE;
-        if (q.long < 8) frameOff(work, near, far, q.d - q.wide, q.d + q.wide);
+        const { origin, work } = chunk, near = this.line(q.s - q.long, q.h, 0, origin), far = this.line(q.s + q.long, q.h, 0, origin), hung = q.kind === Harm.CRUSHER || q.kind === Harm.ICICLE;
+        if (deadly(q.kind)) deathFrame(work, near, far, q.d - q.wide, q.d + q.wide);
+        else if (q.long < 8) frameOff(work, near, far, q.d - q.wide, q.d + q.wide);
+        if (thorny(q.kind)) deathPlate(work, near, far, q.d - q.wide, q.d + q.wide);
+        if (q.kind === Harm.THORN) { const line = this.line(q.s, q.h, 0, origin); bed(work.frame.steel, q.wide, q.long, 1, (d, f) => { const p = spot(line, q.d + d); return [p[0] + line.f[0] * f, p[1] + line.f[1] * f, p[2] + line.f[2] * f]; }, line.u); }
         if (hung && !rows.has(q.s)) { // 同一排只要一座架子
             rows.add(q.s);
             const [l, r] = this.outer(q.s), line = this.line(q.s, 0, 0, origin);

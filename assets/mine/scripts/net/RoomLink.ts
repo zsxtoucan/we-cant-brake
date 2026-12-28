@@ -1,4 +1,3 @@
-import type { Cruise } from '../sim/Match';
 import { MAPS } from '../sim/Route';
 import { Predictor } from './Predictor';
 import { ASLEEP, ClockInfo, CODE, HERE, JoinOptions, PROTOCOL, RoomInfo, SeatNote, TAKEN, Wire } from './Protocol';
@@ -231,11 +230,6 @@ export class RoomLink {
     /** 房主選哪一條路線（ROUTES 的編號）、從第幾個存點出發。 */
     start(stop: number, route = 0) {
         this.room?.send('start', { route, stop });
-    }
-
-    /** 房主選要不要自動滑行。 */
-    cruise(cruise: Cruise) {
-        this.room?.send('cruise', { cruise });
     }
 
     /** 隊友斷線太久時：繼續等，或讓他離開。 */

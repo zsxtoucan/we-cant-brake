@@ -41,15 +41,23 @@ export interface Task {
     rows: number[];
 }
 
-/** 左右來回掃的機器長什麼樣：採礦機、吊車擺錘、水車。只有外觀。 */
-export enum Arm { DIGGER, BALL, WHEEL }
-/** 左右來回掃的機器：里程、來回半幅、半寬、半長、錯開多少（0～1）、來回一次幾秒、屬於哪一組線路。 */
-export interface Sweeper { s: number; reach: number; wide: number; long: number; phase: number; time: number; group: number; look: Arm }
+/** 左右來回掃的機器長什麼樣：採礦機、吊車擺錘、水車、擺動的大木槌、擺動的斧刃、在地上來回跑的圓鋸。敲到都是死；圓鋸很矮，跳得過去。 */
+export enum Arm { DIGGER, BALL, WHEEL, LOG, AXE, SAW }
+/** 左右來回掃的機器：里程、擺動的中心在哪裡、那裡的路比路線高多少、來回半幅、半寬、半長、錯開多少（0～1）、來回一次幾秒、屬於哪一組線路（-1 是停不下來）。 */
+export interface Sweeper { s: number; d: number; h: number; reach: number; wide: number; long: number; phase: number; time: number; group: number; look: Arm }
 
-/** 定時發作的危險：岩漿、蒸氣、壓碎機、冰柱、落石，以及只會把車拖慢的減速滾輪。 */
-export enum Harm { LAVA, STEAM, CRUSHER, ICICLE, ROCK, ROLLER }
-/** 中心在哪裡、半寬、半長、多久一次、一次多久、錯開多少（0～1）、屬於哪一組線路（-1 是停不下來）。 */
-export interface Blast { s: number; d: number; wide: number; long: number; kind: Harm; period: number; live: number; phase: number; group: number }
+/** 吊著擺的那幾種，吊索多長；不是吊著的是 0。 */
+export const ropeOf = ({ look, reach }: Sweeper) => (look === Arm.BALL ? 9 : look === Arm.LOG || look === Arm.AXE ? Math.max(7, reach * 1.75) : 0);
+
+/** 定時發作的危險：岩漿、蒸氣、壓碎機、冰柱、落石，只會把車拖慢的減速滾輪，從地板伸出來的地刺，以及一直都在的刺排。 */
+export enum Harm { LAVA, STEAM, CRUSHER, ICICLE, ROCK, ROLLER, SPIKE, THORN }
+/** 中心在哪裡、那裡的路比路線高多少、半寬、半長、多久一次、一次多久、錯開多少（0～1）、屬於哪一組線路（-1 是停不下來）。 */
+export interface Blast { s: number; d: number; h: number; wide: number; long: number; kind: Harm; period: number; live: number; phase: number; group: number }
+
+/** 碰到就死的那幾種；其他的是把人打飛。 */
+export const deadly = (kind: Harm) => kind === Harm.LAVA || thorny(kind);
+/** 很矮，跳得過去的刺。 */
+export const thorny = (kind: Harm) => kind === Harm.SPIKE || kind === Harm.THORN;
 
 /** 會帶著車走的地面：加速地板、輸送帶、水流、轉盤，以及會把鄰近兩台車吸在一起的磁力區。 */
 export enum Flow { BOOST, BELT, STREAM, SPIN, MAGNET }
@@ -112,14 +120,17 @@ export interface Route extends RoadData {
     giants: Giant[];
     /** 有幾座天秤橋 */
     scales: number;
-    /** 試車道到哪個里程；自動滑行可以只在這裡試 */
-    trial: number;
     plates: Plate[];
     nets: Net[];
     leashes: Leash[];
     signs: Sign[];
     hops: Hop[];
+    /** 路面上的洞；路面已經照著切好了，這裡只是給畫面看 */
+    holes: Hole[];
 }
+
+/** 路面上的洞：里程 s0～s1、左右 l～r。 */
+export interface Hole { s0: number; s1: number; l: number; r: number }
 
 export interface Way {
     /** 總共轉幾度（往右為正）、升高幾公尺 */
@@ -176,8 +187,10 @@ export class Builder implements Route {
     readonly leashes: Leash[] = [];
     readonly signs: Sign[] = [];
     readonly hops: Hop[] = [];
+    readonly holes: Hole[] = [];
+    /** 不要補陷阱的路段：練習場 */
+    readonly quiets: { from: number; to: number }[] = [];
     scales = 0;
-    trial = 0;
     /** 鋪到哪裡、目前多寬、兩側的護欄、多滑 */
     s = 0;
     wide = 30;
@@ -300,6 +313,31 @@ export class Builder implements Route {
         }
     }
 
+    /** 在一般路面上挖洞：路面沿著洞的邊緣切成好幾塊，洞旁邊沒有護欄。 */
+    punch(holes: Hole[]) {
+        this.holes.push(...holes);
+        for (const b of this.slabs.splice(0)) {
+            const snap = (s: number) => (Math.abs(s - b.s0) < 0.7 ? b.s0 : Math.abs(s - b.s1) < 0.7 ? b.s1 : s); // 不留下薄薄一片
+            const mine = holes.map((q) => ({ ...q, s0: snap(q.s0), s1: snap(q.s1) })).filter((q) => q.s0 < b.s1 - 0.01 && q.s1 > b.s0 + 0.01);
+            if (!mine.length || b.look !== Look.DECK) { this.slabs.push(b); continue; }
+            const mix = (p: number, q: number, s: number) => p + (q - p) * (s - b.s0) / (b.s1 - b.s0);
+            const cuts = [b.s0, ...mine.reduce<number[]>((o, q) => o.concat(q.s0, q.s1), []).filter((s) => s > b.s0 + 0.01 && s < b.s1 - 0.01).sort((p, q) => p - q), b.s1].filter((s, k, all) => !k || s > all[k - 1] + 0.01);
+            for (let k = 1; k < cuts.length; k++) {
+                const [s0, s1] = [cuts[k - 1], cuts[k]], [l0, l1, r0, r1] = [mix(b.l0, b.l1, s0), mix(b.l0, b.l1, s1), mix(b.r0, b.r1, s0), mix(b.r0, b.r1, s1)];
+                let from: number | null = null; // 上一個洞的右邊；還沒遇到洞就是路的左邊緣
+                const keep = (to: number | null) => { // 兩個洞中間、或洞和路邊之間留下來的路
+                    const slab = { ...b, s0, s1, l0: from ?? l0, l1: from ?? l1, r0: to ?? r0, r1: to ?? r1, h0: mix(b.h0, b.h1, s0), h1: mix(b.h0, b.h1, s1), left: from === null ? b.left : NONE, right: to === null ? b.right : NONE };
+                    if (Math.min(slab.r0 - slab.l0, slab.r1 - slab.l1) > 0.4) this.slabs.push(slab);
+                };
+                for (const q of mine.filter((q) => q.s0 < s1 - 0.01 && q.s1 > s0 + 0.01 && Math.min(q.r, r0, r1) - Math.max(q.l, l0, l1) > 0.6).sort((p, q) => p.l - q.l)) {
+                    if (from === null || q.l > from) keep(q.l);
+                    from = Math.max(from ?? -Infinity, q.r);
+                }
+                keep(null);
+            }
+        }
+    }
+
     /** 固定寬度的橋，不影響前後的路寬。 */
     bridge(len: number, wide: number, w: Way = {}) {
         const s = this.s;
@@ -323,7 +361,7 @@ export class Builder implements Route {
 
     /**
      * 路架在深谷上：一般路面兩側的護欄都拿掉，掉下去就沒了。只有這些地方留著：起跑線、終點、機關的工作區、崩落橋前的集合區、短繩的停車區、雙鑼門前、
-     * 會噴發、掉落、來回掃的機器旁邊，還有被輸送帶、水流往旁邊推的那一側。每一區都鋪完才呼叫；一塊路面只有一部分要留，就切成幾塊。
+     * 會噴發、掉落、來回掃的機器旁邊（木槌、斧刃、圓鋸和刺除外），還有被輸送帶、水流往旁邊推的那一側。每一區都鋪完才呼叫；一塊路面只有一部分要留，就切成幾塊。
      */
     expose() {
         type Zone = { from: number; to: number; side: number }; // side：-1 只留左邊、1 只留右邊、0 兩邊都留
@@ -336,8 +374,8 @@ export class Builder implements Route {
             ...this.leashes.map((q) => ({ from: q.from - 2, to: q.start + 1, side: 0 })),
             ...this.gongs.map((g) => ({ from: g.s - g.long - 4, to: g.s + 2, side: 0 })),
             ...this.wells.map((w) => ({ from: w.from - 4, to: w.gate + 4, side: 0 })),
-            ...this.blasts.filter((q) => q.kind !== Harm.ROLLER).map((q) => ({ from: q.s - q.long - 5, to: q.s + q.long + 7, side: 0 })), // 定時的機關：要閃已經夠忙了，不再疊上懸崖
-            ...this.sweepers.map((q) => ({ from: q.s - q.long - 4, to: q.s + q.long + 8, side: 0 })),
+            ...this.blasts.filter((q) => q.kind < Harm.ROLLER).map((q) => ({ from: q.s - q.long - 5, to: q.s + q.long + 7, side: 0 })), // 定時的機關：要閃已經夠忙了，不再疊上懸崖
+            ...this.sweepers.filter((q) => q.look < Arm.LOG).map((q) => ({ from: q.s - q.long - 4, to: q.s + q.long + 8, side: 0 })),
             ...this.currents.filter((c) => c.kind === Flow.SPIN || c.side !== 0).map((c) => ({ from: c.s0 - 1, to: c.s1 + 6, side: c.kind === Flow.SPIN ? 0 : Math.sign(c.side) })),
         ];
         const kept = (a: number, b: number, side: number) => zones.some((z) => z.from < b - 0.01 && z.to > a + 0.01 && (z.side === 0 || z.side === side)), all = this.slabs.splice(0);
@@ -412,6 +450,11 @@ export class Builder implements Route {
         for (const [at, d] of list) this.block(Prop.SPRING, this.zero + at, d, 0.95, 2.6, 0.95, { turn: at * 53 % 90, spring: speed });
     }
 
+    /** 這一段從 from 到 to 不補陷阱。 */
+    quiet(from: number, to: number) {
+        this.quiets.push({ from: this.zero + from, to: this.zero + to });
+    }
+
     /** 看不見的牆，擋住整條路。 */
     wall(s: number, half: number, more: Partial<Block> = {}) {
         this.block(Prop.WALL, s, 0, half, 9, 0.4, { h: -0.5, ...more });
@@ -437,12 +480,12 @@ export class Builder implements Route {
 
     /** 左右掃的機器：採礦機、擺錘、水車。 */
     sweeper(at: number, reach: number, phase: number, group = this.group(), { wide = 2.6, time = TUNE.sweepTime, look = Arm.DIGGER } = {}) {
-        this.sweepers.push({ s: this.zero + at, reach, wide, long: 1, phase, time, group, look });
+        this.sweepers.push({ s: this.zero + at, d: 0, h: 0, reach, wide, long: 1, phase, time, group, look });
     }
 
     /** 定時的危險，占左右 wide、前後 long 的一半。 */
     blast(kind: Harm, at: number, d: number, wide: number, long: number, phase: number, { period = 4.6, live = 1.2, group = -1 } = {}) {
-        this.blasts.push({ s: this.zero + at, d, wide, long, kind, period, live, phase: (phase % 1 + 1) % 1, group });
+        this.blasts.push({ s: this.zero + at, d, h: 0, wide, long, kind, period, live, phase: (phase % 1 + 1) % 1, group });
     }
 
     /** 一排排輪流發作的危險，每排占滿左、中、右，同一時間總有一條能走。shift 是下一排晚多少（0～1）。 */

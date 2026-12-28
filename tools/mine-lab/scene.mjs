@@ -421,7 +421,7 @@ if (DUO) {
     const fill = button(home, 'Fill', 536, 318, 168, 46, '全螢幕', 20, false), outside = button(home, 'Outside', -536, 318, 168, 46, '回水豚大廳', 20, false);
     words(room, 'CodeHead', [-314, 274, 0], '房號', 20, { anchor: [0, 0.5], align: 0, color: 0xfff5cd });
     const roomCode = words(room, 'Code', [-66, 274, 0], '', 60, { color: 0xffd36b, outline: 5 }), copy = button(room, 'Copy', 214, 274, 216, 48, '複製邀請連結', 20, false), rows = [0, 1, 2, 3, 4, 5].map(seatRow);
-    const [area, areaLess, areaMore] = stepper(room, 'Area', 14, 20, 320), [from, fromLess, fromMore] = stepper(room, 'From', -42, 20, 320), [cruise, cruiseLess, cruiseMore] = stepper(room, 'Cruise', -98, 20, 320);
+    const [area, areaLess, areaMore] = stepper(room, 'Area', 14, 20, 320), [from, fromLess, fromMore] = stepper(room, 'From', -42, 20, 320);
     const ready = button(room, 'Ready', -118, -168, 388, 60, '準備', 27), leave = button(room, 'Leave', 208, -168, 224, 60, '離開房間', 20, false), roomNote = words(room, 'Note', [0, -244, 0], '', 17, { color: 0xffd9a0 });
     const title = words(dialog, 'Title', [0, 138, 0], '', 42, { color: 0xffd36b }), text = words(dialog, 'Text', [0, 44, 0], '', 21, {}), main = button(dialog, 'Main', 0, -78, 320, 58, '', 25), side = button(dialog, 'Side', 0, -152, 220, 46, '', 20, false);
     const menu = button(play, 'Menu', 548, 200, 136, 50, '選單', 21, false), agree = button(play, 'Agree', 0, 110, 200, 54, '同意重來', 23);
@@ -430,12 +430,12 @@ if (DUO) {
     const names = JSON.parse(readFileSync(A('scripts/net/Practice.ts'), 'utf8').match(/export const DRILLS = (\[[^\]]+\])/)[1].replace(/'/g, '"'));
     const drills = names.map((t, i) => button(menuPage, 'Drill' + (i + 1), (i % 4 - 1.5) * 164, -98 - (i >> 2) * 62, 148, 50, t, 21, false));
     words(plan, 'Title', [0, 254, 0], '單機練習', 38, { color: 0xffd36b });
-    const [men, menLess, menMore] = stepper(plan, 'Men', 190, 22, 280), [zone, zoneLess, zoneMore] = stepper(plan, 'Zone', 132, 21, 280), [stop, stopLess, stopMore] = stepper(plan, 'Stop', 74, 22, 280), [glide, glideLess, glideMore] = stepper(plan, 'Glide', 16, 22, 280);
-    const second = button(plan, 'Second', 0, -50, 620, 50, '', 21, false), begin = button(plan, 'Begin', 0, -126, 620, 62, '開始', 27), cancel = button(plan, 'Cancel', 0, -208, 260, 48, '返回', 21, false);
+    const [men, menLess, menMore] = stepper(plan, 'Men', 184, 22, 280), [zone, zoneLess, zoneMore] = stepper(plan, 'Zone', 122, 21, 280), [stop, stopLess, stopMore] = stepper(plan, 'Stop', 60, 22, 280);
+    const second = button(plan, 'Second', 0, -14, 620, 50, '', 21, false), begin = button(plan, 'Begin', 0, -96, 620, 62, '開始', 27), cancel = button(plan, 'Cancel', 0, -184, 260, 48, '返回', 21, false);
     comp(TYPE.Lobby, lobby, {
         match: ref(match), hud: ref(hud), paint: ref(paint), pages: [home, room, dialog, play, menuPage, plan].map(ref), nameBox, codeBox, create, trip, join, solo, back, homeNote: ref(homeNote), keys: ref(keys), expand: fill, outside,
-        roomCode: ref(roomCode), copy, seatNames: rows.map((r) => ref(r[0])), seatStates: rows.map((r) => ref(r[1])), area: ref(area), areaLess, areaMore, from: ref(from), fromLess, fromMore, cruise: ref(cruise), cruiseLess, cruiseMore, ready, leave, roomNote: ref(roomNote),
-        men: ref(men), menLess, menMore, zone: ref(zone), zoneLess, zoneMore, stop: ref(stop), stopLess, stopMore, glide: ref(glide), glideLess, glideMore, second, begin, cancel, title: ref(title), text: ref(text), main, side, menu, agree, menuNote: ref(menuNote), drills, again, wide, resume, quit, bind,
+        roomCode: ref(roomCode), copy, seatNames: rows.map((r) => ref(r[0])), seatStates: rows.map((r) => ref(r[1])), area: ref(area), areaLess, areaMore, from: ref(from), fromLess, fromMore, ready, leave, roomNote: ref(roomNote),
+        men: ref(men), menLess, menMore, zone: ref(zone), zoneLess, zoneMore, stop: ref(stop), stopLess, stopMore, second, begin, cancel, title: ref(title), text: ref(text), main, side, menu, agree, menuNote: ref(menuNote), drills, again, wide, resume, quit, bind,
     });
 
     // 打開選單才看的資料：疊在選單的暗底上面，字才清楚
