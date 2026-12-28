@@ -4,6 +4,8 @@ import { BalanceBall, SINGLE, DOUBLE, STANCE } from './BalanceBall';
 import { Cart, Mode, Role } from './sim/Cart';
 import { haste, rush, TUNE } from './sim/Tuning';
 const { ccclass, property } = _decorator;
+/** 站在球上：身體前後傾跟上的快慢，越大越快；合體、分開換位置的落差每過這麼多秒剩下 1/e */
+const NOD = 12, GLIDE = 0.06;
 
 const WHEEL_X = 0.88, WHEEL_Z = 0.74, WHEEL_RADIUS = 0.38, STAND = 0.25, WAIST = 0.45, DEG = 180 / Math.PI;
 /** 翻滾軸心離地多高；轉彎時車身往外側歪幾度（每 m/s² 的側向加速度、最多）；快側翻時內側輪抬到幾度 */
@@ -206,6 +208,13 @@ export class CartVisual extends Component {
         if (this.lump) this.lumpHome.set(this.lump.position);
     }
 
+    /** 站在球上往前傾幾度：煞車、放開、跳起來都慢慢換過去；頭上的人離得高，一格換完會被甩出半公尺 */
+    private nod = 0;
+    /** 上一格和誰踩同一顆球（undefined 是上一格沒在開）、腳站在離自己的車哪裡，以及換位置時還沒消掉的落差 */
+    private mate: CartVisual | null | undefined;
+    private readonly stood = new Vec3();
+    private readonly slide = new Vec3();
+
     /** 由 MineStage 在物理步進之後、繪製之前呼叫。 */
     present(dt: number) {
         dt = math.clamp(dt, 0.001, 0.05);
@@ -215,7 +224,8 @@ export class CartVisual extends Component {
             if (!this.cart!.managed) cart.steer(dt); // 沒有裁判的場景，車頭由這裡轉
             if (this.seenRespawn !== cart.respawns) {
                 this.seenRespawn = cart.respawns;
-                this.pitch = this.bank = this.rise = this.tilt = 0;
+                this.pitch = this.bank = this.rise = this.tilt = this.nod = 0;
+                this.mate = undefined;
                 this.lastVelocity.set(Vec3.ZERO);
                 this.lost = -1;
                 this.settle();
@@ -233,6 +243,7 @@ export class CartVisual extends Component {
             else if (cart.role === Role.DRIVE) { this.align(cart, dt); this.spinWheels(cart, dt); }
             else if (cart.role === Role.FOOT) this.run(cart, dt);
             else if (cart.role !== Role.RIDE) this.dangle(cart, dt);
+            if (cart.role !== Role.DRIVE) this.mate = undefined;
             this.setLamp(cart.role === Role.DRIVE && (cart.braking || cart.flip > 0));
         }
         const press = this.squash.step(0, dt);
@@ -349,12 +360,28 @@ export class CartVisual extends Component {
         const roll = this.tilt + this.outward * 360 * flip - (cart.bounceX * c + cart.bounceZ * s) * 30 * swing + 2 * wave + 4 * step * pace + 4 * this.rub * Math.sin(this.clock * 52);
         const lift = Math.abs(step) * 0.055 * pace + 1.65 * Math.sin(Math.PI * flip) + 0.42 * swing;
         this.tumble.setPosition(offset, this.standing + lift, 0);
-        this.tumble.setRotationFromEuler(jumping ? math.clamp(cart.vy * 2, -15, 15) : cart.braking ? 14 : -6 * pace, this.spin, roll);
+        this.nod += ((jumping ? math.clamp(cart.vy * 2, -15, 15) : cart.braking ? 14 : -6 * pace) - this.nod) * (1 - Math.exp(-NOD * dt));
+        this.tumble.setRotationFromEuler(this.nod, this.spin, roll);
+        this.shift(c * offset, s * offset, dt);
         this.feet.forEach((foot, i) => {
             const h = this.footHomes[i], a = this.stride + i * Math.PI, z = h.z + Math.sin(a) * 0.21 * pace;
             const curve = Math.sqrt(Math.max(0, r * r - (offset + h.x) ** 2 - z * z)) - Math.sqrt(r * r - offset ** 2);
             foot.setPosition(h.x, h.y + curve + (jumping ? 0.11 : Math.max(0, Math.cos(a)) * 0.19 * pace), z);
         });
+    }
+
+    /** 合體、分開的那一格：人從原本站的地方滑到新的位置，不會瞬間換過去；頭上疊著的人也跟著滑。x、z 是站在球的哪一側。 */
+    private shift(x: number, z: number, dt: number) {
+        const { slide, stood, node } = this, p = this.cart!.node.worldPosition, n = node.worldPosition;
+        x += n.x - p.x;
+        z += n.z - p.z;
+        const y = n.y - p.y;
+        if (this.mate === undefined) slide.set(0, 0, 0);
+        else if (this.mate !== this.partner) slide.set(stood.x - x, stood.y - y, stood.z - z);
+        this.mate = this.partner;
+        slide.multiplyScalar(Math.exp(-dt / GLIDE));
+        stood.set(x + slide.x, y + slide.y, z + slide.z);
+        if (slide.lengthSqr() > 1e-6) node.setWorldPosition(n.x + slide.x, n.y + slide.y, n.z + slide.z);
     }
 
     /** 量四輪下方地面，算出車身的高度、俯仰與側傾。 */
