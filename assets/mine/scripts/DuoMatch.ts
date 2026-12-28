@@ -392,6 +392,7 @@ export class DuoMatch extends Component {
     private perform({ type, a, b, p, q, x, y, z, power }: GameEvent, age: number) {
         const { visuals } = this.stage, cart = this.carts[a], struck = this.carts[b];
         if (cart?.node.active && type === Fx.REJOIN) visuals[a].settle();
+        if (type === Fx.REJOIN) this.stage.chases.forEach((chase, pane) => { if (this.who(pane) === a && chase.askew) chase.center(); }); // 坐在頭上時路已經轉了好幾個彎：回到自己的球上，先看得到車頭朝哪裡
         if (type === Fx.KNOCK && struck.node.active) { // 敲頭：越敲越腫，星星一次比一次大
             const head = visuals[b].head.worldPosition;
             visuals[b].knocked(p, q);

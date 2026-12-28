@@ -41,7 +41,7 @@ export function narrate(game: Audience, { type, a, b, p, q }: GameEvent) {
         case Fx.SLIP: note(`手滑　${name(a)}${b < 0 ? '' : ` 到 ${name(b)} 頭上`}`); break;
         case Fx.ROPED: note(`換人載　${name(a)} 到 ${name(b)} 頭上`); break;
         case Fx.KNOCK: note(`敲頭　${name(a)} 敲 ${name(b)}　第 ${q} 下`); break;
-        case Fx.REJOIN: note(`復活　${name(a)}${b < 0 ? '' : ` 接在 ${name(b)} 後面`}`); break;
+        case Fx.REJOIN: note(`復活　${name(a)}${b < 0 ? '' : ` 落在 ${name(b)} 後面`}`); break;
         case Fx.SPARE: note(p ? '存點圈領新球' : '自動補球'); break;
         case Fx.STRANDED: note('全隊落難'); break;
     }

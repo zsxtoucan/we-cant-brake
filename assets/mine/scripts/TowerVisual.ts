@@ -20,7 +20,7 @@ const DOMINO = 0.07, GRAVITY = 24, BOUNCE = 0.24;
 const EASE = 0.045, LEAP = 6;
 /** 光暈離鏡頭幾公尺以內完整、再過幾公尺收完；霧從 36 m 開始，會把光暈染成一團白 */
 const HAZE = 24, HAZE_FADE = 8;
-/** 空車從後面幾公尺追上來、幾秒扣上（和規則的 CLASP 相同）；人什麼時候開始轉身看車、轉多久、什麼時候蹲下（空車出發後幾秒） */
+/** 空車從後面幾公尺追上來、幾秒追上（和規則的 CLASP 相同）；人什麼時候開始轉身看車、轉多久、什麼時候蹲下（空車出發後幾秒） */
 const APPROACH = 16, CLASP = 1, TURN = 0.55, TURN_TIME = 0.45, CROUCH = TUNE.reviveShow - TUNE.reviveJump - 0.22;
 
 const smooth = (t: number) => { t = clamp01(t); return t * t * (3 - 2 * t); };
@@ -206,7 +206,7 @@ export class TowerVisual {
         this.remember(perch, me);
     }
 
-    /** 快復活了：自己的空車從後面追上來，扣在車隊的尾巴；人跳進去之前都跟著車隊走。 */
+    /** 快復活了：自己的空車從後面追上來，跟在車隊的尾巴；人跳進去之前都跟著車隊走。 */
     private wagon(match: DuoMatch, i: number, dt: number) {
         const { carts, stage, rules, session } = match, { crew, course } = rules, m = crew.men[i], me = stage.visuals[i], { role } = carts[i].state, own = role === Role.FLY && m.flight === OWN, { late } = session.view;
         if (!own && !(role === Role.RIDE && m.berth > 0)) { me.roam(null); return; }
@@ -218,11 +218,5 @@ export class TowerVisual {
         old.set(road.x, y, road.z);
         me.roam(this.at.set(road.x - home.x, y, road.z - home.z), yaw, Math.atan(grade) * DEG, far < 3 ? far : 0);
         me.rolled = s - back;
-    }
-
-    /** 空車已經扣上前面那台了，可以畫車鉤。 */
-    clasped(match: DuoMatch, i: number) {
-        const m = match.rules.crew.men[i], { role } = match.carts[i].state;
-        return match.stage.visuals[i].away && m.base !== i && (m.berth >= CLASP || role === Role.FLY);
     }
 }

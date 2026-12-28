@@ -842,17 +842,42 @@ const CASES: Record<string, () => string | void> = {
             g.until('跳回自己的車', () => g.count(Fx.REJOIN) === 1, 4, slow);
             const took = g.t - from, back = g.log.find((e) => e.type === Fx.REJOIN)!, clasp = g.log.find((e) => e.type === Fx.CLASP)!;
             check(`${n} 個人：第 ${took.toFixed(2)} 秒回到自己的車`, Math.abs(took - TUNE.reviveTime) < 0.1);
-            check('空車先扣上，人才跳進去', clasp.b === back.b && back.t - clasp.t > 0.6);
-            check('接在隊友後面，一起往前', carts[0].role === Role.DRIVE && carts[0].hasCart && back.b === host && hooks.front(0) === host && carts[0].at < carts[host].at && carts[0].speed > 1);
+            check('空車先追上來，人才跳進去', clasp.b === back.b && back.t - clasp.t > 0.6);
+            check('落在隊友後面，一起往前，沒有扣著誰', carts[0].role === Role.DRIVE && carts[0].hasCart && back.b === host && !hooks.linked(0) && carts[0].at < carts[host].at && carts[0].speed > 1);
             check('剛坐好有保護', crew.men[0].reborn > 1.3 && [1, 2, 3, 4, 5].every((i) => i >= n || [-1, 1].every((dir) => match.grapple.aim(i, dir) !== 0)));
             g.run(3, slow);
-            check('一直接著，也沒有合車', hooks.front(0) === host && g.count(Fx.SNAPPED) + g.count(Fx.JOIN) + g.count(Fx.CRASH) === 0);
+            check('放著也不會被拖走、沒有合車', !hooks.linked(0) && carts[0].speed < 1 && g.count(Fx.JOIN) + g.count(Fx.CRASH) === 0);
             out.push(`${up.toFixed(1)}／${took.toFixed(1)}`);
         }
         return `2～6 人幾秒坐上去／回到車上：${out.join('、')}`;
     },
 
-    同時出事的人一台一台接到車尾() {
+    回到自己的球上馬上能自己開() {
+        const back = (mine: Partial<Drive>, host: Partial<Drive>, seconds: number) => { // 隊友一路開著走，他一落座就按 mine；回傳落座時的樣子與之後
+            const g = new Stage(2), { match } = g, { carts, crew } = match;
+            match.pace.cruise = false;
+            g.put([FLAT - 44, 0], [FLAT - 48, 2]);
+            crew.wreck(1, 20);
+            g.until('回到自己的球上', () => g.count(Fx.REJOIN) === 1, 12, (i) => (i ? { wheel: true } : { brake: true }));
+            const from = { v: carts[1].speed, yaw: carts[1].heading, s: match.spots[1].s };
+            carts[0].vx = carts[1].vx = 9 * match.spots[1].fx; carts[0].vz = carts[1].vz = 9 * match.spots[1].fz;
+            g.run(seconds, (i) => (i ? { wheel: true, ...mine } : { y: 1, ...host }));
+            return { g, from, c: carts[1], match };
+        };
+        const stop = back({ brake: true }, {}, 1.3);
+        check(`隊友往前衝，自己踩煞車停得下來（${stop.c.speed.toFixed(1)}，隊友 ${stop.match.carts[0].speed.toFixed(1)}）`, stop.c.speed < 0.5 && stop.match.carts[0].speed > 9);
+        const go = back({ y: 1 }, { y: 0, brake: true }, 0.8);
+        check(`自己踩油門會加速（${go.c.speed.toFixed(1)}）`, go.c.speed > 12);
+        const turn = back({ y: 1, x: 1 }, {}, 0.5);
+        check(`打方向會轉（${((turn.c.heading - turn.from.yaw) * 180 / Math.PI).toFixed(0)}°）`, turn.c.heading - turn.from.yaw > 0.25);
+        const hop = back({ act: true, hold: true }, {}, 0.3);
+        check('空白鍵是跳，不是解鉤', !hop.c.grounded && hop.g.count(Fx.UNHOOK) === 0);
+        const jump = back({}, { act: true, hold: true }, 0.3);
+        check('隊友的空白鍵也照樣是跳', !jump.match.carts[0].grounded && jump.g.count(Fx.UNHOOK) === 0);
+        return `煞停 ${stop.c.speed.toFixed(1)}、加速 ${go.c.speed.toFixed(1)} m/s`;
+    },
+
+    同時出事的人一台一台回到車尾() {
         const g = new Stage(6), { match } = g, { carts, crew, hooks } = match;
         g.put([FLAT - 30, 0], [FLAT - 34, 3], [FLAT - 34, -3], [FLAT - 38, 3], [FLAT - 38, -3], [FLAT - 26, 3]);
         for (const i of [3, 1, 4, 2]) crew.wreck(i, 20);
@@ -861,7 +886,7 @@ const CASES: Record<string, () => string | void> = {
         g.until('都回來了', () => g.count(Fx.REJOIN) === 4, 12, () => ({ brake: true }));
         const back = g.log.filter((e) => e.type === Fx.REJOIN), gaps = back.slice(1).map((e, k) => e.t - back[k].t);
         check(`一台一台來（隔 ${gaps.map((t) => t.toFixed(2)).join('、')} 秒）`, gaps.every((t) => t > TUNE.reviveGap - 0.05) && back.map((e) => e.a).join() === '1,2,3,4');
-        check(`最多一個前鉤、一個後鉤，沒有繞成一圈（${hooks.ropes.map((r, i) => (r.on ? `${i}→${r.to}` : '')).join(' ')}）`, range(6).every((i) => hooks.ropes.filter((r) => r.on && r.to === i).length < 2 && !hooks.ropes[hooks.head(i)].on) && back.every((e) => e.b >= 0 && hooks.ropes[e.a].to === e.b));
+        check('都落在別人後面，沒有扣在一起', back.every((e) => e.b >= 0) && range(6).every((i) => !hooks.linked(i)));
         g.run(2, () => ({ brake: true }));
         check('沒有疊在一起', range(6).every((i) => range(i).every((j) => Math.hypot(carts[i].x - carts[j].x, carts[i].z - carts[j].z) > 2)));
         return `隔 ${gaps.map((t) => t.toFixed(2)).join('、')} 秒`;
@@ -873,14 +898,11 @@ const CASES: Record<string, () => string | void> = {
         for (const i of [1, 2, 3, 4, 5]) crew.wreck(i, 20);
         g.until('五個人疊在一起', () => crew.riders(0).length === 5 && carts.filter((c) => c.role === Role.RIDE).length === 5, 3, () => ({ brake: true }));
         g.until('全部回到自己的車', () => carts.every((c) => c.role === Role.DRIVE), 14, () => ({ brake: true }));
-        const line: number[] = [0];
-        for (let k = hooks.rear(0); k >= 0; k = hooks.rear(k)) line.push(k);
-        check(`六台接成一列（${line.join('←')}）`, line.length === 6 && hooks.tail(0) === line[5] && line.every((i) => hooks.head(i) === 0));
-        const far = line.slice(1).map((i, k) => match.spots[line[k]].s - match.spots[i].s);
-        check(`前後隔 ${far.map((d) => d.toFixed(1)).join('、')} 公尺`, far.every((d) => d > 3 && d < 5));
-        g.run(4, (i) => (i ? {} : { y: carts[0].speed < 6 ? 0.8 : 0 }));
-        check('車頭帶得動整列', line.every((i) => carts[i].speed > 2) && hooks.tail(0) === line[5]);
-        return `前後隔 ${far.map((d) => d.toFixed(1)).join('、')} 公尺`;
+        const near = range(6).map((i) => Math.min(...range(6).filter((j) => j !== i).map((j) => Math.hypot(carts[i].x - carts[j].x, carts[i].z - carts[j].z))));
+        check(`沒有疊在一起、也沒有落單（最近的隔 ${near.map((d) => d.toFixed(1)).join('、')} 公尺）`, near.every((d) => d > 2 && d < 8) && range(6).every((i) => !hooks.linked(i)));
+        g.run(2, (i) => (i ? { brake: true } : { y: 0.8 }));
+        check('車頭開走，其他人留在原地', carts[0].speed > 5 && range(6).slice(1).every((i) => carts[i].speed < 0.5));
+        return `最近的隔 ${near.map((d) => d.toFixed(1)).join('、')} 公尺`;
     },
 
     敲頭只敲得到正下方的人() {
@@ -1501,7 +1523,7 @@ const CASES: Record<string, () => string | void> = {
         const tied = () => { const g = new Stage(4), { match } = g; g.put([FLAT - 30, 0], [FLAT - 37, 0], [FLAT - 44, 0], [FLAT - 52, 4]); g.step((i) => ({ punch: i === 1 || i === 2 ? 1 : 0, pull: i === 1 || i === 2 })); g.until('接成一列', () => match.grapple.front(1) === 0 && match.grapple.front(2) === 1, 0.6, (i) => ({ pull: i > 0 })); return g; };
         const gone = (g: Stage, who: number) => { g.run(0.1, (i) => ({ pull: i > 0 })); return !g.match.grapple.busy(who) && !g.match.grapple.rears(who).length; };
         const cases: [string, (g: Stage) => void, number][] = [
-            ['車壞了', (g) => g.match.crew.wreck(1, 20), 1], ['離開', (g) => g.match.leave(1), 1], ['復活的車鉤接上來', (g) => g.match.hooks.attach(3, 1), 1],
+            ['車壞了', (g) => g.match.crew.wreck(1, 20), 1], ['離開', (g) => g.match.leave(1), 1], ['車鉤接上來', (g) => g.match.hooks.attach(3, 1), 1],
             ['重新擺位置', (g) => g.match.place(range(4).map((k) => ({ s: FLAT - k * 6, d: 0 })), g.match.shared, g.match.mine.done), 1],
         ];
         for (const [name, act, who] of cases) { const g = tied(); act(g); check(`${name}就收掉`, gone(g, who)); g.run(2, (i) => ({ pull: i > 0 })); check(`${name}之後一直按著也不會自己再丟`, g.count(Fx.THROW) === 2); }
@@ -1531,7 +1553,7 @@ const CASES: Record<string, () => string | void> = {
         check('提早放開就不會熄火', cool.count(Fx.SURGE) === 0 && cool.match.carts[0].heat < 0.05);
     },
 
-    復活的車鉤() {
+    車鉤() {
         const hook = () => { const g = new Stage(3); g.put([FLAT - 40, 0], [FLAT - 45.5, 0], [FLAT - 80, 0]); g.match.hooks.attach(1, 0); g.run(0.3); check('扣上了', g.match.hooks.front(1) === 0 && g.match.hooks.rear(0) === 1); return g; };
         const a = hook();
         a.run(1.6, (i) => ({ y: i === 0 ? 0.6 : 0 }));

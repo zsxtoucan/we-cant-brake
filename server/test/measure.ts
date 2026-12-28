@@ -152,18 +152,23 @@ export function hooks(name: string, line: Line, games: number, seed: number) {
     return { all, alone: all ? alone.length / all : 1, late: quantile(times, 0.95), kinds: seen.size };
 }
 
-/** 復活：伺服器把兩個人的車弄壞，他們坐在隊友頭上互敲、原地跳，8 秒後跳回自己的車，隊友再把他們甩開或解開。比對大家看到的位置與每一件事。 */
+/** 復活：伺服器把兩個人的車弄壞，他們坐在隊友頭上互敲、原地跳，8 秒後跳回自己的車，一落座就自己跳、轉彎、踩煞車。比對大家看到的位置與每一件事。 */
 export function revive(name: string, line: Line, games: number, seed: number) {
-    const diffs: number[] = [], swings: number[] = [], times: number[] = [], alone: string[] = [], seen = new Map<Fx, number>(), list = [Fx.KNOCK, Fx.CLASP, Fx.REJOIN, Fx.FLUNG, Fx.UNHOOK];
+    const diffs: number[] = [], swings: number[] = [], times: number[] = [], alone: string[] = [], seen = new Map<Fx, number>(), list = [Fx.KNOCK, Fx.CLASP, Fx.REJOIN];
     for (let g = 0; g < games; g++) {
         const w = setup(Array<Line>(4).fill(line), seed + g * 17, [], STARTS[(g * 3 + 1) % STARTS.length]), rnd = dice(seed + g), { crew } = w.server.match;
         w.hands = w.hands.map((hand, i) => {
             const bot = new Bot(i, [0, -0.5, 0.5, 0.2][i], 13.8);
-            let next = 0;
+            let next = 0, mess = { x: 0, y: 0, brake: false, act: false };
             return (p, now) => {
                 const { match } = p, road = { ...bot.think(match, 1 / 60), punch: 0 }, ready = now > next, press = (after: number) => { next = now + after; return true; };
                 if (match.carts[i].role === Role.RIDE) return ready && press(250 + rnd() * 900) ? { ...road, punch: rnd() < 0.5 ? -1 : 1, act: rnd() < 0.3 } : { ...road, act: false };
-                if (match.hooks.rear(i) >= 0 && ready && press(900 + rnd() * 1500)) return { ...road, x: rnd() < 0.7 ? (rnd() < 0.5 ? -1 : 1) : 0, act: true };
+                if (match.crew.men[i].reborn > 0) { // 剛回到自己的球上：馬上亂按一通
+                    if (ready && press(250 + rnd() * 300)) mess = { x: rnd() * 2 - 1, y: rnd() < 0.5 ? 1 : 0, brake: rnd() < 0.4, act: rnd() < 0.5 };
+                    const { act } = mess;
+                    mess = { ...mess, act: false };
+                    return { ...road, ...mess, act, hold: act };
+                }
                 return hand(p, now) && road;
             };
         });

@@ -96,7 +96,7 @@ export class RescueVisual extends Component {
         return away ? Vec3.transformMat4(out, out.set(0, 0.5, rear ? 1.05 : -1.1), shell!.worldMatrix) : this.grip(match, i, rear, out);
     }
 
-    /** 車與車之間的每一條繩子，一前一後兩台一條：先畫拖繩與復活時扣上的車鉤，再畫每一組安全繩。 */
+    /** 車與車之間的每一條繩子，一前一後兩台一條：先畫拖繩，再畫每一組安全繩。 */
     private tie(match: DuoMatch) {
         const { carts, rules } = match, { hooks, roster, tie } = rules, now = performance.now() / 1000, dt = Math.min(0.1, now - this.clock);
         let k = 0;
@@ -105,7 +105,7 @@ export class RescueVisual extends Component {
         for (const s of this.strands) { s.twang = Math.max(0, s.twang - dt); s.red = Math.max(0, s.red - dt); }
         carts.forEach((_, i) => { this.slipping[i] = false; });
         for (const i of roster) {
-            const front = tie.on(i) ? -1 : hooks.ropes[i].on ? hooks.ropes[i].to : this.tower.clasped(match, i) ? rules.crew.men[i].base : -1;
+            const front = tie.on(i) ? -1 : hooks.front(i);
             if (front >= 0 && k < this.links.length && carts[i].node.active && carts[front].node.active) this.tow(match, this.links[k++], front, i);
         }
         for (const line of tie.lines) for (let n = 1; n < line.length && k < this.links.length; n++) if (carts[line[n - 1]].node.active && carts[line[n]].node.active) this.strand(match, this.links[k++], line[n - 1], line[n]);

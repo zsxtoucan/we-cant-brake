@@ -87,7 +87,7 @@ const SLOTS = [[TUNE.trainGap, 0], [TUNE.trainGap, -2.9], [TUNE.trainGap, 2.9], 
  * 掉出邊緣 → 沒有繩子連著的直接掉進深谷，沒有人拉得到；用連接繩、車鉤、短繩或安全繩和隊友連著的，掛在崖邊 4 秒等他拉回來（車還在），
  * 拉不回來就手滑、車掉下去；底下有護網的話，時間到了會被彈回路上，車還在。車沒了或嚴重翻車解體 → 彈到隊友的頭上，好幾個人就一直往上疊。
  * 坐在頭上，命就綁在一起：駕駛翻車整疊跟著翻，駕駛掛在崖邊整疊一起等救援；他的車也沒了，才換到別人頭上，等的時間不重算。
- * 滿 8 秒：自己的空車從後面追上來、扣在車隊的尾巴，人跳進去。沒有地方放就先等，資格不會不見。
+ * 滿 8 秒：自己的空車從後面追上來、跟到車隊的尾巴，人跳進去。沒有地方放就先等，資格不會不見。
  * 沒有人能載就徒步，到存點圈、維修站或滿 8 秒領新車；全員都沒有車、也沒有人能救，才共同重生。
  */
 export class Rescue {
@@ -994,7 +994,7 @@ export class Rescue {
     }
 
     /**
-     * 快滿時間了：空車從後面追上來，扣在車隊的尾巴，人再跳進去。
+     * 快滿時間了：空車從後面追上來，跟在車隊的尾巴，人再跳進去。
      * 正後方有人擋著或是缺口，就停在旁邊或再後面一點；都放不下、駕駛扣著安全繩、還沒過的通道就先等，資格不會不見。
      * 駕駛落難就取消，之後重來，所以不會有兩台自己的車。
      */
@@ -1031,7 +1031,7 @@ export class Rescue {
         carts[i].face(h.heading);
     }
 
-    /** 跳進自己的車：跟著車隊的速度往前，接得上就直接扣在尾巴。剛落座的一小段時間不會被撞、被鉤，也不會被硬甩開。 */
+    /** 跳進自己的車：帶著車隊的速度落在尾巴後面，不和誰扣在一起，落座就能自己開（扣著會被前車拖著走，踩煞車也沒有用）。剛落座的一小段時間不會被撞、被鉤。 */
     private rejoin(i: number) {
         const { match, men } = this, { carts, course } = match, c = carts[i], m = men[i], { base, toX, toY, toZ } = m, q = this.berthing(i, 0), lead = q && carts[q.lead], by = carts[base], close = !!q && Math.hypot(by.x - toX, by.z - toZ) < TUNE.hookLength + 1;
         const at = course.path.find(toX, toZ, by.at, this.spot);
@@ -1051,7 +1051,7 @@ export class Rescue {
         this.settle(i);
         m.reborn = TUNE.reviveSafe;
         match.protect(i, TUNE.reviveSafe);
-        match.fx(Fx.REJOIN, i, close && match.hooks.couple(i, base) ? base : -1, 0, 0, toX, toY + 0.8, toZ, 0.3);
+        match.fx(Fx.REJOIN, i, close ? base : -1, 0, 0, toX, toY + 0.8, toZ, 0.3);
     }
 
     /** 沒有車的人站的地方能不能領車：存點圈是整條路寬，維修站是一個圈。 */

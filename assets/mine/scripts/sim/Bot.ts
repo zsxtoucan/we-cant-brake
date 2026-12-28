@@ -240,7 +240,6 @@ export class Bot {
         if (match.gongs.length && this.gong(match, out)) return out;
         if (match.wells.length && this.well(match, dt, out)) return out;
         if (this.split(match, out)) return out;
-        if (match.hooks.front(this.me) >= 0 && match.hooks.ropes[this.me].age > 2 + this.me * 0.25 && me.reach <= 0) out.act = true; // 復活後接在車尾，坐穩了就自己解開
         const gate = !!task && at.s > task.from - 4 && !work.tied;
         if (gate || this.queue(match, out)) {
             if (gate) this.gate(match, task!, out);

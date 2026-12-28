@@ -21,7 +21,7 @@ export class Rope {
 export enum Refuse { NONE, TAIL, SAFE, REST }
 
 /**
- * 復活後的車鉤：剛回到自己車上的人，由系統接在車隊尾巴，兩台用一條短彈性繩連著，每台車最多一個前鉤、一個後鉤，可以一台接一台連成一整列。
+ * 車鉤：兩台用一條短彈性繩連著（復活後不再自動扣上，免得剛回到車上就被拖著走；現在只有「拉住隊友」的練習會用到），每台車最多一個前鉤、一個後鉤，可以一台接一台連成一整列。
  * 前車加速會把後車帶起來，後車煞車能把快滑出去的前車拉住；拉太長會繃斷，把兩台都彈開。
  * 單按空白鍵平順解開；按著左右再按，就把緊跟在後面的那台甩出去，他後面的車還跟著他。
  * 進工作區、合車、飛出去、重生時自動解開；前車掉下去就直接變成拉人。自己丟的連接繩在 Grapple。
@@ -86,13 +86,6 @@ export class Hooks {
     attach(i: number, j: number) {
         this.tie(i, j);
         this.match.fx(Fx.HOOK, i, j);
-    }
-
-    /** 剛回到自己的車的第 i 位直接接在第 j 位後面。這裡不能鉤就不接，回傳接上了沒有。 */
-    couple(i: number, j: number) {
-        if (!this.driving(i) || !this.driving(j) || this.ropes[i].on || this.rear(j) >= 0 || this.joined(i, j)) return false;
-        this.tie(i, j);
-        return true;
     }
 
     /** 解開第 k 位和前車之間的那一節。 */
